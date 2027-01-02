@@ -6,9 +6,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use mergus_ops::RawTable;
-use mergus_project::ReadProject;
+use mergus_project::{ReadProject, comparable};
 
-use super::{copied_sources, published_names, raw_table, unread_python};
+use super::{copied_tables, published_names, unread_python};
 
 /// What the lineage of one model reaches.
 #[derive(Clone, Debug, Default)]
@@ -19,13 +19,13 @@ struct Reached {
     unread: bool,
 }
 
-/// The models that read each model, and the published names of the gold ones.
+/// The models that read each model, and those that are published.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Readers {
     /// The names of the models that read a model, by its name.
     readers: BTreeMap<String, Vec<String>>,
-    /// The published name of each gold model, by model.
-    published: BTreeMap<String, String>,
+    /// The names of the published models.
+    published: BTreeSet<String>,
 }
 
 impl Readers {
@@ -67,7 +67,7 @@ impl<'r> Lineage<'r> {
     pub fn new(read: &'r ReadProject) -> Self {
         let published = published_names(read)
             .into_iter()
-            .map(|(model, name)| (model.to_owned(), name))
+            .map(str::to_owned)
             .collect();
         let models = read
             .models
@@ -76,17 +76,17 @@ impl<'r> Lineage<'r> {
         Self::of(
             models.collect(),
             published,
-            &copied_sources(read),
+            &copied_tables(read),
             &unread_python(read),
         )
     }
 
-    /// Walks `inputs`, the tables each model reads: the sources of `copied` keep raw tables, and
+    /// Walks `inputs`, the tables each model reads: those of `copied` are raw tables, and
     /// the models of `unread` have an unknown lineage.
     pub(super) fn of(
         inputs: BTreeMap<&'r str, &'r [String]>,
-        published: BTreeMap<String, String>,
-        copied: &BTreeSet<String>,
+        published: BTreeSet<String>,
+        copied: &BTreeMap<String, RawTable>,
         unread: &BTreeSet<String>,
     ) -> Self {
         let mut lineage = Self {
@@ -128,15 +128,21 @@ impl<'r> Lineage<'r> {
     }
 
     /// Records what `name` reaches: what it `reads` itself and what the models it reads reach.
-    fn close(&mut self, name: &'r str, reads: &[String], copied: &BTreeSet<String>, unread: bool) {
+    fn close(
+        &mut self,
+        name: &'r str,
+        reads: &[String],
+        copied: &BTreeMap<String, RawTable>,
+        unread: bool,
+    ) {
         #[cfg(test)]
         super::tests::visit(1 + reads.len());
         let mut raw: Arc<BTreeSet<RawTable>> = Arc::default();
         let mut own = BTreeSet::new();
         let mut unread = unread;
         for input in reads {
-            if let Some(table) = raw_table(input, copied) {
-                own.insert(table);
+            if let Some(table) = copied.get(&comparable(input)) {
+                own.insert(table.clone());
             }
             let Some(upstream) = self.reached.get(input.as_str()) else {
                 continue;

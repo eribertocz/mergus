@@ -9,6 +9,7 @@ mod lease_races;
 mod menura_contract;
 mod pii_labels;
 mod pii_lineage;
+mod quality_rows;
 mod schema_gate;
 #[cfg(test)]
 #[path = "../../../mergus-ports/tests/scratch/mod.rs"]
@@ -17,3 +18,4 @@ mod scratch;
 #[path = "../../../mergus-cycle/tests/cycle/run_cycle/small_project.rs"]
 mod small_project;
 mod stage6;
+mod stores;

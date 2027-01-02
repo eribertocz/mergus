@@ -1,5 +1,5 @@
-//! How each model is refreshed and whether its result is stored (MG-REQ-0651 to MG-REQ-0656,
-//! MG-REQ-0661), read from its effective options.
+//! How each model is refreshed (MG-REQ-0652 to MG-REQ-0655, MG-REQ-0661), read from its effective
+//! options, and where its result is stored (MG-REQ-0389).
 
 use serde_json::Value;
 
@@ -9,8 +9,7 @@ use crate::{PlanError, PlanModel, RefreshError};
 /// How a model is refreshed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Refresh {
-    /// Rebuilt completely when its fingerprint changes: `refresh = "full"`, the default
-    /// (MG-REQ-0651).
+    /// Rebuilt completely when its fingerprint changes: the default.
     Full,
     /// `incremental` with `partition_by`: only the affected periods are recomputed
     /// (MG-REQ-0652), also when it has a `key` (MG-REQ-0654.1).
@@ -54,16 +53,13 @@ pub enum Deletes {
     Tombstone,
 }
 
-/// Where the result of a model is stored (MG-REQ-0656).
+/// Where the result of a model is stored (MG-REQ-0389).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Storage {
     /// A published model: stored where it is published.
     Published,
-    /// An intermediate model with `materialize = true`: stored in the private internal zone,
-    /// never in gold.
+    /// Any other model: stored in the private internal zone, never in gold.
     Internal,
-    /// An intermediate model without `materialize = true`: computed on the fly, not stored.
-    NotStored,
 }
 
 /// Returns how `model` is refreshed, from its effective options.
@@ -84,22 +80,14 @@ pub fn refresh(model: &PlanModel) -> Result<Refresh, PlanError> {
     }
 }
 
-/// Returns where the result of `model` is stored (MG-REQ-0656).
-///
-/// # Errors
-///
-/// Fails with [`PlanError::BadOption`] when `materialize` is not a boolean.
-pub fn storage(model: &PlanModel) -> Result<Storage, PlanError> {
-    let materialize = match model.config.get("materialize") {
-        None | Some(Value::Null) => false,
-        Some(Value::Bool(value)) => *value,
-        Some(_) => return Err(bad(model, "materialize")),
-    };
-    Ok(match (model.published, materialize) {
-        (true, _) => Storage::Published,
-        (false, true) => Storage::Internal,
-        (false, false) => Storage::NotStored,
-    })
+/// Returns where the result of `model` is stored (MG-REQ-0389).
+#[must_use]
+pub fn storage(model: &PlanModel) -> Storage {
+    if model.published {
+        Storage::Published
+    } else {
+        Storage::Internal
+    }
 }
 
 /// The refresh of an `incremental` model (MG-REQ-0652 to MG-REQ-0654).

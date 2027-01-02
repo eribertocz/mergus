@@ -5,10 +5,10 @@ use std::path::Path;
 
 use mergus_ports::FileSystem;
 use mergus_ports::real::RealFileSystem;
-use mergus_sim::SimFileSystem;
+use mergus_sim::{SimFileSystem, WrittenModel};
 
 use super::publish::{lake, published, publishing, run_on};
-use super::{Outcome, ROOT};
+use super::{Outcome, ROOT, declare};
 
 mod force_schema;
 
@@ -16,10 +16,13 @@ mod force_schema;
 fn ossie(files: &SimFileSystem, name: &str) {
     let root = Path::new(ROOT);
     files
-        .write(&root.join("ossie/latest"), format!("{name}\n").as_bytes())
+        .write(
+            &root.join("code/ossie/latest"),
+            format!("{name}\n").as_bytes(),
+        )
         .unwrap();
     files
-        .write(&root.join("ossie").join(name), b"model: sales\n")
+        .write(&root.join("code/ossie").join(name), b"model: sales\n")
         .unwrap();
 }
 
@@ -49,13 +52,17 @@ fn mg_req_0720_2_blocked_schema_gate_commits_nothing() {
     let found = diagnostics(&outcome);
     assert!(!found.is_empty(), "{outcome:?}");
     assert!(found.iter().all(|(code, _)| code == "MG-0209"), "{found:?}");
-    assert!(published(&files, &gold).is_none());
+    assert!(published(&files).is_none());
     // Nothing was committed to gold: it holds no data file.
     assert_eq!(data_files(&gold), 0, "{outcome:?}");
 }
 
-/// The number of Parquet files under `dir` of the real file system.
+/// The number of Parquet files of gold tables under `dir` of the real file system: a table of
+/// `intermediate` is stored as soon as it is computed, with its row in `mergus`.
 fn data_files(dir: &Path) -> usize {
+    if dir.ends_with("intermediate") || dir.ends_with("mergus") {
+        return 0;
+    }
     RealFileSystem.list_dir(dir).map_or(0, |entries| {
         entries
             .iter()
@@ -89,32 +96,32 @@ fn mg_req_0232_schema_gate_blocks_new_errors_and_warnings() {
     assert_eq!(found.len(), 1, "{first:?}");
     assert_eq!(found[0].0, "MG-0209");
     assert!(found[0].1.contains("`W0A-01`"), "{found:?}");
-    assert!(published(&files, &gold).is_none());
+    assert!(published(&files).is_none());
 
     ossie(&files, "sales.yaml");
     let clean = run_on(&files, &database, 8, &["run", "--json"]);
     assert_eq!(clean.exit, 0, "{clean:?}");
-    let manifest = published(&files, &gold).unwrap();
+    let manifest = published(&files).unwrap();
 
     // The schema changes: `orders` gains a column.
-    let orders = Path::new(ROOT).join("models/gold/sales/orders.sql");
-    files
-        .write(&orders, b"SELECT id, id * 2 AS twice FROM stg_orders")
-        .unwrap();
+    let orders = WrittenModel::sql(
+        "gold.sales.orders",
+        &["intermediate.stg_orders"],
+        &["id: int32", "twice: int32"],
+        "SELECT id, id * 2 AS twice FROM stg_orders",
+    );
+    declare(&files, &[orders.at("code/models/gold/sales")]);
     ossie(&files, "breaks.yaml");
     let blocked = run_on(&files, &database, 9, &["run", "--json"]);
     assert_only_error_and_new_warning(&blocked);
-    let still = published(&files, &gold).unwrap();
+    let still = published(&files).unwrap();
     assert_eq!(still.manifest_id, manifest.manifest_id);
 
     // The same warning on the published schema is not new: the run publishes.
     ossie(&files, "warns.yaml");
     let warned = run_on(&files, &database, 10, &["run", "--json"]);
     assert_eq!(warned.exit, 0, "{warned:?}");
-    assert_ne!(
-        published(&files, &gold).unwrap().manifest_id,
-        manifest.manifest_id
-    );
+    assert_ne!(published(&files).unwrap().manifest_id, manifest.manifest_id);
 }
 
 /// `outcome` exits 5 with one `MG-0209` diagnostic for the error `E0B-01` and one for the new

@@ -24,8 +24,8 @@ pub struct TableLabels {
     names: BTreeSet<String>,
     /// The columns whose labels a `none` entry removes (MG-REQ-1035.4).
     cleared: BTreeSet<String>,
-    /// The labelled names that another of its columns may have too, so that a later one is
-    /// stored as `<name>_<n>` (MG-REQ-0639): the parse does not say which.
+    /// The labelled names that another of its columns may have too, so that DuckDB
+    /// names a later one `<name>_<n>` inside a query: the parse does not say which.
     repeated: BTreeMap<String, Repeated>,
     /// Whether its parse names every output column (MG-REQ-1035.7); a raw table is.
     resolved: bool,
@@ -154,7 +154,7 @@ pub struct LabelModel<'a> {
     pub columns: Option<&'a [String]>,
 }
 
-/// The labels of every raw table of `sources`, named `raw.<source>__<table>`, and of every
+/// The labels of every raw table of `sources`, named `raw.<table>`, and of every
 /// model of `models`, by name (MG-REQ-1035). A model is labelled after the models it reads.
 #[must_use]
 pub fn project_labels(
@@ -192,7 +192,7 @@ pub fn project_labels(
     tables
 }
 
-/// The labels of every raw table of `sources`, named `raw.<source>__<table>`: the label of
+/// The labels of every raw table of `sources`, named `raw.<table>`: the label of
 /// each column's decision (MG-REQ-1031.3).
 fn raw_labels(sources: &[Source]) -> BTreeMap<String, TableLabels> {
     let mut tables = BTreeMap::new();
@@ -210,7 +210,7 @@ fn raw_labels(sources: &[Source]) -> BTreeMap<String, TableLabels> {
                     labels.columns.entry(column).or_default().insert(label);
                 }
             }
-            let name = format!("raw.{}__{table}", source.name).to_lowercase();
+            let name = format!("raw.{}", source.raw_name(table)).to_lowercase();
             tables.insert(name, labels);
         }
     }
@@ -366,8 +366,8 @@ pub fn gold_gate<'a>(
 /// is not resolved, they also say which part is not followed, and what to do about a column
 /// that is not personal (MG-REQ-1036.2).
 fn refusal(labels: &TableLabels, column: &str) -> (Text, Text) {
-    let entry = |decision: &str| text!("security-entry", column, decision);
-    let allow = entry("allow");
+    let entry = |decision: bool| text!("security-entry", column, decision = decision.to_string());
+    let allow = entry(true);
     if labels.resolved {
         return (text!("security-gold-pii", column), allow);
     }
@@ -375,6 +375,6 @@ fn refusal(labels: &TableLabels, column: &str) -> (Text, Text) {
     let part = part.unwrap_or_else(|| text!("security-part-of-query"));
     (
         text!("security-gold-pii-unfollowed", column, part),
-        text!("security-entry-or-name", allow, none = entry("none")),
+        text!("security-entry-or-name", allow, none = entry(false)),
     )
 }

@@ -10,7 +10,10 @@ const NO_DELETES: &str = "kind = \"database\"\nengine = \"postgresql\"\nconnecti
 
 #[test]
 fn mg_req_0416_validate_warns_and_succeeds() {
-    let files = project(&[("project.toml", PROJECT), ("sources/erp.toml", NO_DELETES)]);
+    let files = project(&[
+        ("code/project.toml", PROJECT),
+        ("code/sources/erp.toml", NO_DELETES),
+    ]);
     let outcome = mergus(&files, &["validate", "--json"]);
     assert_eq!(outcome.exit, 0, "{outcome:?}");
     let diagnostics = outcome.of("diagnostic");
@@ -18,7 +21,7 @@ fn mg_req_0416_validate_warns_and_succeeds() {
     let warning = &diagnostics[0];
     assert_eq!(warning["code"], "MG-0403");
     assert_eq!(warning["severity"], "warning");
-    assert_eq!(warning["location"]["file"], "sources/erp.toml");
+    assert_eq!(warning["location"]["file"], "code/sources/erp.toml");
     assert_eq!(warning["location"]["line"], 5);
     let message = warning["message"].as_str().unwrap();
     assert!(message.contains("will not be seen"), "{message}");
@@ -42,7 +45,10 @@ fn mg_req_0416_validate_warns_and_succeeds() {
 fn mg_req_0409_validate_fix_suggests_copy_with_fresh() {
     let source = "kind = \"database\"\nconnection = { secret = \"erp\" }\nmode = \"live\"\n\
                   engine = \"postgres\"\n[tables.sales]\nincremental = \"at\"\ndeletes = \"none\"\n";
-    let files = project(&[("project.toml", PROJECT), ("sources/erp.toml", source)]);
+    let files = project(&[
+        ("code/project.toml", PROJECT),
+        ("code/sources/erp.toml", source),
+    ]);
     let outcome = mergus(&files, &["validate", "--json"]);
     assert_eq!(outcome.exit, 1, "{outcome:?}");
     let diagnostics = outcome.of("diagnostic");

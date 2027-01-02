@@ -5,8 +5,6 @@ use mergus_contracts::{Text, Told, text};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 
-use mergus_adapter_ducklake::resolve_location;
-use mergus_catalog::CatalogStore;
 use mergus_contracts::generated::mergus_plan_v1::{Step, StepAction};
 use mergus_plan::{Plan, StepFailure, Storage};
 use mergus_ports::{Database, DatabaseLocation, FileSystem, PortError, SessionLock, SqlParser};
@@ -19,7 +17,9 @@ use super::outputs::{self, Outputs};
 use super::quality::{checks, key, load_named, named, options};
 use super::record::{MonitorHistory, QualityRecord, QualityRecorder};
 use super::{INTERNAL, PublishTarget, failure};
+use crate::freshness::published_names;
 use crate::publish::blocked;
+use crate::published_in;
 use crate::{
     GOLD_STORAGE, Previous, ProjectPii, PublishError, ResultRecord, ResultTests, ResultVerdict,
     TableTests, TestedResult,
@@ -32,8 +32,8 @@ pub struct TestPlan {
     visible: Option<String>,
     /// The fingerprint of each table of that manifest that has one, by published name.
     current: BTreeMap<String, String>,
-    /// The published name of each gold model, by model.
-    published: BTreeMap<String, String>,
+    /// The names of the published models.
+    published: BTreeSet<String>,
     /// The other models the tests of each model name.
     named: BTreeMap<String, BTreeSet<String>>,
     /// Whether the run publishes.
@@ -54,10 +54,7 @@ impl TestPlan {
         environment: &str,
     ) -> Result<Self, PublishError> {
         let previous = match target {
-            Some(target) => {
-                let directory = resolve_location(&read.root, &target.gold.location);
-                Previous::read(&CatalogStore::local(files, &directory), environment)?
-            }
+            Some(target) => Previous::read(&published_in(files, &target.warehouse), environment)?,
             None => None,
         };
         let manifest = previous.as_ref().map(Previous::manifest);
@@ -69,9 +66,9 @@ impl TestPlan {
             current: tables
                 .filter_map(|table| Some((table.name.clone(), table.fingerprint.clone()?)))
                 .collect(),
-            published: super::tables::published_names(read)
+            published: published_names(read)
                 .into_iter()
-                .map(|(model, name)| (model.to_owned(), name))
+                .map(str::to_owned)
                 .collect(),
             named: models
                 .map(|m| (m.options.name.clone(), named_models(&m.options, &names)))
@@ -221,7 +218,8 @@ impl<'a> StageTests<'a> {
             .map_err(failed)?;
         connection.interrupt_on(tested.cancel);
         let rows = candidate::read_file(self.ports.files, tested.rows).map_err(failed)?;
-        candidate::load(connection.as_mut(), tested.model, &rows).map_err(failed)?;
+        candidate::load(connection.as_mut(), tested.model, (self.ports.files, &rows))
+            .map_err(failed)?;
         let name = vec![tested.model.to_owned()];
         let mut references = BTreeMap::from([(tested.model.to_owned(), name.clone())]);
         let results = (self.ports.files, tested.named);

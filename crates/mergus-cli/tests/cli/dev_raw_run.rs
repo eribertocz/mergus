@@ -1,6 +1,6 @@
-//! MG-REQ-1205: `mergus run --env dev-ana`, the real binary on real DuckDB files, fills raw
-//! and ops of its own, in the user cache directory, masked with `pii_key_dev`; the project's
-//! `[raw]` and `[ops]` are not opened. The test skips when the DuckDB extensions the run loads
+//! MG-REQ-1205: `mergus run --env dev-ana`, the real binary on real DuckDB files, fills a
+//! store of its own, in the user cache directory, masked with `pii_key_dev`; the store of the
+//! project is not opened. The test skips when the DuckDB extensions the run loads
 //! are not cached and cannot be downloaded and `CI` is unset; in CI it fails instead.
 
 use std::path::{Path, PathBuf};
@@ -12,7 +12,8 @@ use mergus_ports::{
 };
 use mergus_security::{PII_KEY_DEV, SecretRef};
 
-use crate::support::{has_extensions, new_project, write};
+use crate::support::{declare, has_extensions, new_project, write};
+use mergus_sim::WrittenModel;
 
 /// Runs the binary with `args` in `root`, the secret `pii_key_dev` set: its exit code, and its
 /// standard output and error together.
@@ -33,8 +34,7 @@ fn mergus(root: &Path, args: &[&str]) -> (Option<i32>, String) {
 }
 
 /// Adds to the project at `root` the source `erp`, whose emails are decided `allow`, a model
-/// that counts its masked emails, and the environment `dev-ana`. The credentials of the
-/// project's `[raw]` cannot be resolved.
+/// that counts its masked emails, and the environment `dev-ana`.
 #[cfg(test)]
 fn with_source(root: &Path) {
     let database = RealDatabase::new(&root.join("cache"));
@@ -47,29 +47,33 @@ fn with_source(root: &Path) {
         erp.execute(&SqlText::external(sql), &[]).unwrap();
     }
     write(
-        &root.join("sources").join("erp.toml"),
+        &root.join("code/sources").join("erp.toml"),
         "kind = \"database\"\nengine = \"duckdb\"\nlocation = \"erp.duckdb\"\n\n\
          [tables.customers]\nkey = \"id\"\n\n[pii]\n\
          \"customers.email\" = { allow = true, reason = \"needed\" }\n",
     );
-    write(
-        &root.join("models").join("masked.sql"),
-        "SELECT id FROM raw.erp__customers WHERE length(email) = 64 AND email NOT LIKE '%@%'",
+    let customers = ["id: int64", "email: {type: string, personal_data: true}"];
+    let masked = "SELECT id FROM customers WHERE length(email) = 64 AND email NOT LIKE '%@%'";
+    declare(
+        root,
+        &[
+            WrittenModel::external("raw.customers", &customers),
+            WrittenModel::sql(
+                "intermediate.masked",
+                &["raw.customers"],
+                &["id: int64"],
+                masked,
+            ),
+        ],
     );
-    // Its result is kept in the same raw store (MG-REQ-0526).
     write(
-        &root.join("models").join("mergus.toml"),
-        "[masked]\nmaterialize = true\n",
-    );
-    write(
-        &root.join("project.toml"),
-        "name = \"sales\"\n\n[raw]\nprofile = \"local\"\nlocation = \"lake/raw\"\n\
-         catalog = \"lake/raw.ducklake\"\n\n[seeds.codes]\ncolumns = { id = \"BIGINT\" }\n\n\
+        &root.join("code/project.toml"),
+        "name = \"sales\"\n\n[seeds.codes]\ncolumns = { id = \"BIGINT\" }\n\n\
          [environments.dev-ana]\n",
     );
 }
 
-/// The directory of raw and ops of `dev-ana` for the project at `root` (MG-REQ-1205.1).
+/// The folder of the store of `dev-ana` for the project at `root` (MG-REQ-1205.1).
 #[cfg(test)]
 pub fn own(root: &Path) -> PathBuf {
     let hash = sha256_hex(root.as_os_str().as_encoded_bytes());
@@ -82,7 +86,7 @@ pub fn own(root: &Path) -> PathBuf {
 fn masked_rows(text: &str) -> i64 {
     text.lines()
         .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
-        .find(|event| event["type"] == "step_finished" && event["model"] == "masked")
+        .find(|event| event["type"] == "step_finished" && event["model"] == "intermediate.masked")
         .and_then(|event| event["rows"].as_i64())
         .unwrap_or_else(|| panic!("no step of `masked`: {text}"))
 }
@@ -99,33 +103,26 @@ fn mg_req_1205_1_dev_raw_is_its_own_and_masked() {
     assert_eq!(code, Some(0), "{text}");
     assert_eq!(masked_rows(&text), 2);
     // A preview reads the raw of its environment as that run left it (MG-REQ-1308.1).
-    let preview = ["preview", "masked", "--env", "dev-ana", "--json"];
+    let preview = [
+        "preview",
+        "intermediate.masked",
+        "--env",
+        "dev-ana",
+        "--json",
+    ];
     let (code, text) = mergus(&root, &preview);
     assert_eq!(code, Some(0), "{text}");
     assert!(text.contains("\"row_count\":2"), "{text}");
     let own = own(&root);
-    let catalogs = ["raw", "ops"].map(|zone| own.join(zone).join("catalog.ducklake"));
-    for catalog in &catalogs {
-        assert!(
-            RealFileSystem.exists(catalog).unwrap(),
-            "{}",
-            catalog.display()
-        );
-    }
-    assert!(!RealFileSystem.exists(&root.join("lake")).unwrap());
-    // Without one of the two, every table loads again from the start, and nothing kept in
-    // raw is read.
-    RealFileSystem.remove_dir_all(&own.join("ops")).unwrap();
+    let catalog = own.join("catalog.sqlite");
+    assert!(RealFileSystem.exists(&catalog).unwrap());
+    assert!(!RealFileSystem.exists(&root.join("warehouse")).unwrap());
+    // Without its store, every table loads again from the start.
+    RealFileSystem.remove_dir_all(&own).unwrap();
     let (code, text) = mergus(&root, &run);
     assert_eq!(code, Some(0), "{text}");
     assert_eq!(masked_rows(&text), 2);
-    for catalog in &catalogs {
-        assert!(
-            RealFileSystem.exists(catalog).unwrap(),
-            "{}",
-            catalog.display()
-        );
-    }
+    assert!(RealFileSystem.exists(&catalog).unwrap());
     // Only this project's directory, whose name is the hash of a root no other test has.
     RealFileSystem
         .remove_dir_all(own.parent().unwrap())

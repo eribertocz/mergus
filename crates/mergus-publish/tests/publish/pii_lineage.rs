@@ -11,10 +11,9 @@ mod queries;
 use std::collections::{BTreeMap, BTreeSet};
 
 use arrow::util::display::array_value_to_string;
-use mergus_plan::stored_names;
 use mergus_ports::real::{RealDatabase, RealSqlParser};
-use mergus_ports::{Database, DatabaseConnection, DatabaseLocation, SqlText};
-use mergus_project::{ConfigFile, ModelOptions, Publication, Source};
+use mergus_ports::{Database, DatabaseConnection, DatabaseLocation, SqlText, sql};
+use mergus_project::{ConfigFile, ModelOptions, Source};
 use mergus_publish::{PiiModel, ProjectPii};
 use queries::{FOLLOWED, OPAQUE};
 use serde_json::json;
@@ -23,15 +22,15 @@ use serde_json::json;
 const MARK: &str = "marked";
 
 /// `runs` has the labelled columns `run_id` and `detail`; `sites` has a `run_id` that is not, and
-/// so has the table without a schema that is also named `erp__runs`.
+/// so has the table without a schema that is also named `runs`.
 const TABLES: [&str; 7] = [
     "CREATE SCHEMA raw",
-    "CREATE TABLE raw.erp__runs (id BIGINT, run_id VARCHAR, site VARCHAR, detail STRUCT(host VARCHAR))",
-    "INSERT INTO raw.erp__runs VALUES (1, 'marked', 'here', {'host': 'marked'})",
-    "CREATE TABLE raw.erp__sites (id BIGINT, run_id VARCHAR, contact VARCHAR)",
-    "INSERT INTO raw.erp__sites VALUES (1, 'plain', 'desk')",
-    "CREATE TABLE erp__runs (id BIGINT, run_id VARCHAR)",
-    "INSERT INTO erp__runs VALUES (1, 'plain')",
+    "CREATE TABLE raw.runs (id BIGINT, run_id VARCHAR, site VARCHAR, detail STRUCT(host VARCHAR))",
+    "INSERT INTO raw.runs VALUES (1, 'marked', 'here', {'host': 'marked'})",
+    "CREATE TABLE raw.sites (id BIGINT, run_id VARCHAR, contact VARCHAR)",
+    "INSERT INTO raw.sites VALUES (1, 'plain', 'desk')",
+    "CREATE TABLE runs (id BIGINT, run_id VARCHAR)",
+    "INSERT INTO runs VALUES (1, 'plain')",
 ];
 
 /// The labelled output columns a query must have.
@@ -50,13 +49,13 @@ const THROUGH: [&str; 4] = [
     "{query}",
     "WITH _q AS ({query}) SELECT * FROM _q",
     "SELECT s.* FROM ({query}) AS s",
-    "SELECT j.* FROM ({query}) AS j JOIN raw.erp__sites AS o ON true",
+    "SELECT j.* FROM ({query}) AS j JOIN raw.sites AS o ON true",
 ];
 
 /// The queries that read all the columns of `{query}`.
 const OVER_ALL: [&str; 2] = [
     "SELECT a.*, b.* FROM ({query}) a, ({query}) b",
-    "SELECT * FROM (SELECT * FROM raw.erp__sites, ({query}))",
+    "SELECT * FROM (SELECT * FROM raw.sites, ({query}))",
 ];
 
 /// The queries that read the column `{name}` of `{query}`.
@@ -64,7 +63,7 @@ const OVER_ONE: [&str; 7] = [
     "SELECT \"{name}\" AS k FROM ({query})",
     "SELECT z.\"{name}\" AS k FROM ({query}) z",
     "SELECT \"{name}\" AS k FROM ({query}) \"{name}\"",
-    "SELECT x.k FROM ({query}) z, (SELECT z.\"{name}\" AS k FROM raw.erp__sites) x",
+    "SELECT x.k FROM ({query}) z, (SELECT z.\"{name}\" AS k FROM raw.sites) x",
     "SELECT * RENAME (\"{name}\" AS k) FROM ({query})",
     "SELECT * FROM (SELECT 1 AS \"{name}\", * FROM ({query}))",
     "SELECT \"{name}_1\" AS k FROM (SELECT 1 AS \"{name}\", * FROM ({query}))",
@@ -82,30 +81,33 @@ fn source() -> Source {
     Source {
         name: "erp".to_owned(),
         file: ConfigFile {
-            path: "sources/erp.toml".to_owned(),
+            path: "code/sources/erp.toml".to_owned(),
             canonical: value.to_string(),
             value,
         },
     }
 }
 
-fn options(name: &str, publication: Publication) -> ModelOptions {
+fn options(name: &str) -> ModelOptions {
     ModelOptions {
         name: name.to_owned(),
-        path: format!("models/{name}.sql"),
-        publication,
+        path: format!("code/models/{name}.sql"),
         options: BTreeMap::new(),
     }
 }
 
-/// The columns of `query` under their stored names (MG-REQ-0639), and those that hold the mark.
+/// The columns of `query` as what reads it sees them, which has two of one name numbered, and those
+/// that hold the mark.
 fn run(session: &mut dyn DatabaseConnection, query: &str) -> (Vec<String>, BTreeSet<String>) {
     let batches = session
-        .query_arrow(&SqlText::external(query), &[])
+        .query_arrow(
+            &sql!("SELECT * FROM ({query})", query = SqlText::external(query)),
+            &[],
+        )
         .unwrap_or_else(|error| panic!("{query}: {error}"));
     let schema = batches[0].schema();
-    let names: Vec<&String> = schema.fields().iter().map(|field| field.name()).collect();
-    let names = stored_names(&names);
+    let names = schema.fields().iter().map(|field| field.name().clone());
+    let names: Vec<String> = names.collect();
     let mut marked = BTreeSet::new();
     for batch in &batches {
         for (name, column) in names.iter().zip(batch.columns()) {
@@ -129,10 +131,13 @@ fn session() -> (Box<dyn DatabaseConnection>, RealSqlParser) {
     (session, RealSqlParser::new())
 }
 
-/// What the gold model `gold` shows.
+/// The gold model of the tests.
+const GOLD: &str = "gold.crm.t";
+
+/// What [`GOLD`] shows.
 #[derive(Debug)]
 struct Seen {
-    /// Its columns, under their stored names, lowercase.
+    /// Its columns, under their names, lowercase.
     names: BTreeSet<String>,
     /// Those that hold the mark.
     marked: BTreeSet<String>,
@@ -148,18 +153,9 @@ fn labels(
     (session, parser): (&mut dyn DatabaseConnection, &RealSqlParser),
     (query, upstream): (&str, Option<&str>),
 ) -> Seen {
-    let raw = ["raw.erp__runs", "raw.erp__sites", "erp__runs"].map(str::to_owned);
+    let raw = ["raw.runs", "raw.sites", "runs"].map(str::to_owned);
     let stg = ["stg".to_owned()];
-    let models = [
-        options("stg", Publication::Intermediate),
-        options(
-            "gold",
-            Publication::Gold {
-                schema: "crm".to_owned(),
-                table: "gold".to_owned(),
-            },
-        ),
-    ];
+    let models = [options("stg"), options(GOLD)];
     let mut columns = BTreeMap::new();
     let mut project = Vec::new();
     if let Some(upstream) = upstream {
@@ -168,6 +164,7 @@ fn labels(
             options: &models[0],
             code: upstream,
             inputs: &raw,
+            tables: BTreeMap::new(),
         });
         let create = "CREATE OR REPLACE TABLE stg AS {query}".replace("{query}", upstream);
         session.execute(&SqlText::external(create), &[]).unwrap();
@@ -176,12 +173,13 @@ fn labels(
         options: &models[1],
         code: query,
         inputs: if upstream.is_some() { &stg } else { &raw },
+        tables: BTreeMap::new(),
     });
     let (names, marked) = run(session, query);
-    columns.insert("gold".to_owned(), names.clone());
+    columns.insert(GOLD.to_owned(), names.clone());
     let project = |columns| ProjectPii::of(&project, &[source()], parser, columns).unwrap();
     let pii = project(&columns).unwrap();
-    let member = pii.member("gold", &names).unwrap_or_default();
+    let member = pii.member(GOLD, &names).unwrap_or_default();
     let labelled = member.iter().map(|it| it.column.to_lowercase()).collect();
     // Stage 4 knows no column that stage 5 computes.
     let mut gate = project(&BTreeMap::new()).unwrap().gold_gate();

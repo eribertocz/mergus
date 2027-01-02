@@ -4,44 +4,64 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
+use mergus_catalog::CatalogStore;
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
 use mergus_ops::alerts::{AlertKind, Findings, Incident};
 use mergus_ports::{ParseOnce, ReadOnce, Timestamp};
-use mergus_publish::{FreshTable, Taker, acquire, gold_catalog};
+use mergus_publish::{FreshTable, Taker, acquire, breach_findings};
 use mergus_schedule::{ScheduleWorld as _, ScheduledTable};
 use serde_json::json;
 
-use super::{FileOps, ROOT, START, environment, on_a_project, project};
+use super::{FileOps, ROOT, START, environment, on_a_project, operations, project};
 use crate::commands::ops::alerts::Alerts;
 use crate::commands::ports::Ports;
 use crate::commands::project::is_project_file;
-use crate::commands::schedule::breach_findings;
 use crate::commands::schedule::world::{Turn, World};
 
-/// Its zones, each at its own location.
-const PROJECT: &str = "\
-name = \"sales\"
-[raw]
-profile = \"local\"
-location = \"data/raw\"
-[gold]
-profile = \"local\"
-location = \"data/gold\"
-";
+const PROJECT: &str = "name = \"sales\"\n";
 
+// size: one project and what the scheduler reads of it
 #[test]
 fn mg_req_0731_the_scheduler_reads_the_fresh_tables_and_their_sources() {
     let source = "kind = \"database\"\nconnection = { secret = \"erp\" }\n[tables.orders]\n";
     let files = project(&[
-        ("project.toml", PROJECT),
-        ("sources/erp.toml", source),
-        ("models/stg.sql", "SELECT 1 AS id FROM raw.erp__orders"),
-        ("models/gold/sales/fresh.sql", "SELECT id FROM stg"),
-        ("models/gold/sales/later.sql", "SELECT id FROM fresh"),
-        ("models/gold/sales/new.sql", "SELECT id FROM fresh"),
-        ("models/gold/sales/plain.sql", "SELECT 1 AS id"),
+        ("code/project.toml", PROJECT),
+        ("code/sources/erp.toml", source),
         (
-            "models/gold/sales/mergus.toml",
+            "code/sources/orders.model.yaml",
+            "pauta: 1\nname: raw.orders\nexternal: true\ncolumns: {id: int64}\n",
+        ),
+        (
+            "code/models/stg.model.yaml",
+            "pauta: 1\nname: intermediate.stg\ninputs: {orders: raw.orders}\n\
+             code: {duckdb: stg.sql}\ncolumns: {id: int32}\n",
+        ),
+        ("code/models/stg.sql", "SELECT 1 AS id FROM orders"),
+        (
+            "code/models/gold/sales/fresh.model.yaml",
+            "pauta: 1\nname: gold.sales.fresh\ninputs: {stg: intermediate.stg}\n\
+             code: {duckdb: fresh.sql}\ncolumns: {id: int32}\n",
+        ),
+        ("code/models/gold/sales/fresh.sql", "SELECT id FROM stg"),
+        (
+            "code/models/gold/sales/later.model.yaml",
+            "pauta: 1\nname: gold.sales.later\ninputs: {fresh: gold.sales.fresh}\n\
+             code: {duckdb: later.sql}\ncolumns: {id: int32}\n",
+        ),
+        ("code/models/gold/sales/later.sql", "SELECT id FROM fresh"),
+        (
+            "code/models/gold/sales/new.model.yaml",
+            "pauta: 1\nname: gold.sales.new\ninputs: {fresh: gold.sales.fresh}\n\
+             code: {duckdb: new.sql}\ncolumns: {id: int32}\n",
+        ),
+        ("code/models/gold/sales/new.sql", "SELECT id FROM fresh"),
+        (
+            "code/models/gold/sales/plain.model.yaml",
+            "pauta: 1\nname: gold.sales.plain\ncode: {duckdb: plain.sql}\ncolumns: {id: int32}\n",
+        ),
+        ("code/models/gold/sales/plain.sql", "SELECT 1 AS id"),
+        (
+            "code/models/gold/sales/mergus.toml",
             "[fresh]\nfresh = \"6 hours\"\n",
         ),
     ]);
@@ -81,7 +101,7 @@ fn what_it_reads(world: &World<'_, '_>) {
         .map(|(table, judged)| (table.model.as_str(), judged.due))
         .collect();
     // Never checked: due.
-    assert_eq!(fresh, [("fresh", true)]);
+    assert_eq!(fresh, [("gold.sales.fresh", true)]);
     let table = |model: &str, sources: &[&str]| ScheduledTable {
         model: model.to_owned(),
         sources: sources
@@ -92,10 +112,10 @@ fn what_it_reads(world: &World<'_, '_>) {
     assert_eq!(
         world.gold_tables().unwrap(),
         [
-            table("fresh", &["erp"]),
-            table("later", &["erp"]),
-            table("new", &["erp"]),
-            table("plain", &[])
+            table("gold.sales.fresh", &["erp"]),
+            table("gold.sales.later", &["erp"]),
+            table("gold.sales.new", &["erp"]),
+            table("gold.sales.plain", &[])
         ]
     );
     a_breach_reaches_the_published_tables(&found[0].0);
@@ -114,25 +134,33 @@ fn an_alert_that_is_not_sent_is_told(ports: &Ports<'_>) {
         resolved: Vec::new(),
         duration_ms: None,
     };
-    let settings = mergus_ops::OpsSettings::of_project(Path::new(ROOT), None);
+    let settings = operations(Path::new(ROOT));
     let told = alerts.record(ports, &settings, "b2", findings).unwrap();
     assert_eq!(told.len(), 1, "{told:?}");
 }
 
-/// The scheduler sees the lease another command holds in the gold of its environment
+/// The scheduler sees the lease another command holds in what its environment published
 /// (MG-REQ-0734).
 fn the_lease_of_the_gold_is_seen(world: &World<'_, '_>, now: Timestamp) {
     assert!(world.live_lease(now).is_none());
     let (files, clock) = (world.ports.files, world.ports.clock);
-    let gold = gold_catalog(files, &world.root, "data/gold");
+    let published = CatalogStore::local(files, &world.root.join("mergus").join("published"));
     let taker = Taker {
         run_id: "b2".to_owned(),
         command: "run".to_owned(),
         host: "alpha".to_owned(),
         project: world.root.clone(),
+        work: operations(&world.root).work,
         pid: 77,
     };
-    let held = acquire(gold, files, clock, world.ports.env, taker).unwrap();
+    let held = acquire(
+        published,
+        (files, &|_| false),
+        clock,
+        world.ports.env,
+        taker,
+    )
+    .unwrap();
     let seen = world.live_lease(now).map(|lease| lease.run_id);
     assert_eq!(seen.as_deref(), Some("b2"));
     held.release().unwrap();
@@ -141,7 +169,7 @@ fn the_lease_of_the_gold_is_seen(world: &World<'_, '_>, now: Timestamp) {
 /// The breach of `table` affects it and what reads it, but `new`, which no manifest names;
 /// without it in the manifest there is none (MG-REQ-0732.1).
 fn a_breach_reaches_the_published_tables(table: &FreshTable) {
-    let names = ["fresh", "later", "plain"].map(|name| format!("gold.sales.{name}"));
+    let names = ["gold.sales.fresh", "gold.sales.later", "gold.sales.plain"].map(str::to_owned);
     let found = breach_findings(&manifest(&names), &[table], &[]);
     let affected: Vec<&[String]> = found
         .opened

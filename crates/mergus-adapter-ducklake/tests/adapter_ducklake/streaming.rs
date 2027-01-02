@@ -17,7 +17,7 @@ use mergus_sim::{ClockFaults, DatabaseFaults, SimClock, SimDatabase};
 
 const SNAPSHOT_EXISTS: &str =
     "SELECT count(*) AS found FROM ducklake_snapshots(?) WHERE snapshot_id = ?";
-const READ_ORDERS: &str = "SELECT * FROM \"lake\".\"orders\" AT (VERSION => ?)";
+const READ_ORDERS: &str = "SELECT * FROM \"lake\".\"main\".\"orders\" AT (VERSION => ?)";
 const CREATE_STAGE: &str = "CREATE TABLE \"mergus_stage_0\" (\"id\" BIGINT)";
 
 /// The batches of the version read.
@@ -111,8 +111,12 @@ impl DatabaseConnection for CountingConnection {
         self.inner.append_arrow(table, batch)
     }
 
-    fn attach_ducklake(&mut self, catalog: &DuckLakeCatalog) -> Result<(), PortError> {
-        self.inner.attach_ducklake(catalog)
+    fn attach_ducklake(
+        &mut self,
+        catalog: &DuckLakeCatalog,
+        access: &mergus_ports::DuckLakeAccess,
+    ) -> Result<(), PortError> {
+        self.inner.attach_ducklake(catalog, access)
     }
 
     fn load_extension(&mut self, extension: Extension) -> Result<(), PortError> {
@@ -153,6 +157,8 @@ fn orders(fail_after: usize) -> (Counting, DuckLakeAdapter) {
         alias: "lake".to_owned(),
         metadata: "metadata.ducklake".to_owned(),
         data_path: "data/".to_owned(),
+        encrypted: false,
+        writer: None,
     };
     let clock = SimClock::new(1, Timestamp::from_unix_nanos(0), ClockFaults::default());
     let adapter = DuckLakeAdapter::open(&database, &catalog, Arc::new(clock)).unwrap();
@@ -194,7 +200,7 @@ fn mg_req_0279_a_dropped_stream_stops_the_read() {
 
 #[test]
 fn mg_req_0279_a_table_is_written_from_its_own_stream() {
-    // The restore of MG-REQ-0902.3 does it: the write must not wait for the read to end.
+    // What writes a kept table back (MG-REQ-0906.4) does it: the write must not wait for the read to end.
     let (database, mut adapter) = orders(usize::MAX);
     let stream = adapter.read_at("orders", &VersionRef::new("1")).unwrap();
     adapter.write("orders", WriteMode::Replace, stream).unwrap();
@@ -228,7 +234,7 @@ fn mg_req_0279_a_failure_in_the_stream_is_an_error_never_an_end() {
 #[test]
 fn mg_req_0285_2_the_stage_of_the_keys_is_dropped() {
     let drop = "DROP TABLE IF EXISTS \"mergus_stage_0\"";
-    let join = "SELECT t.* FROM (SELECT * FROM \"lake\".\"orders\" AT (VERSION => ?)) AS t \
+    let join = "SELECT t.* FROM (SELECT * FROM \"lake\".\"main\".\"orders\" AT (VERSION => ?)) AS t \
                 SEMI JOIN \"mergus_stage_0\" AS k ON t.\"id\" IS NOT DISTINCT FROM k.\"id\"";
     let dropped = |database: &Counting| {
         let executed = database.inner.executed().into_iter();
@@ -255,8 +261,8 @@ fn mg_req_0285_2_the_stage_of_the_keys_is_dropped() {
 fn mg_req_0285_2_rows_are_selected_by_bound_predicates() {
     let (counting, adapter) = orders(BATCHES);
     let version = VersionRef::new("1");
-    let load = "SELECT * FROM \"lake\".\"orders\" AT (VERSION => ?) WHERE \"load\" = ?";
-    let after = "SELECT * FROM \"lake\".\"orders\" AT (VERSION => ?) WHERE \"load\" > ?";
+    let load = "SELECT * FROM \"lake\".\"main\".\"orders\" AT (VERSION => ?) WHERE \"load\" = ?";
+    let after = "SELECT * FROM \"lake\".\"main\".\"orders\" AT (VERSION => ?) WHERE \"load\" > ?";
     let bound = vec![
         SqlValue::Integer(1),
         SqlValue::Text("x' OR true".to_owned()),

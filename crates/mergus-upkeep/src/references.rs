@@ -14,8 +14,8 @@ use crate::UpkeepError;
 ///
 /// Fails with [`UpkeepError::Unreadable`] when a file cannot be read.
 pub fn references(files: &dyn FileSystem, root: &Path) -> Result<Vec<SecretUse>, UpkeepError> {
-    let mut found = vec![("project.toml".to_owned(), ConfigKind::Project)];
-    let sources = root.join("sources");
+    let mut found = vec![("code/project.toml".to_owned(), ConfigKind::Project)];
+    let sources = root.join("code/sources");
     if files
         .exists(&sources)
         .map_err(|error| UpkeepError::unreadable(&sources, error.text()))?
@@ -29,7 +29,7 @@ pub fn references(files: &dyn FileSystem, root: &Path) -> Result<Vec<SecretUse>,
                 .is_some_and(|extension| extension == "toml")
                 && let Some(name) = entry.file_name().and_then(|name| name.to_str())
             {
-                found.push((format!("sources/{name}"), ConfigKind::Source));
+                found.push((format!("code/sources/{name}"), ConfigKind::Source));
             }
         }
     }

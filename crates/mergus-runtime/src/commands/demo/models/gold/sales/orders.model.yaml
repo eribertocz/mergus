@@ -1,0 +1,11 @@
+pauta: 1
+name: gold.sales.orders
+description: One row for each order of the demo shop.
+inputs:
+  orders: intermediate.orders
+code: {duckdb: orders.sql}
+columns:
+  id: {type: int64, description: The number of the order.}
+  ordered_on: {type: date, description: The day of the order.}
+  amount: {type: 'decimal(18,2)', description: What the order is worth.}
+key: [id]

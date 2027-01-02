@@ -20,9 +20,9 @@ fn told(sources: &[(&str, &str)]) -> Vec<(String, &'static str)> {
         files.create_dir_all(path.parent().unwrap()).unwrap();
         files.write(&path, text.as_bytes()).unwrap();
     };
-    write("project.toml", "name = \"sales\"\n");
+    write("code/project.toml", "name = \"sales\"\n");
     for (name, text) in sources {
-        write(&format!("sources/{name}.toml"), text);
+        write(&format!("code/sources/{name}.toml"), text);
     }
     let configuration = read_configuration(&files, Path::new("/p")).unwrap();
     declared(&configuration)
@@ -47,19 +47,25 @@ fn mg_req_0711_what_tells_a_change_of_each_table() {
     let files = "kind = \"files\"\nlocation = \"data\"\n\
                  [tables.keyed]\npath = \"k.csv\"\nformat = \"csv\"\nkey = \"id\"\n\
                  [tables.whole]\npath = \"w.csv\"\nformat = \"csv\"\n";
-    let found = told(&[("erp", &database), ("off", &off), ("exports", files)]);
+    let found = [
+        ("erp", database.as_str()),
+        ("off", &off),
+        ("exports", files),
+    ];
+    // The three connections name their tables alike, so each is read in a project of its own.
+    let found: Vec<_> = found.iter().flat_map(|one| told(&[*one])).collect();
     let current: Vec<(&str, &str)> = found
         .iter()
         .filter(|(name, _)| !name.contains("changes"))
         .map(|(name, told)| (name.as_str(), *told))
         .collect();
     let expected = [
-        ("raw.erp__keyed", "rows"),
-        ("raw.erp__whole", "never"),
-        ("raw.exports__keyed", "rows"),
-        ("raw.exports__whole", "files"),
-        ("raw.off__keyed", "never"),
-        ("raw.off__whole", "never"),
+        ("raw.keyed", "rows"),
+        ("raw.whole", "never"),
+        ("raw.keyed", "never"),
+        ("raw.whole", "never"),
+        ("raw.keyed", "rows"),
+        ("raw.whole", "files"),
     ];
     assert_eq!(current, expected);
 }

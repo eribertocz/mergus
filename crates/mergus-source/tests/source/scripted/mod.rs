@@ -79,7 +79,11 @@ impl DatabaseConnection for ScriptedConnection {
         Ok(())
     }
 
-    fn attach_ducklake(&mut self, _catalog: &DuckLakeCatalog) -> Result<(), PortError> {
+    fn attach_ducklake(
+        &mut self,
+        _catalog: &DuckLakeCatalog,
+        _access: &mergus_ports::DuckLakeAccess,
+    ) -> Result<(), PortError> {
         Ok(())
     }
 
@@ -142,6 +146,7 @@ pub fn clock_at(start: i128) -> Arc<SimClock> {
 pub fn orders() -> DeclaredTable {
     DeclaredTable {
         name: "orders".to_owned(),
+        raw_name: "orders".to_owned(),
         key: vec!["id".to_owned()],
         incremental: None,
     }

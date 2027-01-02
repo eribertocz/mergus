@@ -8,11 +8,11 @@ use arrow::array::{Array, AsArray};
 use arrow::datatypes::Int64Type;
 use mergus_adapter::VersionRef;
 use mergus_catalog::{Grain, Partitioning, PeriodRows, PeriodVersion, period_tokens};
-use mergus_ports::{DatabaseConnection, SqlText, SqlValue, quote_identifier, sql};
+use mergus_ports::{DatabaseConnection, SqlText, quote_identifier, sql};
 use mergus_project::{Effective, PartitionBy, ReadProject};
 use serde_json::Value;
 
-use super::place::Place;
+use super::place::{Place, Staged};
 
 /// The `partition_by` of the model `model` of `read`: its column and its grain.
 pub(super) fn partition_by(read: &ReadProject, model: &str) -> Option<(String, Grain)> {
@@ -36,6 +36,8 @@ pub(super) fn partition_by(read: &ReadProject, model: &str) -> Option<(String, G
 pub(super) struct Partitioned<'a> {
     /// Where it is read.
     pub(super) place: Place<'a>,
+    /// Where the rows the publication wrote are, until it commits them.
+    pub(super) staged: Staged<'a>,
     /// The partition column.
     pub(super) column: &'a str,
     /// The grain of its periods.
@@ -111,26 +113,20 @@ fn period_counts(
     version: &VersionRef,
 ) -> Result<Vec<(String, u64)>, Text> {
     let period = period_expression(table);
-    let (source, version) = (table.place.relation(), table.place.at(version));
-    let snapshot: i64 = version
-        .as_str()
-        .parse()
-        .map_err(|_| text!("publish-not-a-snapshot", version = version.as_str()))?;
+    let (source, params) = table.place.source(Some(version), table.staged)?;
     let sql = sql!(
-        "SELECT period, count(*) AS rows FROM (SELECT {period} AS period FROM {source} \
-         AT (VERSION => ?)) WHERE period IS NOT NULL GROUP BY period ORDER BY period",
+        "SELECT period, count(*) AS rows FROM (SELECT {period} AS period FROM {source}) \
+         WHERE period IS NOT NULL GROUP BY period ORDER BY period",
         period,
         source
     );
-    let batches = connection
-        .query_arrow(&sql, &[SqlValue::Integer(snapshot)])
-        .map_err(|error| {
-            text!(
-                "publish-periods-unreadable",
-                table = table.place.physical,
-                error = error.text::<Text, _>()
-            )
-        })?;
+    let batches = connection.query_arrow(&sql, &params).map_err(|error| {
+        text!(
+            "publish-periods-unreadable",
+            table = table.place.physical,
+            error = error.text::<Text, _>()
+        )
+    })?;
     read_counts(&batches)
 }
 
@@ -189,10 +185,12 @@ mod tests {
 
     use arrow::array::AsArray;
 
+    use mergus_adapter_ducklake::STORE;
+
     use super::super::place::Place;
     use super::{Partitioned, partitioning};
 
-    /// A connection with a gold catalog attached, or `None` outside CI when the `ducklake`
+    /// A connection with a store attached, or `None` outside CI when the `ducklake`
     /// extension cannot be downloaded.
     fn gold() -> Option<Box<dyn DatabaseConnection>> {
         let in_ci = RealEnvironment.var("CI").is_some();
@@ -205,11 +203,13 @@ mod tests {
             .connect(&DatabaseLocation::InMemory)
             .unwrap();
         let catalog = DuckLakeCatalog {
-            alias: "mergus_gold".to_owned(),
+            alias: STORE.to_owned(),
             metadata: dir.join("metadata.ducklake").display().to_string(),
             data_path: dir.join("data").display().to_string(),
+            encrypted: false,
+            writer: None,
         };
-        match connection.attach_ducklake(&catalog) {
+        match connection.attach_ducklake(&catalog, &mergus_ports::DuckLakeAccess::default()) {
             Ok(()) => Some(connection),
             Err(error @ PortError::ExtensionUnavailable { .. }) => {
                 assert!(!in_ci, "{error}");
@@ -222,7 +222,7 @@ mod tests {
     fn snapshot(connection: &mut dyn DatabaseConnection) -> VersionRef {
         let batches = connection
             .query_arrow(
-                &sql!("SELECT max(snapshot_id) FROM ducklake_snapshots('mergus_gold')"),
+                &sql!("SELECT max(snapshot_id) FROM ducklake_snapshots('mergus_store')"),
                 &[],
             )
             .unwrap();
@@ -243,9 +243,12 @@ mod tests {
     /// snapshot that holds it.
     fn sales(connection: &mut dyn DatabaseConnection) -> VersionRef {
         connection
+            .execute(&sql!("CREATE SCHEMA mergus_store.gold"), &[])
+            .unwrap();
+        connection
             .execute(
                 &sql!(
-                    "CREATE TABLE mergus_gold.\"gold.s.t\" AS SELECT * FROM (VALUES \
+                    "CREATE TABLE mergus_store.gold.\"s.t\" AS SELECT * FROM (VALUES \
                  (DATE '2026-01-30', TIMESTAMPTZ '2026-01-26 00:30:00+00'), \
                  (DATE '2026-01-31', TIMESTAMPTZ '2026-02-01 23:30:00+00'), \
                  (DATE '2026-01-31', NULL)) AS rows(sold_on, sold_at)"
@@ -265,6 +268,7 @@ mod tests {
         let at = sales(connection);
         let table = |column, grain, token, written, previous| Partitioned {
             place: Place::own("gold.s.t"),
+            staged: &|_| None,
             column,
             grain,
             token,

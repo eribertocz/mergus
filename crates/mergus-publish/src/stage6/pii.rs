@@ -4,12 +4,16 @@
 
 use mergus_contracts::{Text, Told};
 use std::collections::BTreeMap;
+use std::path::Path;
 
 use mergus_plan::{Plan, StepFailure, Storage};
-use mergus_ports::{FileSystem, PortError, SqlParser};
+use mergus_ports::FileSystem;
 use mergus_project::ReadProject;
 
-use super::candidate;
+use super::documents::gold_columns;
+use super::gold::GoldLake;
+use super::place::Place;
+use super::{RunPublication, candidate};
 use crate::{GoldTable, ProjectPii, PublicationStep, PublishError};
 
 /// The labels of the project of `read`, with the real output columns of each model of `plan`,
@@ -22,13 +26,13 @@ use crate::{GoldTable, ProjectPii, PublicationStep, PublishError};
 /// of the models that are not resolved, before any commit; when the columns of a gold
 /// model cannot be read; and with an internal error when the parser cannot be reached.
 pub(super) fn labels(
-    files: &dyn FileSystem,
-    parser: &dyn SqlParser,
+    ports: &RunPublication<'_>,
     read: &ReadProject,
     plan: &Plan,
+    gold: &GoldLake,
 ) -> Result<ProjectPii, PublishError> {
-    let columns = columns(files, read, plan).map_err(|error| super::unusable(error.text()))?;
-    let pii = ProjectPii::of_read(read, parser, &columns).map_err(|error| {
+    let columns = columns((ports.files, ports.work), plan, gold).map_err(super::unusable)?;
+    let pii = ProjectPii::of_read(read, ports.parser, &columns).map_err(|error| {
         super::failed(PublicationStep::Tests, "pii", super::INTERNAL, error.text())
     })?;
     let pii = match pii {
@@ -55,28 +59,35 @@ pub(super) fn labels(
     }
 }
 
-/// The real output columns of each model of `plan`, by name, read from its candidate.
+/// The real output columns of each model of `plan`, by name, read from its candidate, or from its
+/// table in `gold` when the work folder has none (MG-REQ-0531.2).
 ///
 /// # Errors
 ///
 /// Fails when those of a gold model cannot be read: it could not be checked.
 fn columns(
-    files: &dyn FileSystem,
-    read: &ReadProject,
+    (files, work): (&dyn FileSystem, &Path),
     plan: &Plan,
-) -> Result<BTreeMap<String, Vec<String>>, PortError> {
+    gold: &GoldLake,
+) -> Result<BTreeMap<String, Vec<String>>, Text> {
     let mut columns = BTreeMap::new();
     for step in &plan.document().steps {
         let model = &step.model;
-        // A model reused from `prod` has no candidate, nor has an intermediate the raw store holds.
+        // A model reused from `prod` has no candidate, nor has an intermediate the store holds.
         let is_gold = plan.storage(model) == Some(Storage::Published) && !plan.reused(model);
-        match candidate::columns(files, &read.root, &step.fingerprint) {
-            Ok(found) => {
-                columns.insert(model.clone(), found);
+        let found = match candidate::columns(files, work, &step.fingerprint) {
+            Ok(Some(found)) => found,
+            Ok(None) if is_gold => {
+                let physical = plan.table(model).unwrap_or_default();
+                let mut connection = gold.session.connection();
+                let place = Place::own(&physical);
+                let held = gold_columns(connection.as_mut(), place, None, &|_| None)?;
+                held.into_iter().map(|column| column.name).collect()
             }
-            Err(error) if is_gold => return Err(error),
-            Err(_) => {}
-        }
+            Err(error) if is_gold => return Err(error.text()),
+            Ok(None) | Err(_) => continue,
+        };
+        columns.insert(model.clone(), found);
     }
     Ok(columns)
 }
@@ -84,6 +95,7 @@ fn columns(
 /// A failure of the PII checks of step 1.
 fn failure(code: &'static str, message: Text) -> StepFailure {
     StepFailure {
+        rule: None,
         name: "pii".to_owned(),
         code: Some(code),
         message,
@@ -94,7 +106,7 @@ fn failure(code: &'static str, message: Text) -> StepFailure {
 /// model on the columns of its candidate (MG-REQ-1037.1); a table not written keeps its entry.
 pub(super) fn label_tables(
     pii: &ProjectPii,
-    tables: &mut [GoldTable],
+    tables: &mut [GoldTable<'_>],
     columns: &BTreeMap<String, Vec<String>>,
 ) {
     for table in tables.iter_mut().filter(|table| table.write.is_some()) {

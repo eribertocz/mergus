@@ -5,22 +5,29 @@
 mod computed;
 mod in_place;
 mod moved;
+mod named;
+mod places;
 mod planned;
 mod polars;
+mod raw_first;
+mod served;
 mod shared;
 mod shown;
 mod story;
+mod told;
+mod versions;
 
 use std::cell::RefCell;
+use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use mergus_cycle::{
-    Asked, CycleError, CyclePorts, Limits, ProjectView, ReadPorts, Reuse, Run, Stage, StepRequest,
-    Stop, WorkContext, check_run, plan_run, preview_step, read_project, reused, run_parameters,
-    run_stages, selected,
+    Asked, CycleError, CyclePorts, Limits, Loading, ProjectView, ReadPorts, Reuse, Run, Stage,
+    StepRequest, Stop, WorkContext, check_run, plan_run, preview_step, raw_inputs, read_project,
+    reused, run_stages, selected, stores,
 };
 use mergus_ports::real::{
     RealDatabase, RealEnvironment, RealFileSystem, RealPython, RealRandom, RealSqlParser,
@@ -29,6 +36,7 @@ use mergus_ports::{
     CancelToken, Database as _, DatabaseLocation, Environment as _, Extension, FileSystem,
     PortError, Python, Random as _, SqlText, Timestamp,
 };
+use mergus_project::read_configuration;
 use mergus_publish::publication_target;
 use mergus_sim::{ClockFaults, SimClock, SimEnvironment, SimKeychain, SimRandom};
 
@@ -65,6 +73,8 @@ struct Machine {
     /// Set before a run to cancel it.
     cancel: CancelToken,
     limits: Limits,
+    /// The tables of raw that its runs go on without.
+    without: BTreeSet<String>,
     runs: u8,
     story: RefCell<String>,
 }
@@ -94,6 +104,7 @@ impl Machine {
             python: None,
             cancel: CancelToken::new(),
             limits: Limits::default(),
+            without: BTreeSet::new(),
             runs: 0,
             story: RefCell::default(),
         };
@@ -121,6 +132,12 @@ impl Machine {
         self.directory.join("shop")
     }
 
+    /// The folder of the work of its project.
+    fn work(&self) -> PathBuf {
+        let every = read_configuration(&self.files, &self.root()).unwrap();
+        self.ports().work(&self.root(), &every).unwrap()
+    }
+
     /// Writes `text` to the file `path` of the project.
     fn write(&self, path: &str, text: &str) {
         let path = self.root().join(path);
@@ -146,6 +163,7 @@ impl Machine {
             database: Some(&self.database),
             witness: None,
             env: self.env,
+            writer: None,
         }
     }
 
@@ -234,6 +252,7 @@ impl Machine {
         self.tell(&format!("run {words:?}"), &given);
     }
 
+    // size: one run of stages 1 to 5, whose length is the literals of its stage
     fn ran(&self, words: &[&str], run_id: &str) -> Result<String, Stop> {
         let view = self.view()?;
         let ports = self.ports();
@@ -241,22 +260,24 @@ impl Machine {
         // The steps start and end in one order.
         asked.request.max_parallel = NonZeroU32::MIN;
         let reuse = reused(&ports, &view)?;
+        let work = self.work();
         let run = Run::begin_with_limits(
             &self.files,
-            &view.read.root,
+            &work,
             run_id,
             self.cancel.clone(),
             self.limits,
             self.clock.as_ref(),
         )?;
+        let stores = stores(&ports, &view)?;
+        let target = publication_target(&self.files, &view.read, stores).unwrap();
         let context = WorkContext {
             ports,
             database: &self.database,
             python: self.python(),
             scratch: run.scratch().to_path_buf(),
-            parameters: run_parameters(&asked.request),
+            work: work.clone(),
         };
-        let target = publication_target(&self.files, &view.read).unwrap();
         let stage = Stage {
             context: &context,
             cycle: &run,
@@ -267,18 +288,32 @@ impl Machine {
             target: target.as_ref(),
         };
         let mut told = Told(String::new());
-        let ran = run_stages(&stage, &asked.request, &mut told);
+        let mut loading = Loading::whole(&|_| false, &|_| None);
+        let every = view.read.models.iter().map(|model| &model.options.name);
+        loading.read = Some(raw_inputs(&view.read, every));
+        loading.wanted = asked.raw.clone();
+        loading.needed = raw_inputs(&view.read, &asked.request.selected);
+        loading.without.clone_from(&self.without);
+        let ran = run_stages(&stage, &asked.request, &loading, &mut told);
         self.story.borrow_mut().push_str(&told.0);
         let ran = ran?;
         let withheld = reuse
             .as_ref()
-            .map(|it: &Reuse<'_>| it.withheld(self.env, &ran.plan));
+            .zip(ran.plan.as_ref())
+            .map(|(it, plan): (&Reuse<'_>, _)| it.withheld(self.env, plan));
         let said = format!(
             "{}{}named {:?}\nwithheld {withheld:?}\n",
-            steps(&ran.plan),
-            lines(&ran.warnings),
+            ran.plan.as_ref().map(steps).unwrap_or_default(),
+            lines(&ran.diagnostics),
             ran.named,
         );
+        for (model, older) in &ran.older {
+            let older = older
+                .iter()
+                .map(|it| format!("{} {}", it.table, it.loaded_at));
+            let older: Vec<String> = older.collect();
+            self.tell(&format!("older {model}"), &Ok(older.join(", ")));
+        }
         Ok(format!("{said}{:#?}", run.finish(ran.outcome)))
     }
 
@@ -295,7 +330,7 @@ impl Machine {
 
     /// Changes one byte in the middle of the kept result of each model it computed so far.
     fn damage_results(&self) {
-        let candidates = self.root().join(".mergus/work/candidates");
+        let candidates = self.work().join("candidates");
         for candidate in self.files.list_dir(&candidates).unwrap() {
             let result = candidate.join("result.arrow");
             let mut bytes = self.files.read(&result).unwrap();
@@ -308,7 +343,9 @@ impl Machine {
     /// All that happened, with a name in place of its real directory, of its version and of
     /// each hash.
     fn story(&self) -> String {
+        let work = self.work().display().to_string().replace('\\', "/");
         let story = self.story.borrow().replace("\\\\", "/");
+        let story = story.replace(&work, "<work>");
         let directory = self.directory.display().to_string().replace('\\', "/");
         let story = story
             .replace(&directory, "<directory>")

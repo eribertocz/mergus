@@ -129,10 +129,10 @@ fn estimates(database: &SimDatabase, tables: &[(&str, i64)]) {
 /// is a DuckDB file, with both secrets of `erp` in the environment.
 fn run(erp: &str, args: &[&str], database: Option<&dyn Database>) -> Outcome {
     let files = project(&[
-        ("project.toml", PROJECT),
-        ("sources/erp.toml", erp),
+        ("code/project.toml", PROJECT),
+        ("code/sources/erp.toml", erp),
         (
-            "sources/local.toml",
+            "code/sources/local.toml",
             "kind = \"database\"\nengine = \"duckdb\"\nlocation = \"data/local.duckdb\"\n",
         ),
     ]);

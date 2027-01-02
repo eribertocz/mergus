@@ -52,7 +52,13 @@ fn trigger_member(facts: &StatusFacts<'_>, trigger: &mergus_project::Trigger) ->
         kind,
         next_at: next_at.map(rfc3339),
         last_fired_at: last_fired_at.map(rfc3339),
+        load: trigger.load.as_ref().map(|load| shown(load.names())),
     }
+}
+
+/// The connections and tables `names`, or `all`.
+fn shown(names: Option<&[String]>) -> Vec<String> {
+    names.map_or_else(|| vec!["all".to_owned()], <[String]>::to_vec)
 }
 
 /// The next time of `trigger` after `now`, by what the state `remembered` of it: the next
@@ -80,6 +86,22 @@ pub(super) fn next_time(
     }
 }
 
+/// The tables with a `fresh`, by name, and when each is due.
+fn tables(facts: &StatusFacts<'_>) -> Vec<Table> {
+    let mut tables: Vec<Table> = facts
+        .fresh
+        .iter()
+        .map(|(table, judged)| Table {
+            model: table.model.clone(),
+            fresh: table.fresh_text.clone(),
+            age_seconds: judged.age.and_then(|age| i64::try_from(age.as_secs()).ok()),
+            due_at: judged.due_at.map(rfc3339),
+        })
+        .collect();
+    tables.sort_by(|left, right| left.model.cmp(&right.model));
+    tables
+}
+
 /// The `mergus_schedule` document of `facts`.
 ///
 /// # Errors
@@ -94,17 +116,6 @@ pub fn schedule_status(facts: &StatusFacts<'_>) -> Result<ValidDocument, Text> {
         .map(|trigger| trigger_member(facts, trigger))
         .collect();
     triggers.sort_by(|left, right| left.name.cmp(&right.name));
-    let mut tables: Vec<Table> = facts
-        .fresh
-        .iter()
-        .map(|(table, judged)| Table {
-            model: table.model.clone(),
-            fresh: table.fresh_text.clone(),
-            age_seconds: judged.age.and_then(|age| i64::try_from(age.as_secs()).ok()),
-            due_at: judged.due_at.map(rfc3339),
-        })
-        .collect();
-    tables.sort_by(|left, right| left.model.cmp(&right.model));
     let document = MergusSchedule {
         contract: MergusSchedule::NAME.to_owned(),
         contract_version: i64::from(MergusSchedule::VERSION),
@@ -131,7 +142,13 @@ pub fn schedule_status(facts: &StatusFacts<'_>) -> Result<ValidDocument, Text> {
             retries_left: i64::from(retry.retries_left),
         }),
         triggers,
-        tables,
+        tables: tables(facts),
+        loads_paused: Some(state.loads_paused),
+        pending_loads: state.pending_loads.as_ref().map(|pending| {
+            let names = pending.selections.as_ref();
+            let names: Option<Vec<String>> = names.map(|names| names.iter().cloned().collect());
+            shown(names.as_deref())
+        }),
     };
     validate(&document).map_err(|error| error.text())
 }

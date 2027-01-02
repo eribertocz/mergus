@@ -39,7 +39,7 @@ pub(super) fn lines(document: &Value) -> Vec<Text> {
     lines
 }
 
-/// The lines of the scheduler, the pause, the failures, the lease and the runs.
+/// The lines of the scheduler, the pause, the failures, the lease, the runs and what waits.
 fn state(document: &Value) -> Vec<Text> {
     let mut lines = vec![
         if document["scheduler_running"] == true {
@@ -71,6 +71,13 @@ fn state(document: &Value) -> Vec<Text> {
     if let Some(run) = document.get("run_in_progress") {
         lines.push(text!("cli-schedule-run", run_id = text(&run["run_id"])));
     }
+    lines.extend(waiting(document));
+    lines
+}
+
+/// The lines of the run, the loads and the retry that wait.
+fn waiting(document: &Value) -> Vec<Text> {
+    let mut lines = Vec::new();
     if let Some(pending) = document.get("pending") {
         let reasons = pending["reasons"].as_array().into_iter().flatten();
         let reasons = reasons.map(|reason| recorded(text(reason))).collect();
@@ -78,6 +85,13 @@ fn state(document: &Value) -> Vec<Text> {
             "cli-schedule-pending",
             since = text(&pending["since"]),
             reasons = Variable::Listed(reasons, "; ")
+        ));
+    }
+    if let Some(names) = document["pending_loads"].as_array() {
+        let names: Vec<&str> = names.iter().map(text).collect();
+        lines.push(text!(
+            "cli-schedule-pending-loads",
+            names = names.join(", ")
         ));
     }
     if let Some(retry) = document.get("retry") {
@@ -88,4 +102,31 @@ fn state(document: &Value) -> Vec<Text> {
         ));
     }
     lines
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::waiting;
+
+    /// What waits is told, each thing in a line, and nothing when nothing waits.
+    #[test]
+    fn mg_req_0750_1_what_waits_is_told() {
+        let document = json!({
+            "pending": {"since": "2026-11-23T01:00:00.000Z", "reasons": ["a person asked"]},
+            "pending_loads": ["raw.orders", "raw.visits"],
+            "retry": {"at": "2026-11-23T02:00:00.000Z", "retries_left": 2},
+        });
+        let lines: Vec<String> = waiting(&document).iter().map(ToString::to_string).collect();
+        assert_eq!(
+            lines,
+            [
+                "pending since 2026-11-23T01:00:00.000Z: a person asked",
+                "loads pending: raw.orders, raw.visits",
+                "retry at 2026-11-23T02:00:00.000Z, 2 left",
+            ]
+        );
+        assert!(waiting(&json!({})).is_empty());
+    }
 }

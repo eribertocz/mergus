@@ -2,8 +2,6 @@
 //! environment named at a time, with the quality and the source loads of that manifest's
 //! run, as long as retention kept them (MG-REQ-1123). Nothing is written.
 
-use std::collections::BTreeMap;
-
 use arrow::array::{Array, Int64Array, RecordBatch, StringArray};
 use mergus_contracts::generated::mergus_audit_at_v1::{Entry, Load, MergusAuditAt, Test};
 use mergus_contracts::generated::mergus_manifest_v1::{MergusManifest, Table};
@@ -12,14 +10,14 @@ use mergus_ports::{Database, FileSystem, SqlText, SqlValue, sql};
 use serde_json::Value;
 
 use crate::error::OpsError;
-use crate::lineage::{existing, raw_upstream};
+use crate::lineage::{LoadedNames, raw_upstream};
 use crate::settings::OpsSettings;
 use crate::store::OpsStore;
 
 /// Whether the ops tables still hold a run (MG-REQ-1123.4).
 const RETAINED: SqlText = sql!("SELECT count(*) FROM runs WHERE run_id = ?");
 
-/// The `ops.quality` rows of a run for a model (MG-REQ-1123.3).
+/// The `quality` rows of a run for a model (MG-REQ-1123.3).
 const QUALITY: SqlText = sql!(
     "SELECT test, kind, status, failing_rows, measured, \
  strftime(recorded_at, '%Y-%m-%dT%H:%M:%S.%gZ') FROM quality \
@@ -35,25 +33,23 @@ const ENTRY: [&str; 5] = ["physical", "data_version", "freshness", "quality", "h
 pub struct Audited<'a> {
     /// The manifest the pointer named at the time (MG-REQ-1123.2).
     pub manifest: &'a MergusManifest,
+    /// The table of a source that each raw table holds.
+    pub loaded: &'a LoadedNames,
     /// Whether that manifest was withdrawn later (MG-REQ-0256).
     pub withdrawn: bool,
     /// The entry of the table in that manifest.
     pub entry: &'a Table,
-    /// The model of the table.
-    pub model: &'a str,
-    /// The model of each table, by its name; a table it does not name is its own model.
-    pub models: &'a BTreeMap<String, String>,
 }
 
 /// The `mergus_audit_at` document of `audited`, against the ops tables of `settings`
-/// (MG-REQ-1123.3 to MG-REQ-1123.5). Without an ops database, which is then not created, or
-/// without the `ops.runs` row of the manifest's run, nothing was retained and `quality` and
+/// (MG-REQ-1123.3 to MG-REQ-1123.5). Without operations, which is then not created, or
+/// without the `runs` row of the manifest's run, nothing was retained and `quality` and
 /// `loads` are empty.
 ///
 /// # Errors
 ///
 /// Fails with [`OpsError::File`] when the ops directory cannot be read, with
-/// [`OpsError::Database`] when the ops database cannot be opened or queried, and with
+/// [`OpsError::Database`] when operations cannot be opened or queried, and with
 /// [`OpsError::Journal`] when the document does not match its contract.
 pub fn audit_at(
     database: &dyn Database,
@@ -61,22 +57,21 @@ pub fn audit_at(
     settings: &OpsSettings,
     audited: &Audited<'_>,
 ) -> Result<ValidDocument, OpsError> {
-    let path = settings.database();
     let invalid = |reason: Text| OpsError::Journal {
-        path: path.display().to_string(),
+        path: settings.place.name(),
         line: 0,
         reason,
     };
     let manifest = audited.manifest;
-    let mut store = existing(database, files, settings)?;
+    let mut store = OpsStore::read(database, files, settings)?;
     let mut retained = false;
     let (mut quality, mut loads) = (Vec::new(), Vec::new());
     if let Some(store) = store.as_mut()
         && is_retained(store, &manifest.run_id)?
     {
         retained = true;
-        quality = tests(store, &manifest.run_id, audited.model)?;
-        loads = raw_upstream(store, manifest, audited.models, audited.model)?
+        quality = tests(store, &manifest.run_id, &audited.entry.name)?;
+        loads = raw_upstream(store, (manifest, audited.loaded), &audited.entry.name)?
             .into_iter()
             .map(|node| {
                 let version = node.version;
@@ -116,29 +111,23 @@ fn audited_entry(entry: &Table) -> Result<Entry, Text> {
     serde_json::from_value(Value::Object(members)).map_err(failed)
 }
 
-/// Whether `ops.runs` holds the run `run_id`.
+/// Whether `runs` holds the run `run_id`.
 fn is_retained(store: &mut OpsStore, run_id: &str) -> Result<bool, OpsError> {
     let params = [SqlValue::Text(run_id.to_owned())];
-    let batches = store
-        .connection()
-        .query_arrow(&RETAINED, &params)
-        .map_err(|source| store.failed(source))?;
+    let batches = store.query(&RETAINED, &params)?;
     Ok(batches.iter().any(|batch| {
         integer(batch, 0)
             .is_some_and(|counts| batch.num_rows() > 0 && counts.is_valid(0) && counts.value(0) > 0)
     }))
 }
 
-/// The `ops.quality` rows of the run `run_id` for `model`.
+/// The `quality` rows of the run `run_id` for `model`.
 fn tests(store: &mut OpsStore, run_id: &str, model: &str) -> Result<Vec<Test>, OpsError> {
     let params = [
         SqlValue::Text(run_id.to_owned()),
         SqlValue::Text(model.to_owned()),
     ];
-    let batches = store
-        .connection()
-        .query_arrow(&QUALITY, &params)
-        .map_err(|source| store.failed(source))?;
+    let batches = store.query(&QUALITY, &params)?;
     let mut rows = Vec::new();
     for batch in &batches {
         let (Some(test), Some(kind), Some(status), Some(recorded)) = (

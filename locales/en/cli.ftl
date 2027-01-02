@@ -12,8 +12,12 @@ cli-row = { $parts }
 cli-none = none
 cli-never = never
 cli-copy-whole = The copy in { $directory } is complete and can be read.
-cli-ran = run: { $computed } computed, { $skipped } skipped; nothing was published, the results stay as candidates in work
+cli-ran = run: { $computed } computed, { $skipped } skipped; nothing was published, the results are kept for the next run
+cli-ran-unchanged = run: 0 computed, { $skipped } skipped; nothing changed, nothing was written
 cli-ran-published = run: { $computed } computed, { $skipped } skipped; published the manifest { $manifest }
+cli-loaded = load: loaded { $tables }
+cli-would-load = load: would load { $tables }; nothing was changed
+cli-loaded-none = load: the project has no table to load
 cli-promoted = promote: the `{ $environment }` manifest { $source } is now the `prod` manifest { $manifest }, pointing to { $tables } tables
 cli-would-promote = promote: `prod` would point to the { $tables } tables of the `{ $environment }` manifest { $source }; nothing was changed
 cli-audit-entries = audit: { $count ->
@@ -92,17 +96,17 @@ cli-load-rows = load { $run_id }, { $rows } rows
 cli-load-finished-rows = load { $run_id } finished { $finished_at }, { $rows } rows
 cli-note = ({ $note })
 cli-selected = { $model }: { $reasons }
-cli-parameter = { $name } { $data_type }{ $what } ({ $origin }); { $read_by }
-cli-parameter-value = {" "}= { $value }
-cli-parameter-about = : { $what }
-cli-parameter-unread = read by no model
-cli-parameter-read = read by { $models }
 cli-plan = plan { $id }: { $file }
 cli-plan-extracted-first = { $model }: a run extracts its sources first and may compute it
 cli-plan-stale = stale upstream: { $model }; include it with `{ $include }`
 cli-plan-raw-off = source { $source }: raw = false
 cli-plan-raw-retention = raw retention: { $retention }
 cli-preview = model `{ $model }`, step `{ $step }`: { $rows } row(s)
+cli-preview-at = on version { $number } of the store, of { $at }
+cli-version = { $number }  { $at }  { $reason }  by { $by }, run { $run }
+cli-version-elsewhere = { $number }  { $at }  written by another program
+cli-version-elsewhere-by = { $number }  { $at }  written by another program, by { $by }
+cli-versions-none = No version of the store.
 cli-preview-no-row = no row shown after { $offset }
 cli-preview-rows = rows { $first } to { $last }
 cli-schedule-trigger = trigger { $name } ({ $kind }): next { $next }, last fired { $last }
@@ -115,9 +119,24 @@ cli-schedule-failed-runs = failed runs: { $count }
 cli-schedule-lease = lease: `{ $command }` run { $run_id } on `{ $host }` until { $until }
 cli-schedule-run = run in progress: { $run_id }
 cli-schedule-pending = pending since { $since }: { $reasons }
+cli-schedule-pending-loads = loads pending: { $names }
 cli-schedule-retry = retry at { $at }, { $left } left
 cli-health = { $state }
+cli-older = `{ $table }` is of { $date }
+cli-missing = raw is not complete: `{ $table }` { $days ->
+    [0] fails since today
+    [one] has failed for 1 day
+   *[other] has failed for { $days } days
+    }
+cli-missing-code = raw is not complete: `{ $table }` { $days ->
+    [0] fails since today
+    [one] has failed for 1 day
+   *[other] has failed for { $days } days
+    } ({ $code })
+cli-raw-of = the reports show the data of { $date }
+cli-plan-unchanged = nothing changed: no model is to be computed
 cli-why-decision = decision: { $decision }
+cli-why-unchanged = nothing changed: its result is that of its inputs and its code
 cli-why-run = run: { $run_id }
 cli-why-reasons = reasons: { $reasons }
 cli-why-changed = changed inputs: { $inputs }
@@ -128,3 +147,8 @@ cli-why-fresh = fresh: { $fresh }
 cli-why-age = age: { $age }
 cli-why-data = data as of: { $at }
 cli-why-source = source { $source }.{ $table }: loaded at { $loaded_at }, watermark after { $watermark }
+cli-catalog-stays = The catalog of this project is of that kind already.
+cli-former-catalog = The former one is kept as { $place }. Mergus does not read it; delete it when you want.
+cli-catalog-moved = The project uses the new catalog. Run `mergus run` to write its place in the published documents, and restart `mergus schedule` and `mergus ui` if they are open.
+cli-store-of-a-server = Each reader connects with the user of its own: set PGUSER and PGPASSWORD, or use a password file.
+cli-table-renamed = `{ $from }` is `{ $to }`

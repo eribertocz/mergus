@@ -6,14 +6,14 @@
 
 use std::path::{Path, PathBuf};
 
-use mergus_ports::FileSystem;
 use mergus_ports::real::RealFileSystem;
+use mergus_ports::{FileSystem, quote_identifier, sql};
+use mergus_sim::WrittenModel;
 use serde_json::Value;
 
-use crate::new_rows_run::{gold_model, in_shop, orders_project, shop_source, succeeded};
-use crate::parameters_run::computed;
+use crate::new_rows_run::{computed, in_shop, orders_project, shop_source, succeeded};
 use crate::polars_inputs_run::{model, project, refused, result, rows};
-use crate::support::{has_extensions, mergus, new_project, write};
+use crate::support::{declare, has_extensions, mergus, new_project, work_of, write};
 
 /// The events of `mergus <args> --json` in `root`, which succeeds.
 #[cfg(test)]
@@ -53,10 +53,23 @@ fn changed(root: &Path) -> Vec<String> {
 #[cfg(test)]
 fn chain(name: &str) -> Option<PathBuf> {
     let root = has_extensions().then(|| new_project(name))?;
-    model(&root, "a.sql", "SELECT 1 AS id");
-    model(&root, "b.sql", "SELECT id + 1 AS id FROM a");
-    model(&root, "c.sql", "SELECT id + 1 AS id FROM b");
-    model(&root, "apart.sql", "SELECT 9 AS id");
+    let ids = |table: &str, inputs: &[&str], sql: &str| {
+        WrittenModel::sql(
+            &format!("intermediate.{table}"),
+            inputs,
+            &["id: int32"],
+            sql,
+        )
+    };
+    declare(
+        &root,
+        &[
+            ids("a", &[], "SELECT 1 AS id"),
+            ids("b", &["intermediate.a"], "SELECT id + 1 AS id FROM a"),
+            ids("c", &["intermediate.b"], "SELECT id + 1 AS id FROM b"),
+            ids("apart", &[], "SELECT 9 AS id"),
+        ],
+    );
     Some(root)
 }
 
@@ -67,14 +80,14 @@ fn mg_req_0717_a_left_out_model_is_read_from_its_result() {
     };
     succeeded(&root);
     // A run of another model keeps the results of these (MG-REQ-0707.2).
-    ok(&root, &["run", "apart"]);
+    ok(&root, &["run", "intermediate.apart"]);
     model(&root, "b.sql", "SELECT id + 10 AS id FROM a");
-    let events = ok(&root, &["run", "b"]);
-    assert_eq!(computed(&events), ["b"]);
-    assert_eq!(rows(&root, &events, "b"), [["11"]]);
+    let events = ok(&root, &["run", "intermediate.b"]);
+    assert_eq!(computed(&events), ["intermediate.b"]);
+    assert_eq!(rows(&root, &events, "intermediate.b"), [["11"]]);
     // Nothing is left to compute but the reader of `b`.
-    assert!(computed(&ok(&root, &["run", "b"])).is_empty());
-    assert_eq!(changed(&root), ["c"]);
+    assert!(computed(&ok(&root, &["run", "intermediate.b"])).is_empty());
+    assert_eq!(changed(&root), ["intermediate.c"]);
 }
 
 #[test]
@@ -84,15 +97,22 @@ fn mg_req_0717_an_unpublished_model_without_a_result_is_computed_too() {
     };
     succeeded(&root);
     model(&root, "a.sql", "SELECT 5 AS id");
-    let text = "`a` is computed too: `c` needs it and it has no current result";
-    let events = ok(&root, &["run", "c"]);
-    assert_eq!(computed(&events), ["a", "b", "c"]);
-    assert_eq!(rows(&root, &events, "c"), [["7"]]);
+    let text =
+        "`intermediate.a` is computed too: `intermediate.c` needs it and it has no current result";
+    let events = ok(&root, &["run", "intermediate.c"]);
+    assert_eq!(
+        computed(&events),
+        ["intermediate.a", "intermediate.b", "intermediate.c"]
+    );
+    assert_eq!(rows(&root, &events, "intermediate.c"), [["7"]]);
     model(&root, "a.sql", "SELECT 6 AS id");
-    for args in [&["plan", "c"][..], &["run", "c"]] {
+    for args in [&["plan", "intermediate.c"][..], &["run", "intermediate.c"]] {
         let shown = printed(&root, args);
         assert!(shown.contains(text), "{args:?}: {shown}");
-        assert!(!shown.contains("`c` is computed too"), "{shown}");
+        assert!(
+            !shown.contains("`intermediate.c` is computed too"),
+            "{shown}"
+        );
     }
 }
 
@@ -115,7 +135,7 @@ fn printed(root: &Path, args: &[&str]) -> String {
         .concat()
 }
 
-/// The published `orders`, which reads `raw.shop__orders`, and `after`, which reads both.
+/// The published `gold.sales.orders`, which reads `raw.orders`, and `after`, which reads both.
 #[cfg(test)]
 fn published(name: &str) -> Option<PathBuf> {
     let root = has_extensions().then(|| orders_project(name))?;
@@ -125,8 +145,10 @@ fn published(name: &str) -> Option<PathBuf> {
         "INSERT INTO orders VALUES (1, 10), (2, 20)",
     ];
     in_shop(&root, &shop);
-    let after = "SELECT count(*) AS n FROM orders JOIN raw.shop__orders USING (order_id)";
-    model(&root, "after.sql", after);
+    let inputs = ["orders: gold.sales.orders", "loaded: raw.orders"];
+    let after = "SELECT count(*) AS total FROM orders JOIN loaded USING (order_id)";
+    let after = WrittenModel::sql("intermediate.after", &inputs, &["total: int64"], after);
+    declare(&root, &[after]);
     stepped(&root, &["run"]);
     Some(root)
 }
@@ -137,7 +159,11 @@ fn assert_stale(found: &[(String, String)]) {
     assert_eq!(found.len(), 1, "{found:?}");
     let (code, message) = &found[0];
     assert_eq!(code, "MG-0720", "{message}");
-    for part in ["`orders`", "no result at hand", "`+after`"] {
+    for part in [
+        "`gold.sales.orders`",
+        "no result at hand",
+        "`+intermediate.after`",
+    ] {
         assert!(message.contains(part), "{message}");
     }
 }
@@ -147,17 +173,17 @@ fn mg_req_0717_a_published_model_without_a_result_stops_the_run() {
     let Some(root) = published("upstream-published") else {
         return;
     };
-    let text = "SELECT count(*) + 1 AS n FROM orders JOIN raw.shop__orders USING (order_id)";
+    let text = "SELECT count(*) + 1 AS total FROM orders JOIN loaded USING (order_id)";
     model(&root, "after.sql", text);
-    let events = stepped(&root, &["run", "after"]);
-    assert_eq!(computed(&events), ["after"]);
-    assert_eq!(rows(&root, &events, "after"), [["3"]]);
+    let events = stepped(&root, &["run", "intermediate.after"]);
+    assert_eq!(computed(&events), ["intermediate.after"]);
+    assert_eq!(rows(&root, &events, "intermediate.after"), [["3"]]);
 
     let gold = "SELECT order_id, amount + 1 AS amount FROM stg_orders";
-    write(&gold_model(&root), gold);
-    assert_stale(&refused(&root, &["run", "after"]));
+    model(&root, "orders.sql", gold);
+    assert_stale(&refused(&root, &["run", "intermediate.after"]));
     // `plan` says so and goes on.
-    let planned = ok(&root, &["plan", "after"]);
+    let planned = ok(&root, &["plan", "intermediate.after"]);
     let warned = planned
         .iter()
         .any(|event| event["code"] == "MG-0720" && event["severity"] == "warning");
@@ -165,13 +191,19 @@ fn mg_req_0717_a_published_model_without_a_result_stops_the_run() {
 }
 
 #[test]
-fn mg_req_0717_a_result_deleted_from_work_is_not_at_hand() {
+fn mg_req_0717_a_result_deleted_from_work_is_read_from_the_store() {
     let Some(root) = published("upstream-deleted") else {
         return;
     };
-    let work = root.join(".mergus").join("work").join("candidates");
+    let work = work_of(&root).join("candidates");
     RealFileSystem.remove_dir_all(&work).unwrap();
-    assert_stale(&refused(&root, &["run", "after"]));
+    model(
+        &root,
+        "after.sql",
+        "SELECT count(*) + 5 AS total FROM orders",
+    );
+    let events = ok(&root, &["run", "intermediate.after"]);
+    assert_eq!(computed(&events), ["intermediate.after"]);
 }
 
 /// The fingerprint of a published model is the one after the extractions of the run
@@ -181,45 +213,12 @@ fn mg_req_0717_rows_extracted_by_the_run_make_a_result_stale() {
     let Some(root) = published("upstream-new-row") else {
         return;
     };
-    assert!(computed(&stepped(&root, &["run", "after"])).is_empty());
+    assert!(computed(&stepped(&root, &["run", "intermediate.after"])).is_empty());
     in_shop(&root, &["INSERT INTO orders VALUES (3, 30)"]);
-    assert_stale(&refused(&root, &["run", "after"]));
-}
-
-#[test]
-fn mg_req_0717_backfill_follows_the_same_points() {
-    let Some(root) = published("upstream-backfill") else {
-        return;
-    };
-    model(
-        &root,
-        "days.sql",
-        "SELECT DATE '2026-01-01' AS day, 1 AS id",
-    );
-    let daily = "SELECT day, id FROM days WHERE day >= $period_start AND day < $period_end";
-    model(&root, "daily.sql", daily);
-    let options = "[daily]\nrefresh = \"incremental\"\npartition_by = \"date_trunc('day', day)\"\n";
-    write(&root.join("models").join("mergus.toml"), options);
-    let args = [
-        "backfill",
-        "daily",
-        "--from",
-        "2026-01-01",
-        "--to",
-        "2026-01-02",
-    ];
-    let events = stepped(&root, &args);
-    assert_eq!(computed(&events), ["daily", "days"]);
-    assert_eq!(computed(&stepped(&root, &args)), ["daily"]);
-    // Of a published model without a result.
-    let of_gold = "SELECT day, id FROM days JOIN orders ON order_id = id \
-                   WHERE day >= $period_start AND day < $period_end";
-    model(&root, "daily.sql", of_gold);
-    let gold = "SELECT order_id, amount + 1 AS amount FROM stg_orders";
-    write(&gold_model(&root), gold);
-    let found = refused(&root, &args);
-    assert_eq!(found[0].0, "MG-0720", "{found:?}");
-    assert!(found[0].1.contains("`+daily`"), "{found:?}");
+    // A model selected alone loads nothing (MG-REQ-0757.1), so that nothing changed for it.
+    assert!(computed(&stepped(&root, &["run", "intermediate.after"])).is_empty());
+    ok(&root, &["load"]);
+    assert_stale(&refused(&root, &["run", "intermediate.after"]));
 }
 
 #[test]
@@ -227,25 +226,35 @@ fn mg_req_0717_a_polars_model_reads_a_left_out_one_in_the_same_way() {
     let Some(root) = project("upstream-polars") else {
         return;
     };
-    model(&root, "a.sql", "SELECT 1 AS id");
     let lazy = |more: u8| {
         format!("def lazy(a):\n    return a.select(a.collect_schema().names()[0]).head({more})\n")
     };
-    model(&root, "lazy.py", &lazy(1));
-    model(&root, "after.sql", "SELECT id + 1 AS id FROM lazy");
+    let (id, a) = (["id: int32"], ["intermediate.a"]);
+    let after = "SELECT id + 1 AS id FROM lazy";
+    declare(
+        &root,
+        &[
+            WrittenModel::sql("intermediate.a", &[], &id, "SELECT 1 AS id"),
+            WrittenModel::python("intermediate.lazy", &a, &id, ("lazy", &lazy(1))),
+            WrittenModel::sql("intermediate.after", &["intermediate.lazy"], &id, after),
+        ],
+    );
     succeeded(&root);
     model(&root, "lazy.py", &lazy(2));
-    let events = ok(&root, &["run", "lazy"]);
-    assert_eq!(computed(&events), ["lazy"]);
-    assert_eq!(rows(&root, &events, "lazy"), [["1"]]);
+    let events = ok(&root, &["run", "intermediate.lazy"]);
+    assert_eq!(computed(&events), ["intermediate.lazy"]);
+    assert_eq!(rows(&root, &events, "intermediate.lazy"), [["1"]]);
     model(&root, "after.sql", "SELECT id + 2 AS id FROM lazy");
-    let events = ok(&root, &["run", "after"]);
-    assert_eq!(computed(&events), ["after"]);
-    assert_eq!(rows(&root, &events, "after"), [["3"]]);
+    let events = ok(&root, &["run", "intermediate.after"]);
+    assert_eq!(computed(&events), ["intermediate.after"]);
+    assert_eq!(rows(&root, &events, "intermediate.after"), [["3"]]);
     model(&root, "a.sql", "SELECT 4 AS id");
-    let events = ok(&root, &["run", "after"]);
-    assert_eq!(computed(&events), ["a", "after", "lazy"]);
-    assert_eq!(rows(&root, &events, "after"), [["6"]]);
+    let events = ok(&root, &["run", "intermediate.after"]);
+    assert_eq!(
+        computed(&events),
+        ["intermediate.a", "intermediate.after", "intermediate.lazy"]
+    );
+    assert_eq!(rows(&root, &events, "intermediate.after"), [["6"]]);
 }
 
 /// The model, action and reason of each step `events` planned.
@@ -264,7 +273,10 @@ fn mg_req_0712_plan_knows_the_results_a_run_would_find() {
     let Some(root) = chain("plan-results") else {
         return;
     };
-    assert_eq!(changed(&root), ["a", "apart", "b", "c"]);
+    assert_eq!(
+        changed(&root),
+        ["a", "apart", "b", "c"].map(|it| format!("intermediate.{it}"))
+    );
     let skipped: [&dyn Fn(); 3] = [&|| (), &|| (), &|| {
         model(&root, "b.sql", "SELECT id + 3 AS id FROM a")
     }];
@@ -288,15 +300,35 @@ fn mg_req_0680_a_seed_has_the_same_columns_in_a_preview_as_in_a_run() {
         return;
     }
     let root = new_project("seed-columns");
-    write(&root.join("seeds").join("codes.csv"), "id,label\n7,x\n");
-    let toml = String::from_utf8(RealFileSystem.read(&root.join("project.toml")).unwrap()).unwrap();
+    write(
+        &root.join("code/seeds").join("codes.csv"),
+        "id,label\n7,x\n",
+    );
+    let toml = String::from_utf8(
+        RealFileSystem
+            .read(&root.join("code/project.toml"))
+            .unwrap(),
+    )
+    .unwrap();
     let declared = toml.replace("id = \"BIGINT\"", "id = \"BIGINT\", label = \"VARCHAR\"");
-    write(&root.join("project.toml"), &declared);
-    model(&root, "a.sql", "SELECT * FROM raw.seed__codes");
-    model(&root, "b.sql", "SELECT * FROM a");
+    write(&root.join("code/project.toml"), &declared);
+    let columns = ["id: int64", "label: string"];
+    let all = |name: &str, input: &str| {
+        let local = quote_identifier(input.rsplit('.').next().unwrap());
+        let sql = sql!("SELECT * FROM {local}", local);
+        WrittenModel::sql(name, &[input], &columns, sql.as_str())
+    };
+    declare(
+        &root,
+        &[
+            WrittenModel::external("raw.seed__codes", &columns),
+            all("intermediate.a", "raw.seed__codes"),
+            all("intermediate.b", "intermediate.a"),
+        ],
+    );
     let events = succeeded(&root);
-    assert_eq!(rows(&root, &events, "b"), [["7", "x"]]);
-    for name in ["a", "b"] {
+    assert_eq!(rows(&root, &events, "intermediate.b"), [["7", "x"]]);
+    for name in ["intermediate.a", "intermediate.b"] {
         let shown = result(&root, &["preview", name]);
         let text = shown.to_string();
         assert!(!text.contains("_load_id"), "{name}: {text}");

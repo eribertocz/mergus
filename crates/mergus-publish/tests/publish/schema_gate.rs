@@ -14,7 +14,7 @@ use mergus_publish::{PublishedSchema, SchemaChange, SchemaGateError, schema_gate
 use mergus_sim::SimEnvironment;
 use serde_json::{Value, json};
 
-const MODEL: &str = "ossie/model.yaml";
+const MODEL: &str = "code/ossie/model.yaml";
 const CANDIDATE: &str = "candidate.json";
 const PUBLISHED: &str = "published.json";
 

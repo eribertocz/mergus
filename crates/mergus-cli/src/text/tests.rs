@@ -2,10 +2,10 @@
 
 use std::path::PathBuf;
 
-use mergus_contracts::generated::mergus_events_v1::DeclaredParameter;
 use mergus_runtime::Outcome;
 use serde_json::{Value, json};
 
+use mergus_contracts::generated::mergus_events_v1::{Planned, Step};
 use mergus_contracts::{Language, Text};
 
 use super::shown;
@@ -39,6 +39,23 @@ fn mg_req_1054_5_whole_chains_say_their_lengths() {
     assert_eq!(
         whole(2, 0),
         "audit: 2 entries\nmanifests prod: 0 manifests\n"
+    );
+}
+
+#[test]
+fn mg_req_0390_2_a_rename_says_what_changes_and_that_it_ended() {
+    let told = |renamed| {
+        text(&Outcome::TableRenamed {
+            lines: vec![Text::verbatim("one")],
+            renamed,
+        })
+    };
+    assert_eq!(told(None), "one\n");
+    let names = ("raw.orders".to_owned(), "raw.sold".to_owned());
+    let done = told(Some(names));
+    assert!(
+        done.starts_with("one\n") && done.contains("`raw.sold`"),
+        "{done}"
     );
 }
 
@@ -165,25 +182,6 @@ fn mg_req_0740_3_a_decision_says_only_the_facts_it_has() {
 }
 
 #[test]
-fn mg_req_0698_a_parameter_says_its_value_and_its_readers() {
-    let declared = |value: Option<&str>, read_by: &[&str]| -> DeclaredParameter {
-        serde_json::from_value(json!({
-            "name": "min", "type": "BIGINT", "value": value, "origin": "project.toml",
-            "description": "the least", "read_by": read_by,
-        }))
-        .unwrap()
-    };
-    assert_eq!(
-        shown(
-            &super::listing::parameters(&[declared(Some("1"), &["a", "b"]), declared(None, &[])]),
-            Language::English
-        ),
-        "min BIGINT = 1 (project.toml); read by a, b\n\
-         min BIGINT: the least (project.toml); read by no model\n"
-    );
-}
-
-#[test]
 fn mg_req_0719_3_a_run_says_what_it_computed_and_published() {
     let ran = |manifest: Option<&str>| {
         text(&Outcome::Ran {
@@ -198,8 +196,22 @@ fn mg_req_0719_3_a_run_says_what_it_computed_and_published() {
     );
     assert_eq!(
         ran(None),
-        "run: 2 computed, 1 skipped; nothing was published, the results stay as candidates in \
-         work\n"
+        "run: 2 computed, 1 skipped; nothing was published, the results are kept for the next \
+         run\n"
+    );
+}
+
+/// A run that computed nothing says that it wrote nothing.
+#[test]
+fn mg_req_0757_4_a_run_that_changed_nothing_says_so() {
+    let ran = Outcome::Ran {
+        computed: 0,
+        skipped: 3,
+        manifest_id: None,
+    };
+    assert_eq!(
+        text(&ran),
+        "run: 0 computed, 3 skipped; nothing changed, nothing was written\n"
     );
 }
 
@@ -238,4 +250,108 @@ fn mg_req_0750_2_a_changed_schedule_says_its_state_after_what_was_wrong() {
         changed(false, Some("odd")),
         "odd\nthe schedule of `prod` is resumed\n"
     );
+}
+
+#[test]
+fn mg_req_0535_5_a_move_says_what_it_kept_and_a_trial_does_not() {
+    let moved = |kept: Option<Vec<String>>| {
+        let lines = vec![Text::verbatim("2 tables".to_owned())];
+        text(&Outcome::CatalogMoved { lines, kept })
+    };
+    assert_eq!(moved(None), "2 tables\n");
+    let told = moved(Some(vec!["old.sqlite".to_owned()]));
+    let lines: Vec<&str> = told.lines().collect();
+    assert_eq!(lines.len(), 3, "{told}");
+    assert!(lines[1].starts_with("The former one is kept as old.sqlite."));
+    assert!(lines[2].starts_with("The project uses the new catalog."));
+}
+
+#[test]
+fn mg_req_0755_3_a_table_says_which_inputs_are_older() {
+    let older = json!([{"table": "raw.stock", "loaded_at": "2026-12-26T06:00:00.000Z"}]);
+    let status = json!({
+        "contract": "mergus_status", "checked_at": "2026-12-28T07:00:00.000Z",
+        "tables": [
+            {"name": "gold.a", "state": "healthy", "reasons": [], "older_inputs": older},
+            {"name": "gold.total", "state": "healthy", "reasons": []},
+        ],
+    });
+    assert_eq!(
+        of_document(&status),
+        "gold.a      healthy  `raw.stock` is of 2026-12-26\ngold.total  healthy\n"
+    );
+    let lineage = json!({
+        "contract": "mergus_lineage", "direction": "upstream", "root": "gold.a", "edges": [],
+        "nodes": [{"id": "gold.a", "version": {"data_version": "9"}, "older_inputs": older}],
+    });
+    assert_eq!(
+        of_document(&lineage),
+        "gold.a  data_version 9  `raw.stock` is of 2026-12-26\n"
+    );
+}
+
+#[test]
+fn mg_req_0754_3_the_status_names_what_raw_lacks() {
+    let missing = |since: &str, code: Option<&str>| {
+        let mut missing = json!({"table": "raw.stock", "failing_since": since});
+        if let Some(code) = code {
+            missing["code"] = json!(code);
+        }
+        missing
+    };
+    let status = json!({
+        "contract": "mergus_status", "checked_at": "2026-12-28T07:00:00.000Z", "tables": [],
+        "raw_completed_at": "2026-12-25T06:00:00.000Z",
+        "missing_tables": [
+            missing("2026-12-28T06:00:00.000Z", None),
+            missing("2026-12-27T07:00:00.000Z", None),
+            missing("2026-12-26T06:59:59.000Z", Some("MG-0408")),
+        ],
+    });
+    assert_eq!(
+        of_document(&status),
+        "raw is not complete: `raw.stock` fails since today\n\
+         raw is not complete: `raw.stock` has failed for 1 day\n\
+         raw is not complete: `raw.stock` has failed for 2 days (MG-0408)\n\
+         the reports show the data of 2026-12-25\n"
+    );
+    // The date is told only beside a table that is missing, and only when raw was complete once.
+    let mut whole = status.clone();
+    whole["missing_tables"] = json!([]);
+    assert_eq!(of_document(&whole), "");
+    let mut never = status;
+    never["raw_completed_at"] = Value::Null;
+    never["missing_tables"] = json!([missing("2026-12-28T06:00:00.000Z", None)]);
+    assert_eq!(
+        of_document(&never),
+        "raw is not complete: `raw.stock` fails since today\n"
+    );
+}
+
+#[test]
+fn mg_req_0757_4_plan_and_why_say_that_nothing_changed() {
+    let why = json!({"contract": "mergus_why", "model": "orders", "decision": "skipped"});
+    assert_eq!(
+        of_document(&why),
+        "model: orders\ndecision: skipped\nnothing changed: its result is that of its inputs and \
+         its code\n"
+    );
+    let plan = Planned {
+        plan_id: "p".to_owned(),
+        file: "p.json".to_owned(),
+        impacts: Vec::new(),
+        numbered: Vec::new(),
+        raw_off: Vec::new(),
+        raw_retention: None,
+    };
+    let step = |action: &str| Step {
+        model: "gold.a".to_owned(),
+        action: action.to_owned(),
+        reason: "r".to_owned(),
+    };
+    let last = |steps: &[Step]| super::plan::steps(&plan, steps).pop().unwrap().to_string();
+    let unchanged = "nothing changed: no model is to be computed";
+    assert_eq!(last(&[step("skip"), step("skip")]), unchanged);
+    assert_eq!(last(&[step("compute"), step("skip")]), "skip gold.a (r)");
+    assert_eq!(last(&[]), "plan p: p.json");
 }

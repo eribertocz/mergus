@@ -2,6 +2,8 @@
 
 use arrow::array::RecordBatchReader;
 
+use mergus_contracts::text;
+
 use crate::rows::replacing;
 use crate::{AdapterError, Capabilities, PinRecipe, Retention, RowFilter, VersionRef, WriteMode};
 
@@ -58,6 +60,11 @@ pub type BatchStream = Box<dyn RecordBatchReader + Send>;
 ///         tables.append(&mut self.pending);
 ///         self.versions.push(tables);
 ///         Ok(VersionRef::new(self.versions.len().to_string()))
+///     }
+///
+///     fn discard(&mut self) -> Result<(), AdapterError> {
+///         self.pending.clear();
+///         Ok(())
 ///     }
 ///
 ///     fn pin_recipe(&self, table: &str, version: &VersionRef) -> Result<PinRecipe, AdapterError> {
@@ -125,6 +132,40 @@ pub trait StorageAdapter: Send {
     /// Returns an [`AdapterError`] when the storage cannot commit.
     fn commit(&mut self) -> Result<VersionRef, AdapterError>;
 
+    /// Forgets everything written and not committed: no later commit holds it.
+    ///
+    /// The default fails, and nothing more is committed through the adapter after it: one that
+    /// implements this method can still record the load that failed.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`AdapterError`] when the storage cannot release it.
+    fn discard(&mut self) -> Result<(), AdapterError> {
+        Err(AdapterError::Storage(Box::new(text!(
+            "adapter-cannot-discard"
+        ))))
+    }
+
+    /// From the next [`StorageAdapter::commit`] on, and in the same transaction, a reader that
+    /// knows no manifest finds the table `physical` as `name` (MG-REQ-0544.1): at `version`, or
+    /// as it is after each write with `None`.
+    ///
+    /// The default does nothing: it is meant for a storage whose tables have only their physical
+    /// name.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`AdapterError`] when the storage cannot name it.
+    fn name_table(
+        &mut self,
+        name: &str,
+        physical: &str,
+        version: Option<&VersionRef>,
+    ) -> Result<(), AdapterError> {
+        let _ = (name, physical, version);
+        Ok(())
+    }
+
     /// Commits a version of its own that changes no row of any table, and returns its
     /// reference, which no commit returned before (MG-REQ-0211.2). Nothing is written and not
     /// committed when it is called.
@@ -141,7 +182,8 @@ pub trait StorageAdapter: Send {
 
     /// Describes how to read `table` pinned at `version`. The recipe is stored in the
     /// manifest: the canonical JSON of exactly `format`, `table` and `version`, never a
-    /// location, a credential or a secret value (MG-REQ-0298).
+    /// location, a credential or a secret value (MG-REQ-0298). `version` may be
+    /// [`VersionRef::next`]: the recipe is then the one the next commit makes true.
     ///
     /// # Errors
     ///

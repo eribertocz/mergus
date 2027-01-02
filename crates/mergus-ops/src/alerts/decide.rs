@@ -3,11 +3,24 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use mergus_ports::Timestamp;
 use serde_json::Value;
 
 use super::{AlertKind, Findings, Incident, Resolved};
 use crate::journal::LineKind;
 use crate::load::JournalLines;
+use crate::time::day;
+
+/// Why raw lacks a table, so that no model is computed (MG-REQ-0754.3).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Lacking {
+    /// Since when it fails.
+    pub since: Timestamp,
+    /// The date of the data that the reports show; `None` before the first complete raw.
+    pub shown: Option<Timestamp>,
+    /// The code of its last error, when it has one.
+    pub code: Option<String>,
+}
 
 /// What a run's journal does not hold.
 pub struct RunFacts<'a> {
@@ -15,12 +28,16 @@ pub struct RunFacts<'a> {
     pub exit_code: u8,
     /// The retries that follow the run, from `--retries-left` (MG-REQ-0736.2).
     pub retries_left: u64,
+    /// The time of the check.
+    pub now: Timestamp,
     /// How long the run lasted, in milliseconds.
     pub duration_ms: i64,
     /// The input tables of each model of the plan, by model.
     pub inputs: &'a BTreeMap<String, Vec<String>>,
     /// The declared `owner` of each model that has one (MG-REQ-1125.4).
     pub owners: &'a BTreeMap<String, String>,
+    /// The tables that raw lacks, by their lowercase name (MG-REQ-0754.3).
+    pub missing: &'a BTreeMap<String, Lacking>,
     /// The English catalog title of a code, `None` for a code the catalog lacks.
     pub title: &'a dyn Fn(&str) -> Option<String>,
 }
@@ -42,11 +59,13 @@ fn fails(code: u8, retries_left: u64) -> bool {
 ///   exits with 2, rooted at each model that failed, or whose blocking test failed, with no
 ///   upstream model that did; the code is the run's error code, the cause its catalog title,
 ///   or `test <test> failed` for a blocking test;
+/// - `run_failed` too for each table that raw lacks, with the code of its own error and a cause
+///   that says since when it fails;
 /// - `volume_anomaly` for each table whose `volume` monitor warned;
 /// - the run's duration, for `abnormal_duration`.
 ///
 /// It resolves `run_failed` and `quality_blocked` for each model that succeeded with no
-/// blocking test failed, and `volume_anomaly` for each table whose monitor passed.
+/// blocking test failed, and for each table that was loaded, and `volume_anomaly` for each table whose monitor passed.
 #[must_use]
 pub fn run_findings(lines: &JournalLines, facts: &RunFacts<'_>) -> Findings {
     let run = Run::of(lines);
@@ -56,7 +75,11 @@ pub fn run_findings(lines: &JournalLines, facts: &RunFacts<'_>) -> Findings {
     };
     findings.opened.extend(failed_roots(&run, facts));
     findings.opened.extend(blocked_roots(&run, facts));
+    findings.opened.extend(missing_tables(&run, facts));
     volume(&run, facts, &mut findings);
+    let loaded = run.loaded.iter().map(|table| spelled(facts, table));
+    let loaded = loaded.map(|table| resolved(AlertKind::RunFailed, table));
+    findings.resolved.extend(loaded);
     for model in run
         .succeeded
         .iter()
@@ -87,6 +110,43 @@ fn failed_roots(run: &Run, facts: &RunFacts<'_>) -> Vec<Incident> {
         .iter()
         .map(|model| run.incident(facts, (AlertKind::RunFailed, model), (&code, &cause)))
         .collect()
+}
+
+/// The `run_failed` incidents of the tables that raw lacks, when the run exits with a code that
+/// opens it.
+fn missing_tables(run: &Run, facts: &RunFacts<'_>) -> Vec<Incident> {
+    if !fails(facts.exit_code, facts.retries_left) {
+        return Vec::new();
+    }
+    let tables = facts.missing.iter().filter_map(|(table, lacking)| {
+        let code = lacking.code.as_ref().or(run.error.as_ref())?;
+        let title = (facts.title)(code).unwrap_or_else(|| code.clone());
+        let cause = missing_cause(&title, (table, lacking), facts.now);
+        let table = spelled(facts, table);
+        Some(run.incident(facts, (AlertKind::RunFailed, table), (code, &cause)))
+    });
+    tables.collect()
+}
+
+/// The table `table` as the models that read it name it.
+fn spelled<'n>(facts: &RunFacts<'n>, table: &'n str) -> &'n str {
+    let mut inputs = facts.inputs.values().flatten();
+    let same = |input: &&String| input.to_lowercase() == table;
+    inputs.find(same).map_or(table, String::as_str)
+}
+
+/// `title`, with since when `table` fails and the date of the data that the reports show.
+fn missing_cause(title: &str, (table, lacking): (&str, &Lacking), now: Timestamp) -> String {
+    let nanos = (now.unix_nanos() - lacking.since.unix_nanos()).max(0);
+    let days = nanos / 86_400_000_000_000;
+    let reports = lacking.shown.map_or_else(
+        || "the reports have no data yet".to_owned(),
+        |shown| format!("the reports show the data of {}", day(shown)),
+    );
+    format!(
+        "{title}; {table} fails since {}, {days} days; {reports}",
+        day(lacking.since)
+    )
 }
 
 /// The `quality_blocked` incidents of a run that exits with 2: one per model whose blocking
@@ -145,6 +205,8 @@ struct Run {
     blocked: BTreeMap<String, String>,
     /// The status of the `volume` monitor, by table.
     volume: BTreeMap<String, String>,
+    /// The lowercase names of the tables that it loaded, `raw.<table>`.
+    loaded: BTreeSet<String>,
     /// Whether it published a manifest.
     published: bool,
 }
@@ -167,6 +229,11 @@ impl Run {
                 }
                 (LineKind::Event, Some("published")) => run.published = true,
                 (LineKind::Quality, _) => run.quality(data),
+                (LineKind::Load, _) if data["status"] == "succeeded" => {
+                    let table = text("table_name");
+                    let table = table.map(|table| format!("raw.{}", table.to_lowercase()));
+                    run.loaded.extend(table);
+                }
                 _ => {}
             }
         }
@@ -180,7 +247,7 @@ impl Run {
         run
     }
 
-    /// Keeps the `ops.quality` row `data`.
+    /// Keeps the `quality` row `data`.
     fn quality(&mut self, data: &Value) {
         let text = |key: &str| data.get(key).and_then(Value::as_str).unwrap_or_default();
         let (model, test, kind, status) =

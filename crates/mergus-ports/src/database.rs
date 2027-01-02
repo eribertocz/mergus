@@ -9,7 +9,6 @@ use arrow::record_batch::RecordBatch;
 
 use crate::column::ResultColumn;
 use crate::ducklake::{DuckLakeAccess, DuckLakeCatalog};
-use crate::macros::MacroRun;
 use crate::quote::quote_identifier;
 use crate::session::{PostgresSource, drop_secret, protected_connection, secret_name};
 use crate::tls::verified_connection;
@@ -71,6 +70,17 @@ pub trait Database: Send + Sync {
         location: &DatabaseLocation,
     ) -> Result<Box<dyn DatabaseConnection>, PortError>;
 
+    /// Opens an in-memory connection for a session that runs only SQL of Mergus. It finds nothing
+    /// of the sessions before it, but an extension that one of them loaded can be there. The
+    /// default is [`Database::connect`].
+    ///
+    /// # Errors
+    ///
+    /// Fails with a [`PortError`] of its kind when the connection cannot be opened.
+    fn connect_own(&self) -> Result<Box<dyn DatabaseConnection>, PortError> {
+        self.connect(&DatabaseLocation::InMemory)
+    }
+
     /// Opens an in-memory connection that reads files only under `location`, its
     /// configuration locked (MG-REQ-0454). The default fails.
     ///
@@ -112,23 +122,6 @@ pub trait Database: Send + Sync {
     /// The limit of every connection it opens, when [`Database::limited_to`] set one.
     fn session_limit(&self) -> Option<SessionLimit> {
         None
-    }
-
-    /// Runs `script`, the text of one macro file, in a fresh in-memory session opened with
-    /// external access off and the configuration locked, so that no file, network, `ATTACH`,
-    /// `INSTALL`, `LOAD` or `SET` can succeed (MG-REQ-0641.1); and returns what the session
-    /// shows before and after it ran (MG-REQ-0641.2, MG-REQ-0641.3, MG-REQ-0642.2). A refused
-    /// statement is part of the answer, not a failure.
-    ///
-    /// The default fails: only a database that can open such a session implements it.
-    ///
-    /// # Errors
-    ///
-    /// Fails with [`PortError::Failed`] when the session cannot be opened or its catalog
-    /// cannot be read.
-    fn run_macros(&self, script: &SqlText) -> Result<MacroRun, PortError> {
-        let _ = script;
-        Err(PortError::Failed(message!("ports-no-macro-files")))
     }
 }
 
@@ -278,41 +271,24 @@ pub trait DatabaseConnection: Send {
     /// batch.
     fn append_arrow(&mut self, table: &str, batch: &RecordBatch) -> Result<(), PortError>;
 
-    /// Attaches the DuckLake catalog `catalog`, loading the `ducklake` extension first.
+    /// Attaches the DuckLake catalog `catalog` as `access` says, loading the extensions it needs
+    /// first. A catalog that does not exist is made, unless `access` is read-only, and its data
+    /// files are encrypted when `catalog` says so (MG-REQ-0543). No row is ever kept in the
+    /// catalog instead of in a data file.
     ///
     /// # Errors
     ///
     /// Fails with [`PortError::UnverifiedTls`] for a PostgreSQL catalog whose connection is
     /// not local and sets an `sslmode` other than `verify-full` (MG-REQ-1052), before any
-    /// statement; with [`PortError::ExtensionUnavailable`] when the extension is not cached
-    /// and cannot be downloaded; and with [`PortError::Failed`] when the catalog cannot be
-    /// attached.
-    fn attach_ducklake(&mut self, catalog: &DuckLakeCatalog) -> Result<(), PortError>;
-
-    /// Attaches the DuckLake catalog `catalog` with the `ENCRYPTED` option, so that DuckLake
-    /// encrypts every data and delete file it writes with a key of its own, kept in the
-    /// catalog (MG-REQ-0515.1). It loads `httpfs`, whose crypto module DuckDB needs to write
-    /// encrypted files, and `ducklake` first. A new catalog is created encrypted. `access`
-    /// attaches it `READ_ONLY`, at a `SNAPSHOT_VERSION`, or both.
-    ///
-    /// The default fails: a connection that does not implement it never writes encrypted.
-    ///
-    /// # Errors
-    ///
-    /// Fails with [`PortError::UnencryptedCatalog`] when `catalog` exists and is not
-    /// encrypted (MG-REQ-0515.3), with [`PortError::ExtensionUnavailable`] when an extension
-    /// is not cached and cannot be downloaded, and with [`PortError::Failed`] when the
-    /// catalog cannot be attached.
-    fn attach_ducklake_encrypted(
+    /// statement; with [`PortError::ExtensionUnavailable`] when an extension is not cached
+    /// and cannot be downloaded; with [`PortError::OtherEncryption`] when `catalog` exists and
+    /// is encrypted and should not be, or the other way (MG-REQ-0543.3); and with
+    /// [`PortError::Failed`] when the catalog cannot be attached. Nothing is attached then.
+    fn attach_ducklake(
         &mut self,
         catalog: &DuckLakeCatalog,
-        _access: &DuckLakeAccess,
-    ) -> Result<(), PortError> {
-        Err(PortError::Failed(message!(
-            "ports-no-encrypted-attach",
-            catalog = &catalog.metadata
-        )))
-    }
+        access: &DuckLakeAccess,
+    ) -> Result<(), PortError>;
 
     /// Loads `extension`, installing it first when it is not cached, and records the version
     /// DuckDB reports for it in [`DatabaseConnection::loaded_extensions`].

@@ -3,11 +3,10 @@
 
 use crate::common;
 
-use common::{names, planned, request, step, with_steps};
-use std::collections::BTreeMap;
+use common::{planned, read, request, step, with_steps};
 
 use mergus_plan::{Engine, ModelStep, PlanModel, segment};
-use mergus_project::{Identifier, ModelOptions, Publication};
+use mergus_sim::WrittenModel;
 use serde_json::{Value, json};
 
 /// `load` and `clean` on DuckDB, `score` on Polars, `publish` on DuckDB.
@@ -135,19 +134,13 @@ fn mg_req_0635_polars_level_fallback() {
 
 #[test]
 fn mg_req_0631_sql_model_is_one_segment() {
-    let options = ModelOptions {
-        name: "stg_orders".to_owned(),
-        path: "models/silver/stg_orders.sql".to_owned(),
-        publication: Publication::Intermediate,
-        options: BTreeMap::new(),
-    };
-    let identifier = Identifier::parse("mdl_aaaaaaaaaaaaaaaa").unwrap();
-    let sql = PlanModel::from_project(&options, &identifier, "SELECT 1\n", &[]);
-    let plan = planned(&[sql], &request(&["stg_orders"]));
+    let written = WrittenModel::sql("intermediate.orders", &[], &["id: int64"], "SELECT 1 AS id");
+    let sql = PlanModel::from_project(&read(&written, "SELECT 1\n", &[]));
+    let plan = planned(&[sql], &request(&["intermediate.orders"]));
     let step = &plan.valid().value()["steps"][0];
     assert_eq!(
         step["segments"],
-        json!([{"index": 0, "engine": "duckdb", "steps": ["stg_orders"]}])
+        json!([{"index": 0, "engine": "duckdb", "steps": ["intermediate.orders"]}])
     );
     assert_eq!(step["boundaries"], json!([]));
 }
@@ -163,26 +156,34 @@ fn mg_req_0747_polars_fields_only_on_polars_segments() {
 }
 
 #[test]
-fn mg_req_0304_only_an_intermediate_model_is_not_published() {
-    let identifier = Identifier::parse("mdl_aaaaaaaaaaaaaaaa").unwrap();
-    let gold = Publication::Gold {
-        schema: "shop".to_owned(),
-        table: "a".to_owned(),
-    };
-    for (path, publication, published, steps) in [
-        ("a.sql", Publication::Intermediate, false, 1),
-        ("a.sql", gold.clone(), true, 1),
-        ("a.py", gold, true, 0),
+fn mg_req_0389_only_a_model_of_gold_is_published() {
+    let columns = ["id: int64"];
+    let python = ("model", "x");
+    for (written, published, steps) in [
+        (
+            WrittenModel::sql("intermediate.a", &["raw.b"], &columns, "x"),
+            false,
+            1,
+        ),
+        (
+            WrittenModel::sql("cleaning.a", &["raw.b"], &columns, "x"),
+            false,
+            1,
+        ),
+        (
+            WrittenModel::sql("gold.a", &["raw.b"], &columns, "x"),
+            true,
+            1,
+        ),
+        (
+            WrittenModel::python("gold.a", &["raw.b"], &columns, python),
+            true,
+            0,
+        ),
     ] {
-        let options = ModelOptions {
-            name: "a".to_owned(),
-            path: path.to_owned(),
-            publication,
-            options: BTreeMap::new(),
-        };
-        let model = PlanModel::from_project(&options, &identifier, "", &["raw.b".to_owned()]);
+        let model = PlanModel::from_project(&read(&written, "", &[]));
         assert_eq!((model.published, model.steps.len()), (published, steps));
         assert_eq!(model.model_id, "mdl_aaaaaaaaaaaaaaaa");
-        assert_eq!(model.inputs, names(&["raw.b"]));
+        assert_eq!(model.inputs["b"], "raw.b");
     }
 }

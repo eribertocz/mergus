@@ -1,0 +1,72 @@
+---
+source: crates/mergus-cycle/tests/cycle/project/told.rs
+---
+$ check
+{
+    "code/models/apart.sql": "other.apart",
+    "code/models/base.sql": "gold.base",
+    "code/models/counted.sql": "intermediate.counted",
+    "code/models/total.sql": "gold.total",
+}
+loaded []
+planned
+  Step { model: "gold.base", model_id: "mdl_ua7mybmnc4yznph7", fingerprint: "<hash 0>", inputs: [], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["gold.base"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "intermediate.counted", model_id: "mdl_57k6fzyatbjufidf", fingerprint: "<hash 1>", inputs: ["gold.base"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["intermediate.counted"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+gated 8
+executing 2
+started gold.base
+finished gold.base true
+started intermediate.counted
+finished intermediate.counted true
+executed
+read {"column_name": Null, "input_column": Null, "input_table": String("gold.base"), "model": String("intermediate.counted")}
+$ run ["gold.base", "intermediate.counted"]
+  Step { model: "gold.base", model_id: "mdl_ua7mybmnc4yznph7", fingerprint: "<hash 0>", inputs: [], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["gold.base"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "intermediate.counted", model_id: "mdl_57k6fzyatbjufidf", fingerprint: "<hash 1>", inputs: ["gold.base"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["intermediate.counted"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+named {}
+withheld None
+RunReport {
+    outcome: Ok(
+        Finished {
+            rows: {
+                "gold.base": 1,
+                "intermediate.counted": 1,
+            },
+        },
+    ),
+    warnings: [],
+}
+loaded []
+planned
+  Step { model: "intermediate.counted", model_id: "mdl_57k6fzyatbjufidf", fingerprint: "<hash 1>", inputs: ["gold.base"], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["intermediate.counted"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "gold.total", model_id: "mdl_cakgj7um33nj4hon", fingerprint: "<hash 2>", inputs: ["intermediate.counted"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["gold.total"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+gated 8
+executing 2
+started gold.total
+finished gold.total true
+executed
+read {"column_name": Null, "input_column": Null, "input_table": String("gold.base"), "model": String("intermediate.counted")}
+read {"column_name": String("Total"), "input_column": String("Id"), "input_table": String("intermediate.counted"), "model": String("gold.total")}
+$ run ["gold.total"]
+  Step { model: "intermediate.counted", model_id: "mdl_57k6fzyatbjufidf", fingerprint: "<hash 1>", inputs: ["gold.base"], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["intermediate.counted"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "gold.total", model_id: "mdl_cakgj7um33nj4hon", fingerprint: "<hash 2>", inputs: ["intermediate.counted"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["gold.total"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+named {}
+withheld None
+RunReport {
+    outcome: Ok(
+        Finished {
+            rows: {
+                "gold.total": 1,
+            },
+        },
+    ),
+    warnings: [],
+}
+loaded []
+planned
+  Step { model: "intermediate.counted", model_id: "mdl_57k6fzyatbjufidf", fingerprint: "<hash 1>", inputs: ["gold.base"], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["intermediate.counted"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "gold.total", model_id: "mdl_cakgj7um33nj4hon", fingerprint: "<hash 2>", inputs: ["intermediate.counted"], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["gold.total"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+gated 8
+$ run ["gold.total"]
+refused:
+Diagnostic { code: "MG-0720", rule: None, warning: false, message: "model `gold.base` is published and not selected, and there is no result at hand with its current fingerprint; `gold.total` needs it: select it too, with `+gold.total`", location: None, hint: None, next: [], source: None }

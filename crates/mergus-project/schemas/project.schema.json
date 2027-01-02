@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://mergus.dev/schemas/project.schema.json",
   "title": "project.toml",
-  "description": "The project: its name, the version requirement of the binary and the storage of each zone (MG-REQ-0362.1).",
+  "description": "The project: its name, the version requirement of the binary and where its store is (MG-REQ-0362.1).",
   "type": "object",
   "additionalProperties": false,
   "required": ["name"],
@@ -18,20 +18,60 @@
       "examples": [">=0.9, <1"],
       "type": "string"
     },
-    "gold": {
-      "description": "The storage of the gold zone.",
-      "examples": [{"profile": "local", "location": "gold"}, {"profile": "cloud", "location": "s3://acme-lake/gold", "catalog": {"secret": "gold_catalog"}}],
-      "$ref": "#/$defs/gold_zone"
+    "warehouse": {
+      "description": "The store of the project: raw, intermediate and gold, in one DuckLake catalog (MG-REQ-0532, MG-REQ-0538.5).",
+      "default": {},
+      "examples": [{"encrypted": true}, {"catalog": {"secret": "warehouse"}, "data": "/mnt/company/sales"}],
+      "$ref": "#/$defs/warehouse"
     },
-    "raw": {
-      "description": "The storage of the raw zone.",
-      "examples": [{"profile": "local", "location": ".mergus/raw"}],
-      "$ref": "#/$defs/zone"
+    "files": {
+      "description": "Where the project keeps what is no table (MG-REQ-0538.5).",
+      "default": {},
+      "examples": [{"location": "/mnt/shared/sales-files"}],
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "location": {
+          "description": "A folder, absolute or relative to the folder of the project.",
+          "default": "files",
+          "examples": ["/mnt/shared/sales-files"],
+          "type": "string",
+          "pattern": "^.+$"
+        }
+      }
     },
-    "ops": {
-      "description": "The storage of the ops zone and the retention of ops (MG-REQ-1104.1).",
-      "examples": [{"profile": "local", "location": ".mergus/ops", "detail_days": 90}],
-      "$ref": "#/$defs/ops_zone"
+    "operations": {
+      "description": "How long the history of Mergus is kept, and how much of it (MG-REQ-1104.1, MG-REQ-0815.1).",
+      "default": {},
+      "examples": [{"detail_days": 90}],
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "detail_days": {
+          "description": "The days the detail is kept: an integer from 1 to 3650, 30 by default (MG-REQ-1104.1).",
+          "default": 30,
+          "examples": [90],
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3650
+        },
+        "summary_months": {
+          "description": "The months the daily summary is kept: an integer from 1 to 120, 13 by default (MG-REQ-1104.1).",
+          "default": 13,
+          "examples": [24],
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 120
+        },
+        "failing_rows_sample": {
+          "description": "The most failing rows of each test kept in the work folder: an integer from 0 to 10000, 100 by default; 0 keeps none (MG-REQ-0815.1, MG-REQ-0536.3).",
+          "default": 100,
+          "examples": [0],
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10000
+        }
+      }
     },
     "cache": {
       "description": "Where Mergus keeps what it can fetch again (MG-REQ-1550.2).",
@@ -65,20 +105,6 @@
       "description": "Where alerts are sent: an outgoing webhook (MG-REQ-1124.1). Without it, alerts are recorded in ops and sent nowhere.",
       "examples": [{"webhook": {"secret": "alerts_url"}, "signing_key": {"secret": "alerts_key"}}],
       "$ref": "#/$defs/alerts"
-    },
-    "parameters": {
-      "description": "The parameters the steps read, each by its name, a lowercase identifier other than a run parameter; its literal gives its type and its value (MG-REQ-0693).",
-      "default": {},
-      "examples": [{"country": "PE", "threshold": 1000, "countries": ["PE", "BO", "CL"]}],
-      "type": "object",
-      "additionalProperties": false,
-      "patternProperties": {
-        "^[a-z][a-z0-9_]{0,62}$": {
-          "description": "One parameter.",
-          "examples": ["PE", 1000, ["PE", "BO", "CL"]],
-          "$ref": "#/$defs/parameter"
-        }
-      }
     },
     "strict_integrity": {
       "description": "Whether a failed Menura integrity check also blocks the publication; false by default (MG-REQ-0805).",
@@ -116,34 +142,20 @@
     "environments": {
       "description": "The environments besides the default one, each by its name; `prod` always exists (MG-REQ-1206).",
       "default": {},
-      "examples": [{"staging": {"gold": {"profile": "local", "location": "staging/gold"}}}],
+      "examples": [{"staging": {"warehouse": {"location": "partner"}}}],
       "type": "object",
       "additionalProperties": false,
       "patternProperties": {
         "^[a-z][a-z0-9-]{0,39}$": {
-          "description": "One environment: its gold, which `[gold]` is for `prod` when it has none, and its values of the parameters (MG-REQ-1206.1, MG-REQ-1206.2, MG-REQ-0693.2).",
-          "examples": [{"gold": {"profile": "local", "location": "staging/gold"}}],
+          "description": "One environment: its store, that of `prod` when it has none (MG-REQ-1206.1, MG-REQ-1206.2).",
+          "examples": [{"warehouse": {"location": "partner"}}],
           "type": "object",
           "additionalProperties": false,
           "properties": {
-            "gold": {
-              "description": "The storage of the environment's gold zone, with the keys of `[gold]` (MG-REQ-1206.1).",
-              "examples": [{"profile": "local", "location": "staging/gold"}],
-              "$ref": "#/$defs/zone"
-            },
-            "parameters": {
-              "description": "The environment's value of each parameter that differs from `[parameters]`, which declares it, of the same type (MG-REQ-0693.2).",
-              "default": {},
-              "examples": [{"country": "BO"}],
-              "type": "object",
-              "additionalProperties": false,
-              "patternProperties": {
-                "^[a-z][a-z0-9_]{0,62}$": {
-                  "description": "The value of one parameter.",
-                  "examples": ["BO"],
-                  "$ref": "#/$defs/parameter"
-                }
-              }
+            "warehouse": {
+              "description": "The store of the environment, with the keys of `[warehouse]`; that of `prod` when it has none (MG-REQ-1206.1).",
+              "examples": [{"location": "partner"}],
+              "$ref": "#/$defs/warehouse"
             }
           }
         }
@@ -165,7 +177,7 @@
       }
     },
     "seeds": {
-      "description": "The seeds: each seeds/<name>.csv by its name, a lowercase identifier, loaded as raw.seed__<name> (MG-REQ-0645).",
+      "description": "The seeds: each code/seeds/<name>.csv by its name, a lowercase identifier, loaded as raw.seed__<name> (MG-REQ-0645).",
       "default": {},
       "examples": [{"countries": {"columns": {"code": "VARCHAR", "name": "VARCHAR"}}}],
       "type": "object",
@@ -239,104 +251,56 @@
             "type": "string",
             "default": "15 minutes",
             "examples": ["5 minutes", "1 hour"]
+          },
+          "load": {
+            "description": "Makes the trigger load raw and compute no model: all, for every table, or a list of connections and loaded tables, which then load on this schedule alone (MG-REQ-0733.8).",
+            "examples": ["all", ["erp", "raw.stock"]],
+            "oneOf": [
+              { "description": "all.", "type": "string", "examples": ["all"] },
+              { "description": "The connections and the loaded tables.", "type": "array", "examples": [["erp", "raw.stock"]], "items": { "description": "One connection or one loaded table.", "type": "string", "examples": ["erp"] } }
+            ]
           }
         }
       }
     }
   },
   "$defs": {
-    "parameter": {
-      "description": "The value of a parameter: a string, a number, a boolean, a local date, a date-time, or an array of values of one of these types (MG-REQ-0693).",
-      "type": ["string", "number", "boolean", "array"],
-      "items": {
-        "description": "One value of the list.",
-        "type": ["string", "number", "boolean"]
-      }
-    },
-    "zone": {
-      "description": "The storage of a zone: its profile and location, from which the catalog, the data path and the clients default (MG-REQ-0521).",
+    "warehouse": {
+      "description": "A store: its folder, its catalog, its data and whether it is encrypted (MG-REQ-0538.5).",
       "type": "object",
       "additionalProperties": false,
-      "required": ["profile", "location"],
       "properties": {
-        "profile": {
-          "description": "The storage profile of the zone: local, shared or cloud (MG-REQ-0521).",
-          "examples": ["local", "cloud"],
-          "type": "string",
-          "enum": ["local", "shared", "cloud"]
-        },
         "location": {
-          "description": "The location of the zone: a local directory for local and shared, an object-store URL for cloud.",
-          "examples": ["gold", "s3://acme-lake/gold"],
-          "type": "string"
+          "description": "The folder of the store, on this computer, absolute or relative to the folder of the project.",
+          "default": "warehouse",
+          "examples": ["/srv/sales/warehouse"],
+          "type": "string",
+          "pattern": "^.+$"
         },
         "catalog": {
-          "description": "Overrides the catalog: a path for local and shared, the secret reference of the PostgreSQL catalog for cloud, where it is required (MG-REQ-0521.1, MG-REQ-0521.2).",
-          "examples": ["gold/catalog.ducklake", {"secret": "gold_catalog"}],
-          "type": ["string", "object"]
+          "description": "The kind of the catalog and of operations: `sqlite`, or the secret reference of a PostgreSQL connection (MG-REQ-0532.1).",
+          "default": "sqlite",
+          "examples": ["sqlite", {"secret": "warehouse"}],
+          "oneOf": [
+            {
+              "description": "Files of this computer.",
+              "const": "sqlite"
+            },
+            {
+              "description": "One PostgreSQL database.",
+              "$ref": "#/$defs/secret"
+            }
+          ]
         },
-        "data_path": {
-          "description": "Overrides the directory or object-store prefix of the data files (MG-REQ-0521.2).",
-          "examples": ["s3://acme-lake/gold/data/"],
-          "type": "string"
-        }
-      },
-      "oneOf": [
-        {
-          "description": "A local zone: a DuckDB catalog in its location (MG-REQ-0521).",
-          "required": ["profile"],
-          "properties": {
-            "profile": { "description": "The profile of this branch.", "examples": ["local"], "const": "local" },
-            "catalog": { "description": "The path of the catalog.", "examples": ["gold/catalog.ducklake"], "type": "string" }
-          }
-        },
-        {
-          "description": "A shared zone: a SQLite catalog in its location (MG-REQ-0521).",
-          "required": ["profile"],
-          "properties": {
-            "profile": { "description": "The profile of this branch.", "examples": ["shared"], "const": "shared" },
-            "catalog": { "description": "The path of the catalog.", "examples": ["gold/catalog.ducklake"], "type": "string" }
-          }
-        },
-        {
-          "description": "A cloud zone: a PostgreSQL catalog from a secret reference, which it cannot default (MG-REQ-0521.1).",
-          "required": ["profile", "catalog"],
-          "properties": {
-            "profile": { "description": "The profile of this branch.", "examples": ["cloud"], "const": "cloud" },
-            "catalog": { "description": "The secret reference of the PostgreSQL catalog.", "examples": [{"secret": "gold_catalog"}], "$ref": "#/$defs/secret" }
-          }
-        }
-      ]
-    },
-    "gold_zone": {
-      "description": "The storage of the gold zone: the keys of a zone, and whether gold is encrypted (MG-REQ-1053.1).",
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["profile", "location"],
-      "properties": {
-        "profile": {
-          "description": "The storage profile of the zone: local, shared or cloud (MG-REQ-0521).",
-          "examples": ["local", "cloud"],
+        "data": {
+          "description": "The folder of the data files, absolute or relative to the folder of the project; it is beside the catalog in SQLite when it is not set, and PostgreSQL needs it (MG-REQ-0538.5).",
+          "default": "warehouse/data",
+          "examples": ["/mnt/company/sales"],
           "type": "string",
-          "enum": ["local", "shared", "cloud"]
-        },
-        "location": {
-          "description": "The location of the zone: a local directory for local and shared, an object-store URL for cloud.",
-          "examples": ["gold", "s3://acme-lake/gold"],
-          "type": "string"
-        },
-        "catalog": {
-          "description": "Overrides the catalog: a path for local and shared, the secret reference of the PostgreSQL catalog for cloud, where it is required (MG-REQ-0521.1, MG-REQ-0521.2).",
-          "examples": ["gold/catalog.ducklake", {"secret": "gold_catalog"}],
-          "type": ["string", "object"]
-        },
-        "data_path": {
-          "description": "Overrides the directory or object-store prefix of the data files (MG-REQ-0521.2).",
-          "examples": ["s3://acme-lake/gold/data/"],
-          "type": "string"
+          "pattern": "^.+$"
         },
         "encrypted": {
-          "description": "Whether the gold catalog is attached encrypted, so that its data files are encrypted; false by default (MG-REQ-1053.1).",
+          "description": "Whether the data files are encrypted, each with a key that the catalog holds (MG-REQ-0543).",
           "default": false,
           "examples": [true],
           "type": "boolean"
@@ -344,106 +308,24 @@
       },
       "oneOf": [
         {
-          "description": "A local zone: a DuckDB catalog in its location (MG-REQ-0521).",
-          "required": ["profile"],
+          "description": "A store whose catalog is in SQLite.",
           "properties": {
-            "profile": { "description": "The profile of this branch.", "examples": ["local"], "const": "local" },
-            "catalog": { "description": "The path of the catalog.", "examples": ["gold/catalog.ducklake"], "type": "string" }
+            "catalog": {
+              "description": "The kind of the catalog.",
+              "examples": ["sqlite"],
+              "const": "sqlite"
+            }
           }
         },
         {
-          "description": "A shared zone: a SQLite catalog in its location (MG-REQ-0521).",
-          "required": ["profile"],
+          "description": "A store whose catalog is in PostgreSQL, which has no folder for its data (MG-REQ-0538.5).",
+          "required": ["catalog", "data"],
           "properties": {
-            "profile": { "description": "The profile of this branch.", "examples": ["shared"], "const": "shared" },
-            "catalog": { "description": "The path of the catalog.", "examples": ["gold/catalog.ducklake"], "type": "string" }
-          }
-        },
-        {
-          "description": "A cloud zone: a PostgreSQL catalog from a secret reference, which it cannot default (MG-REQ-0521.1).",
-          "required": ["profile", "catalog"],
-          "properties": {
-            "profile": { "description": "The profile of this branch.", "examples": ["cloud"], "const": "cloud" },
-            "catalog": { "description": "The secret reference of the PostgreSQL catalog.", "examples": [{"secret": "gold_catalog"}], "$ref": "#/$defs/secret" }
-          }
-        }
-      ]
-    },
-    "ops_zone": {
-      "description": "The storage of the ops zone: the keys of a zone, and how long ops detail and the daily summary are kept (MG-REQ-1104.1).",
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["profile", "location"],
-      "properties": {
-        "profile": {
-          "description": "The storage profile of the zone: local, shared or cloud (MG-REQ-0521).",
-          "examples": ["local", "cloud"],
-          "type": "string",
-          "enum": ["local", "shared", "cloud"]
-        },
-        "location": {
-          "description": "The location of the zone: a local directory for local and shared, an object-store URL for cloud.",
-          "examples": ["gold", "s3://acme-lake/gold"],
-          "type": "string"
-        },
-        "catalog": {
-          "description": "Overrides the catalog: a path for local and shared, the secret reference of the PostgreSQL catalog for cloud, where it is required (MG-REQ-0521.1, MG-REQ-0521.2).",
-          "examples": ["gold/catalog.ducklake", {"secret": "gold_catalog"}],
-          "type": ["string", "object"]
-        },
-        "data_path": {
-          "description": "Overrides the directory or object-store prefix of the data files (MG-REQ-0521.2).",
-          "examples": ["s3://acme-lake/gold/data/"],
-          "type": "string"
-        },
-        "detail_days": {
-          "description": "The days ops detail is kept: an integer from 1 to 3650, 30 by default (MG-REQ-1104.1).",
-          "default": 30,
-          "examples": [90],
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 3650
-        },
-        "summary_months": {
-          "description": "The months the daily summary of ops is kept: an integer from 1 to 120, 13 by default (MG-REQ-1104.1).",
-          "default": 13,
-          "examples": [24],
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 120
-        },
-        "failing_rows_sample": {
-          "description": "The most failing rows of each test stored in ops.failing_rows: an integer from 0 to 10000, 100 by default; 0 stores none (MG-REQ-0815.1).",
-          "default": 100,
-          "examples": [0],
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 10000
-        }
-      },
-      "oneOf": [
-        {
-          "description": "A local zone: a DuckDB catalog in its location (MG-REQ-0521).",
-          "required": ["profile"],
-          "properties": {
-            "profile": { "description": "The profile of this branch.", "examples": ["local"], "const": "local" },
-            "catalog": { "description": "The path of the catalog.", "examples": ["gold/catalog.ducklake"], "type": "string" }
-          }
-        },
-        {
-          "description": "A shared zone: a SQLite catalog in its location (MG-REQ-0521).",
-          "required": ["profile"],
-          "properties": {
-            "profile": { "description": "The profile of this branch.", "examples": ["shared"], "const": "shared" },
-            "catalog": { "description": "The path of the catalog.", "examples": ["gold/catalog.ducklake"], "type": "string" }
-          }
-        },
-        {
-          "description": "A cloud zone: a PostgreSQL catalog from a secret reference, which it cannot default (MG-REQ-0521.1).",
-          "required": ["profile", "catalog"],
-          "properties": {
-            "profile": { "description": "The profile of this branch.", "examples": ["cloud"], "const": "cloud" },
-            "catalog": { "description": "The secret reference of the PostgreSQL catalog.", "examples": [{"secret": "gold_catalog"}], "$ref": "#/$defs/secret" }
+            "catalog": {
+              "description": "The secret reference of the PostgreSQL connection.",
+              "examples": [{"secret": "warehouse"}],
+              "$ref": "#/$defs/secret"
+            }
           }
         }
       ]
@@ -509,7 +391,7 @@
           "additionalProperties": false,
           "required": ["secret"],
           "properties": {
-            "secret": { "description": "The name of the secret.", "examples": ["gold_catalog"], "type": "string", "pattern": "^[a-z][a-z0-9_]{0,62}$" }
+            "secret": { "description": "The name of the secret.", "examples": ["warehouse"], "type": "string", "pattern": "^[a-z][a-z0-9_]{0,62}$" }
           }
         },
         {
@@ -518,7 +400,7 @@
           "additionalProperties": false,
           "required": ["file"],
           "properties": {
-            "file": { "description": "The path of the file, absolute or relative to the project root.", "examples": ["/run/secrets/gold_catalog"], "type": "string", "pattern": "^.+$" }
+            "file": { "description": "The path of the file, absolute or relative to the project root.", "examples": ["/run/secrets/warehouse"], "type": "string", "pattern": "^.+$" }
           }
         }
       ]

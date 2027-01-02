@@ -1,4 +1,4 @@
-//! Public functions are steps (MG-REQ-0612); the one named like the file is the result
+//! Public functions are steps (MG-REQ-0612); the one that the declaration names is the result
 //! (MG-REQ-0615).
 
 use mergus_project::{InputSource, ProjectError, PythonModelError};
@@ -8,7 +8,7 @@ use super::{problems, read, summary};
 #[test]
 fn mg_req_0612_public_functions_are_steps() {
     let model = read("sales_by_segment").unwrap();
-    assert_eq!(model.path, "models/sales_by_segment.py");
+    assert_eq!(model.path, "code/models/sales_by_segment.py");
     let names: Vec<(&str, usize)> = model
         .steps
         .iter()
@@ -28,14 +28,14 @@ fn mg_req_0612_public_functions_are_steps() {
         [(
             "MG-0618",
             Some(1),
-            "`models/async_step.py` line 1: step `fetched` is an `async def`; a step is a plain \
+            "`code/models/async_step.py` line 1: step `fetched` is an `async def`; a step is a plain \
              `def`, or rename it `_fetched` to make it a private helper"
                 .to_owned()
         )]
     );
     let error = ProjectError::Python(found[0].clone());
     assert_eq!(error.code(), "MG-0618");
-    assert_eq!(error.path(), "models/async_step.py");
+    assert_eq!(error.path(), "code/models/async_step.py");
     assert_eq!(error.line(), Some(1));
 
     // An async result is reported once: no missing result, and its reader no unresolved name.
@@ -46,7 +46,7 @@ fn mg_req_0612_public_functions_are_steps() {
 
 #[test]
 fn mg_req_0615_result_function_required() {
-    // The result is the step named like the file, wherever it is written.
+    // The result is the function of that name, wherever it is written.
     let model = read("sales_by_segment").unwrap();
     assert_eq!(model.name, "sales_by_segment");
     let result = model.result().unwrap();
@@ -62,7 +62,7 @@ fn mg_req_0615_result_function_required() {
     assert_eq!(
         found,
         [PythonModelError::MissingResult {
-            path: "models/nameless.py".to_owned(),
+            path: "code/models/nameless.py".to_owned(),
             stem: "nameless".to_owned(),
         }]
     );
@@ -71,7 +71,7 @@ fn mg_req_0615_result_function_required() {
         [(
             "MG-0623",
             None,
-            "`models/nameless.py` has no function `nameless`; define `def nameless(...)` for the \
+            "`code/models/nameless.py` has no function `nameless`; define `def nameless(...)` for the \
              model's result"
                 .to_owned()
         )]

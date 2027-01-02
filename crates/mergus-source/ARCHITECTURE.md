@@ -11,7 +11,7 @@
 | `attach_duckdb_file`, `attach_postgres` | Attach a database source read-only and identify its engine (MG-REQ-0421, MG-REQ-0410) |
 | `AttachedSource`, `DatabaseEngine` | The connection, the alias and the `EngineIdentity` of an attached source; `postgresql` or `duckdb`, the databases Mergus reads (MG-REQ-0409.4) |
 | `declared_tables`, `DeclaredTable` | The tables a source declares, with their key and incremental column (MG-REQ-0402) |
-| `RawTables` | The raw tables a declared table lands in (MG-REQ-0403) |
+| `RawTables` | The raw tables a declared table lands in (MG-REQ-0387.2) |
 | `read_table`, `TableReader` | The chunks of one table, read on demand (MG-REQ-0404, MG-REQ-0411, MG-REQ-0417) |
 | `ReadOptions`, `Projection` | The caller's columns, incremental mark and chunk size |
 | `extract_source`, `TableExtraction` | Every declared table of a source, with its raw tables |
@@ -28,7 +28,7 @@
 | `breaking_changes`, `ColumnChange`, `SchemaChange` | The dropped, renamed or retyped columns since the last load, which stop the table (`MG-0405`, MG-REQ-0407) |
 | `extract_source_timed`, `SourceExtraction`, `TableRead` | A source read with its changes checked and each table's read times and spread (MG-REQ-0419) |
 | `load_options`, `LoadOptions`, `DeletePolicy`, `DeleteCheck` | A table's `overlap`, `deletes`, `delete_check` and `delete_window` |
-| `IncrementalReader`, `Start`, `Chunk` | An incremental read whose position moves on commit (MG-REQ-0412, MG-REQ-0413, MG-REQ-0418) |
+| `IncrementalReader`, `Start`, `Chunk` | An incremental read whose position moves once a chunk is kept (MG-REQ-0412, MG-REQ-0413, MG-REQ-0469) |
 | `Temporal` | The dates and times of an incremental column, in DuckDB's text (MG-REQ-0413) |
 | `Comparison` | The deletes and very late rows a `compare` found (MG-REQ-0415.3, MG-REQ-0420) |
 | `ExtractError`, `LateRows` | `MG-0411`, a missing delete column, `MG-0413`, and the `MG-0412` warning |

@@ -5,10 +5,11 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use mergus_ports::sql;
+use mergus_sim::WrittenModel;
 
-use super::{gold_project, model};
+use super::{code_of, gold_project};
 use crate::new_rows_run::{actions, can_publish};
-use crate::support::{mergus, write};
+use crate::support::{declare, mergus, write};
 
 /// The names of the nodes `mergus lineage <arguments>` finds in `root`, with their columns.
 #[cfg(test)]
@@ -37,14 +38,42 @@ fn names<const N: usize>(names: [&str; N]) -> BTreeSet<String> {
 /// Asserts the lineage of the three levels `feed`, `clean` and `a`.
 #[cfg(test)]
 fn three_levels(root: &Path) {
-    let columns = names(["a.total", "clean.amount", "feed.amount"]);
-    assert_eq!(nodes(root, "a.total", "--upstream"), columns);
-    assert_eq!(nodes(root, "feed.amount", "--downstream"), columns);
-    let tables = nodes(root, "a", "--upstream");
-    for name in ["a", "clean", "feed"] {
-        let found = |node: &String| node.split('.').next() == Some(name);
+    let feed = "gold.sales.feed.amount";
+    let columns = names(["gold.sales.a.total", "intermediate.clean.amount", feed]);
+    assert_eq!(nodes(root, "gold.sales.a.total", "--upstream"), columns);
+    assert_eq!(nodes(root, feed, "--downstream"), columns);
+    let tables = nodes(root, "gold.sales.a", "--upstream");
+    for name in ["gold.sales.a", "intermediate.clean", "gold.sales.feed"] {
+        let found = |node: &String| node.starts_with(name);
         assert!(tables.iter().any(found), "{name}: {tables:?}");
     }
+}
+
+/// The models of [`three_levels`].
+#[cfg(test)]
+fn levels() -> [WrittenModel; 3] {
+    let amounts = ["id: int32", "amount: int32"];
+    let totals = ["id: int32", "total: int64"];
+    [
+        WrittenModel::sql(
+            "gold.sales.feed",
+            &[],
+            &amounts,
+            "SELECT 1 AS id, 2 AS amount",
+        ),
+        WrittenModel::sql(
+            "intermediate.clean",
+            &["gold.sales.feed"],
+            &amounts,
+            "SELECT id, amount FROM feed",
+        ),
+        WrittenModel::sql(
+            "gold.sales.a",
+            &["intermediate.clean"],
+            &totals,
+            "SELECT id, sum(amount)::BIGINT AS total FROM clean GROUP BY id",
+        ),
+    ]
 }
 
 #[test]
@@ -52,23 +81,15 @@ fn mg_req_1122_6_the_lineage_of_a_run_that_skipped_steps_is_whole() {
     if !can_publish() {
         return;
     }
-    let models = [
-        ("gold/sales/feed.sql", "SELECT 1 AS id, 2 AS amount"),
-        ("clean.sql", "SELECT id, amount FROM feed"),
-        (
-            "gold/sales/a.sql",
-            "SELECT id, sum(amount)::BIGINT AS total FROM clean GROUP BY id",
-        ),
-    ];
-    let root = gold_project("three-levels", &models);
+    let root = gold_project("three-levels", &levels());
     let run = ["run", "--json"];
     super::passes(&root, &run);
     three_levels(&root);
     super::passes(&root, &run);
     three_levels(&root);
     write(
-        &model(&root, "gold/sales/a.sql"),
-        "SELECT id, max(amount) AS total FROM clean GROUP BY id",
+        &code_of(&root, "a"),
+        "SELECT id, max(amount)::BIGINT AS total FROM clean GROUP BY id",
     );
     let computed = actions(&super::passes(&root, &run));
     let skipped = computed.iter().filter(|(_, action)| action == "skip");
@@ -81,29 +102,18 @@ fn mg_req_1122_6_the_run_that_publishes_the_results_of_another_holds_their_linea
     if !can_publish() {
         return;
     }
-    let models = [
-        ("gold/sales/feed.sql", "SELECT 1 AS id, 2 AS amount"),
-        ("clean.sql", "SELECT id, amount FROM feed"),
-        (
-            "gold/sales/a.sql",
-            "SELECT id, sum(amount)::BIGINT AS total FROM clean GROUP BY id",
-        ),
-        ("gold/sales/b.sql", "SELECT 1 AS id"),
-        (
-            "gold/sales/mergus.toml",
-            "[b]\nchecks = { not_null = [\"id\"] }\n",
-        ),
-    ];
-    let root = gold_project("lineage-of-another", &models);
-    let b = model(&root, "gold/sales/b.sql");
-    write(&b, "SELECT NULL::INT AS id");
+    let root = gold_project("lineage-of-another", &levels());
+    let b = "SELECT NULL::INT AS id";
+    let b = WrittenModel::sql("gold.sales.b", &[], &super::NEEDED, b);
+    declare(&root, &[b]);
+    let b = code_of(&root, "b");
     let (events, code, stderr) = mergus(&root, &["run", "--json"]);
     assert_eq!(code, Some(2), "{events:#?}\n{stderr}");
     write(&b, "SELECT 1 AS id");
-    // What a run that failed computed is in the operational state too.
+    // What a run that failed computed is in the operations too.
     let computed = super::counted(
         &root,
-        &sql!("SELECT count(DISTINCT model) FROM ops.ops.lineage"),
+        &sql!("SELECT count(DISTINCT model) FROM operations.main.lineage"),
     );
     assert_eq!(computed, 2);
     let steps = actions(&super::passes(&root, &["run", "--json"]));
@@ -118,17 +128,33 @@ fn mg_req_1122_3_a_star_takes_the_columns_of_its_table() {
     if !can_publish() {
         return;
     }
+    let (feed, one, both) = (
+        ["gold.sales.feed"],
+        ["Id: int32"],
+        ["Id: int32", "amount: int32"],
+    );
     let models = [
-        ("gold/sales/feed.sql", "SELECT 1 AS \"Id\", 2 AS amount"),
-        ("gold/sales/a.sql", "SELECT * EXCLUDE (amount) FROM feed"),
-        ("gold/sales/b.sql", "SELECT * FROM feed"),
+        WrittenModel::sql(
+            "gold.sales.feed",
+            &[],
+            &both,
+            "SELECT 1 AS \"Id\", 2 AS amount",
+        ),
+        WrittenModel::sql(
+            "gold.sales.a",
+            &feed,
+            &one,
+            "SELECT * EXCLUDE (amount) FROM feed",
+        ),
+        WrittenModel::sql("gold.sales.b", &feed, &both, "SELECT * FROM feed"),
     ];
     let root = gold_project("star", &models);
     super::passes(&root, &["run", "--json"]);
     assert_eq!(
-        nodes(&root, "a.Id", "--upstream"),
-        names(["a.Id", "feed.Id"])
+        nodes(&root, "gold.sales.a.Id", "--upstream"),
+        names(["gold.sales.a.Id", "gold.sales.feed.Id"])
     );
-    let amounts = names(["b.amount", "feed.amount"]);
-    assert_eq!(nodes(&root, "feed.amount", "--downstream"), amounts);
+    let feed = "gold.sales.feed.amount";
+    let amounts = names(["gold.sales.b.amount", feed]);
+    assert_eq!(nodes(&root, feed, "--downstream"), amounts);
 }

@@ -1,28 +1,11 @@
 # The texts of `mergus-project` (MG-REQ-1318).
 
 project-undeclared-environment = the environment `{ $name }` is not declared; the closest declared one is `{ $closest }`
-project-unknown = `--param`: `[parameters]` of `project.toml` declares no `{ $name }`{ terms-did-you-mean }
-project-invalid = `--param`: the value of `{ $name }`, a `{ $declared }`, { $reason }
-project-other-type = `--param`: `{ $name }` is a `{ $declared }`, but the value is a `{ $given }`
-project-step-edit-error = `{ $path }`: { $reason }; nothing was written
-project-python = the steps of a `.py` model are edited in its text; save it with `save_python_model`
-project-sql = a `.sql` model is edited step by step, not saved as a text
-project-no-model = the project has no model `{ $detail }`
-project-no-step = the model has no step `{ $detail }`
-project-after-itself = step `{ $detail }` cannot be placed after itself
-project-empty-name = the name of a step cannot be empty
-project-last-step = the last step is always `{ $detail }`; rename the model to rename its result
-project-columns-last = step `{ $detail }` has a column list, so it cannot be the last step
-project-hidden = step `{ $step }` would read another table: a table or an alias inside it hides `{ $name }`; give one of the two another name
-project-unreadable = the steps of the file cannot be read: { $detail }
-project-duplicate-model = model `{ $name }` is defined twice: `{ $first }` and `{ $second }`
-project-two-languages = model `{ $name }` has two files, `{ $first }` and `{ $second }`; keep one of them
 project-invalid-name = { $kind } name `{ $name }` of `{ $path }` is not a lowercase identifier; use `{ $suggestion }`
 project-invalid-toml = `{ $path }` line { $line } is not TOML 1.0: { $message }
 project-unknown-key = `{ $path }` line { $line }: unknown key `{ $key }`{ terms-did-you-mean }
 project-invalid-value = `{ $path }` line { $line }: key `{ $key }`: { $message }{ terms-did-you-mean }
 project-invalid-test = `{ $path }` line { $line }: { $message }
-project-invalid-partition = `{ $path }` line { $line }: key `{ $key }` is not a period; write `date_trunc('<grain>', <column>)`, the grain `day`, `week`, `month`, `quarter` or `year`
 project-expression = `{ $path }` line { $line }: key `{ $key }` holds an expression; configuration values are literals
 project-literal-secret = `{ $path }` line { $line }: key `{ $key }` holds a literal secret; write a reference `{ "{" } secret = "<name>" { "}" }` instead
 project-malformed-reference = `{ $path }` line { $line }: key `{ $key }` is not a secret reference; write exactly `{ "{" } secret = "<name>" { "}" }` or `{ "{" } file = "<path>" { "}" }`
@@ -35,46 +18,19 @@ project-invalid-ids = `{ $path }` line { $line }: { $keyed ->
   }{ $message }
 project-duplicate-ids-entry = `{ $path }` line { $line }: identifier `{ $identifier }` is given to both `{ $first }` and `{ $second }`
 project-duplicate-identifier = { $first } (`{ $first_path }`) and { $second } (`{ $path }`) have the same identifier `{ $identifier }`
-project-unknown-reference = `{ $path }` line { $line } column { $column }: `{ $name }` is not a model, source table or seed of the project{ terms-did-you-mean }
-project-forbidden-sql = `{ $path }` line { $line } column { $column }: { $construct } is not allowed; a model is exactly one read-only SELECT
-project-model-cycle = models { $models } form a cycle: { $references }
-project-unpreparable-sql = `{ $path }`: DuckDB cannot prepare the model: { $message }
-project-positional-parameter = `{ $path }` line { $line } column { $column }: parameter `{ $written }` is positional; run parameters are named: `$run_date`, `$period_start` or `$period_end`
-project-forbidden-macro-file = `{ $path }`: { $reason }; a macro file holds only CREATE MACRO statements
-project-duplicate-macro = macro `{ $name }` is defined twice: `{ $first }` and `{ $path }`
-project-macro-shadows-builtin = `{ $path }`: macro `{ $name }` shadows the built-in function `{ $builtin }`
-project-undeclared-seed = seed `{ $path }` is not declared; add `[seeds.{ $name }]` with its column types to `project.toml`
-project-seed-without-file = `{ $path }` line { $line }: seed `{ $name }` is declared but `seeds/{ $name }.csv` is missing
+project-undeclared-seed = seed `{ $path }` is not declared; add `[seeds.{ $name }]` with its column types to `code/project.toml`
+project-seed-without-file = `{ $path }` line { $line }: seed `{ $name }` is declared but `code/seeds/{ $name }.csv` is missing
 project-unknown-seed-key = `{ $path }` line { $line }: unknown seed key `{ $key }`{ terms-did-you-mean }
 project-unknown-seed-type = `{ $path }` line { $line }: key `{ $key }`: `{ $type_name }` is not a DuckDB column type as DESCRIBE writes it, such as `BIGINT` or `VARCHAR`
 project-schema = configuration schema `{ $detail }` is invalid
 project-layout-invalid = the project has { $count } problem(s)
-project-parameter-invalid = `{ $path }` line { $line }: key `{ $key }` { $reason }
-project-undeclared = `{ $path }` line { $line }: key `{ $key }`: the environment `{ $environment }` gives `{ $name }` the type `{ $given }`, but `[parameters]` declares no `{ $name }`, so it has no type there{ terms-did-you-mean }
-project-parameter-other-type = `{ $path }` line { $line }: key `{ $key }`: the environment `{ $environment }` gives a `{ $given }`, but `[parameters]` declares `{ $name }` as `{ $declared }`
-project-name-taken = `{ $path }`{ $located ->
-    [yes] { " " }line { $line }
-   *[no] { "" }
-  }: { $object ->
-    [model] model
-    [raw-table] raw table
-    [step] step
-    [macro] macro
-   *[seed] seed
-  } `{ $name }` is named like the { $like ->
-    [run] run parameter
-   *[project] parameter of `project.toml`
-  } `{ $name }`; rename one of them
-project-parameter-unknown = `{ $path }` line { $line } column { $column }: step `{ $step }` names the parameter `{ $name }`, which { $period ->
-    [yes] only an incremental model with `partition_by` has
-   *[no] neither a run nor `project.toml` gives
-  }{ terms-did-you-mean }; it may use { $usable }
-project-annotation = `{ $path }` line { $line } column { $column }: argument `{ $argument }` of step `{ $step }` is annotated `{ $annotation }`, but it receives a `{ $received }`
+project-undeclared = `{ $path }`: no declaration names this file. Write `{ $declaration }` with its table, its inputs and its columns, such as:
+    { $lines }
 project-async-step = `{ $path }` line { $line }: step `{ $step }` is an `async def`; a step is a plain `def`, or rename it `_{ $step }` to make it a private helper
 project-sql-step = `{ $path }` line { $line }: step `{ $step }` returns SQL, and a `.py` model is Polars only; write that query as a `.sql` model, and read that model here
 project-foreign-import = `{ $path }` line { $line } column { $column }: module `{ $module }` cannot be imported; { $fix }
 project-invalid-return = `{ $path }` line { $line }: step `{ $step }` { $problem }
-project-unresolved-parameter = `{ $path }` line { $line } column { $column }: parameter `{ $parameter }` of step `{ $step }` is not a parameter, a step of this file, a model, a raw table or a seed{ terms-did-you-mean }
+project-unresolved-parameter = `{ $path }` line { $line } column { $column }: parameter `{ $parameter }` of step `{ $step }` is neither a name of `inputs` nor a function of this file{ terms-did-you-mean }
 project-variadic-parameter = `{ $path }` line { $line } column { $column }: parameter `{ $parameter }` of step `{ $step }` takes any number of inputs; name each input as its own parameter
 project-positional-only-parameter = `{ $path }` line { $line } column { $column }: parameter `{ $parameter }` of step `{ $step }` is positional-only; Mergus passes every input by keyword, so move it after the `/`
 project-step-cycle = `{ $path }` line { $line }: steps { $steps } form a cycle
@@ -85,19 +41,6 @@ project-python-syntax = `{ $path }`{ $located ->
    *[no] { "" }
   }: not valid Python: { $message }
 project-eager-call = `{ $path }` line { $line } column { $column }: `{ $call }` makes the data eager; return the LazyFrame
-project-recursive = `{ $path }` line { $line }: the steps of a model cannot be `WITH RECURSIVE`; write the recursive expression inside a step
-project-none = `{ $path }` has no step; a model needs at least one step
-project-position = `{ $path }` line { $line }: step { $position } is named `{ $name }`, the name of another position; name it `{ $expected }`
-project-name = `{ $path }` line { $line }: step name `{ $name }` { $reason }; name it `{ $expected }`
-project-repeated = `{ $path }` line { $line }: step name `{ $name }` is used twice in the model; name it `{ $expected }`
-project-skips-previous = `{ $path }` line { $line }: step `{ $step }` does not read `{ $expected }`, the step before it
-project-not-before = `{ $path }` line { $line }: step `{ $step }` reads `{ $name }`, which is { $itself ->
-    [yes] the step itself
-   *[no] a later step
-  }; it reads { $first ->
-    [yes] a model, a raw table or a seed
-   *[no] `{ $expected }`, the step before it
-  }
 project-large-seed = seed `{ $path }` has { $bytes } bytes, more than 10,000,000; load data of this size from a source instead
 project-row-function = `{ $path }` line { $line } column { $column }: `.{ $method }()` runs a Python function row by row: it is slow, and its memory cannot spill to disk; use Polars expressions instead
 
@@ -121,19 +64,6 @@ project-deletes = `{ $value }` is not a way to find deletes; write `{"{"} column
 project-tests = `{ $value }` is not a table of tests; write each test as a key of `[<model>.checks]` or `[<model>.warnings]`, such as `not_null = ["id"]`
 project-deletes-files = `{ $value }` is not a way to find deletes in files; write `{"{"} column = "<name>" {"}"}` or `"none"`
 project-file-not-utf8 = the file is not UTF-8
-project-not-toml-value = is not a TOML value; a string has quotes, as in `country='"PE"'`
-project-not-parameters = is not a table of parameters; write `<name> = <value>` in it
-project-run-parameter-name = is the name of a run parameter; choose another name
-project-not-identifier = is not a lowercase identifier; use `{ $valid }`
-project-secret-parameter = is a secret; a parameter is a setting that everyone reads, never a secret
-project-array-types = is an array of a `{ $first }` and a `{ $other }`; its values have one type
-project-array-empty = is an empty array, which gives its values no type
-project-integer-out-of-range = is an integer out of the 64-bit range
-project-nan = is NaN or infinite
-project-array-nested = holds an array inside an array; a parameter is one list at most
-project-parameter-table = is a table; a parameter is one value, or an array of values of one type
-project-local-time = is a local time, which is no type of a parameter; write a date with it
-project-date-out-of-range = is a date out of range
 project-fix-secret = run `mergus secret set { $name }`
 project-fix-secret-file = write the secret file `{ $path }`
 project-not-a-reference = is not a secret reference; write `{"{"} secret = "<name>" {"}"}` or `{"{"} file = "<path>" {"}"}`
@@ -146,6 +76,8 @@ project-every-without-source = `every` is only for a `source` trigger; remove it
 project-trigger-source-unknown = `{ $name }` is not a source declared in `sources/`{ terms-did-you-mean }
 project-trigger-rest = is a `rest` source
 project-trigger-mode = is read in `connect` or `live` mode
+project-trigger-load = `load` is `"all"`, or a list with at least one connection or loaded table
+project-trigger-load-unknown = `{ $name }` is not a connection nor a table that one loads{ terms-did-you-mean }
 project-trigger-raw = has `raw = false`
 project-trigger-incremental = has no table with `incremental`
 project-schedule-key-meant = is not a key of the schedule; did you mean `{ $name }`?
@@ -166,35 +98,108 @@ project-f-string = an f-string
 project-binary-operation = a binary operation
 project-bare-variable = a bare variable
 project-format-literal = `.format(...)` of a string literal
-project-macro-not-utf8 = its text is not UTF-8
-project-macro-refused = DuckDB refuses a statement ({ $message })
-project-macro-other-objects = it creates objects other than macros, seen in { $functions }
-project-in-the-macro = { $construct } in the macro `{ $name }`
-project-step-reserved = starts with `_step`, which is reserved for Mergus
-project-step-pattern = does not match `^[a-z][a-z0-9_]*$`
-project-step-taken = is the name of a model, a raw table or a seed of the project
-project-starts-recursive = it starts with `WITH RECURSIVE`
-project-has-no-step = it has no step
-project-no-list-of-queries = it is not a list of queries
-project-text-not-utf8 = text that is not UTF-8
-project-table-named = table name `{ $table }`
-project-no-statement = no statement
-project-statements = { $count } statements
-project-no-tree = no tree
-project-not-a-select = a statement DuckDB does not parse as a SELECT ({ $message })
-project-unreadable-steps = steps that cannot be read
-project-table-function = table function `{ $name }`
-project-function = function `{ $name }`
 project-import-instead = a module of `lib/` is imported by name: write `import { $module }`
 project-import-only = import only `polars`, the standard library of Python and the modules of `lib/`, by name
-project-reads = `{ $path }` line { $line } reads `{ $name }`
 project-returns-none = `None`
 project-trigger-source = source `{ $name }` { $why }, so it cannot be a trigger; use a `cron` trigger or another source
 project-ports-tree = the SQL parser returned a tree that is not JSON: { $error }
-project-ports-not-read = the SQL parser does not read `{ $text }`
-project-ports-steps = the steps written for `{ $path }` do not read back as they were given
 project-run-date = The date of the run's start time in UTC
 project-run-time = The run's start time in UTC
 project-period-start = Start of the period recomputed, incremental models only
 project-period-end = End of that period, excluded
 project-the-identifier = `{ $identifier }`
+project-pauta = `{ $path }`: { $detail } (Pauta { $rule })
+project-pauta-line = `{ $path }` line { $line }: { $detail } (Pauta { $rule })
+project-pauta-column = `{ $path }` line { $line } column { $column }: { $detail } (Pauta { $rule })
+project-pauta-not-utf8 = the file is not UTF-8
+project-pauta-anchor = anchors and aliases are not accepted; write the value again
+project-pauta-tag = tags such as `!!str` are not accepted; put a text in quotes
+project-pauta-documents = the file has a second document; a declaration is one file
+project-pauta-key-not-text = a key is not a text; put it in quotes
+project-pauta-key-repeated = the key `{ $key }` is written twice
+project-pauta-too-deep = the values are nested too deep
+project-pauta-unknown-field = there is no field `{ $field }`{ terms-did-you-mean }
+project-pauta-missing-field = the field `{ $field }` is missing
+project-pauta-missing-field-of = `{ $of }` has no `{ $field }`, which it needs
+project-pauta-wrong-value = `{ $field }` cannot be `{ $value }`
+project-pauta-not-together = `{ $field }` cannot be here with the other fields of the declaration
+project-pauta-document = the declaration is not valid: { $error }
+project-pauta-value = `{ $field }` is not valid: { $error }
+project-pauta-decimal = a `decimal(p,s)` cannot have more decimals than digits
+project-pauta-file-name = the table is `{ $name }`, so the file must be called `{ $expected }`
+project-pauta-name-taken = `{ $first }` already declares the table `{ $name }`; give this one another name
+project-pauta-no-file = there is no file `{ $file }` in the project; its path starts at the folder of the declaration
+project-pauta-file-not-utf8 = the file `{ $file }` is not UTF-8
+project-pauta-schema-case = the schema `{ $schema }` differs only in capitals from `{ $first }`; write both alike
+project-pauta-same-name = `{ $field }` has `{ $name }` and `{ $first }`, which are one name; capitals tell no name apart
+project-pauta-no-table = the input `{ $input }` reads `{ $table }`, which no declaration of the project names{ terms-did-you-mean }
+project-pauta-loop = the table depends on itself, directly or through other tables
+project-pauta-no-column = `{ $field }` names `{ $column }`, which is not in `columns`{ terms-did-you-mean }
+project-pauta-no-extension = `requires` names `{ $extension }`, which is not in `extensions`
+project-pauta-personal = `{ $column }` is a personal column of `{ $table }`: write `personal_data: true`, or `personal_data: false` if it is not one here
+project-pauta-no-part = no input is separated into parts; leave at least one without `whole: true`
+project-pauta-timezone = there is no time zone `{ $zone }`
+project-pauta-every = `every` needs one column in `parts.by`, of type `date`, `timestamp` or `timestamptz`
+project-pauta-part-count = the input `{ $input }` is separated by { $its } columns, and `parts.by` has { $by }
+project-pauta-part-column = the input `{ $input }` is separated by `{ $column }`, which is not in `{ $table }`; name the column of that table in `part`, or write `whole: true`
+project-pauta-part-type = the input `{ $input }` is separated by `{ $column }`, a `{ $its }`, and the table by `{ $by }`, a `{ $own }`: they are not the same parts
+project-pauta-history-columns = `by`, `valid_from` and `valid_to` must be different columns
+project-pauta-history-type = `{ $column }` of `history` must be `timestamptz`
+project-pauta-history-required = `{ $column }` cannot be `required`: it is empty in the current version of a row
+project-pauta-identifies = `{ $column }` is a `{ $kind }`, a type that cannot identify rows or parts
+project-pauta-reference = the `reference` check does not find `{ $table }` with as many of those columns
+project-pauta-reference-type = the `reference` check compares `{ $column }`, a `{ $own }`, with `{ $other }`, a `{ $its }`
+project-pauta-check-type = the check `{ $check }` does not work for the type `{ $kind }`
+project-pauta-not-of-type = `{ $value }` is not a `{ $kind }`, the type of `{ $column }`
+project-pauta-example-input = the example fills `{ $input }`, which is not an input
+project-pauta-example-column = the example uses the column `{ $column }`, which does not exist{ terms-did-you-mean }
+project-pauta-python-twice = two Python files have the name `{ $name }`
+project-pauta-script-in-include = `{ $file }` has a `script` block, which goes in the main file
+project-pauta-hides-python = `{ $file }` would hide the module `{ $name }` of Python; give it another name
+project-pauta-script = the `script` block of `{ $file }` cannot be read: { $why }
+project-pauta-script-open = it is not closed with a line `# ///`
+project-pauta-script-twice = there is more than one
+project-pauta-script-python = `requires-python` is not a list of versions such as `">=3.12"`
+project-pauta-script-list = `dependencies` is not a list of texts
+project-pauta-script-package = `{ $package }` is not a package such as `"polars>=1.0"`
+project-pauta-not-one-query = the code must be one query
+project-pauta-no-query = the file has no query
+project-pauta-changes = `{ $construct }` is not a query. Only Mergus creates and changes tables: write the `SELECT` that gives the rows. Data from outside come in by a connection of `sources/`
+project-pauta-not-sql = DuckDB cannot read the query: { $error }
+project-pauta-pivot = Mergus cannot read what this `PIVOT` reads: write its values, such as `ON month IN (1, 2, 3)`
+project-pauta-unknown-construct = Mergus does not know what `{ $construct }` reads
+project-pauta-undeclared = the query reads `{ $name }`, which is not in `inputs`{ terms-did-you-mean }
+project-pauta-undeclared-table = the query reads `{ $name }`, which is not in `inputs`: add there { $lines }, and read it by the name on the left
+project-pauta-whole-name = the query reads `{ $name }`: write `{ $local }`, its name in `inputs`
+project-pauta-reads-catalog = the query reads the list of tables of the database, which is not in `inputs`
+project-pauta-function = `{ $name }` is not a function that a model can use: only those of DuckDB that read nothing outside of `inputs`. Files and addresses come in by a connection of `sources/`
+project-pauta-session-value = `{ $name }` is a value of the session, which is not in `inputs`
+project-pauta-parameter = the query has the parameter `${ $name }`, and there are none: write the value, or read it from a model of one row
+project-pauta-column-twice = the code gives the column `{ $column }` twice; capitals tell no name apart
+project-pauta-column-extra = the code gives the column `{ $column }`, which is not in `columns`{ terms-did-you-mean }
+project-pauta-column-missing = the code does not give the column `{ $column }`, which is in `columns`
+project-pauta-column-type = the code gives `{ $column }` as `{ $given }`, and `columns` says `{ $declared }`: write `CAST({ $name } AS { $duckdb })`
+project-former-key = `{ $path }` line { $line }: `{ $key }` is not an option any more: { $instead }
+project-former-field = the declaration of the model says it, in `{ $field }`
+project-former-none = nothing says it, because the declaration of the model does not need it; remove it
+project-former-parameters = there are no parameters; write the value in the model, or in a model of one row that the others read
+project-former = `{ $path }`: Mergus does not read this file: { $accepted }
+project-former-macros = a model uses only the functions of DuckDB; what several models share is a model that they read
+project-wrong-schema = `{ $path }` line { $line }: `{ $name }` cannot be a model, because Mergus or DuckDB keeps the schema `{ $schema }`; use `intermediate`, `gold` or another
+project-external-schema = `{ $path }` line { $line }: `{ $name }` is external, and an external table is one that a connection loads: `raw.<table>`
+project-repeated-table = `{ $path }` line { $line }: the connections `{ $first }` (`{ $first_path }`) and `{ $second }` both load a table named `{ $name }`; write `name = "{ $proposed }"` in `[tables.{ $table }]`
+project-pauta-not-loaded = no connection loads `{ $table }`{ terms-did-you-mean }
+project-pauta-refused = DuckDB cannot prepare the query: { $error }
+project-pauta-extension = Mergus does not know the extension `{ $extension }` of `requires`
+project-pauta-no-engine = `code` has no file for an engine that Mergus uses: write `duckdb` or `python`
+project-pauta-not-yet = this version of Mergus reads `{ $field }` and does not run it
+project-pauta-external-missing = the table `{ $table }` has no column `{ $column }`{ terms-did-you-mean }
+project-pauta-external-twice = the table `{ $table }` has two columns `{ $column }`; capitals tell no name apart
+project-pauta-external-type = the table `{ $table }` has `{ $column }` as `{ $given }`, whose values do not fit in `{ $declared }`
+project-unpublished = `{ $path }` line { $line }: no report sees `{ $name }`, because only the schema `gold` is published
+project-pauta-external-none = nothing was loaded into `{ $table }` yet
+project-rename-unknown = the project has no table `{ $name }`
+project-rename-taken = `{ $name }` is taken: `{ $path }` has it
+project-rename-by-hand = the name cannot be changed in its place in `{ $path }`, line { $line }: change it by hand
+project-rename-not-model-name = `{ $name }` cannot be the name of a model: write `<schema>.<table>`, in a schema that is not `raw`, `mergus` nor one of the database
+project-rename-not-loaded-name = `{ $name }` cannot be the name of a table that a connection loads: write `raw.<table>`

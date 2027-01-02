@@ -27,6 +27,11 @@ pub(crate) const REFUSALS: [&str; 2] = [REQUIRED, MISMATCH];
 /// How a command stops at its question point: its exit code and diagnostics.
 pub(crate) type Stopped = (u8, Vec<Diagnostic>);
 
+/// A command stopped by `diagnostic`, whose code gives its exit code.
+pub(crate) fn refused(diagnostic: Diagnostic) -> Stopped {
+    (exit::SUCCESS, vec![diagnostic])
+}
+
 /// Asks, at the question point of `invocation`, to confirm the change of `environment` that
 /// `lines` describe (MG-REQ-1307.1, MG-REQ-1307.2). Returns `None` when the command goes on:
 /// `--yes` is given, or the answer is the environment name. Otherwise returns how it stops:

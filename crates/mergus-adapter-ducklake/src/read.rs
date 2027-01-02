@@ -7,6 +7,7 @@ use mergus_ports::{SqlText, SqlValue, quote_identifier};
 
 use crate::adapter::described;
 use crate::error::port;
+use crate::held::{has_text, typed};
 use crate::snapshots::{single_int, snapshot_id};
 use crate::stream::Rows;
 use crate::{DuckLakeAdapter, sql};
@@ -80,23 +81,27 @@ impl DuckLakeAdapter {
             Err(_) if !self.holds(table, id)? => return Err(unavailable()),
             Err(error) => return Err(port(error)),
         };
+        let said = || {
+            let query = sql::read_at(&sql::qualified(self.alias_name(), table));
+            let mut connection = self.connection();
+            described(connection.as_mut(), &query, &[SqlValue::Integer(id)])
+        };
         let schema = match rows.schema() {
-            Some(schema) => schema,
-            None => {
-                let query = sql::read_at(&sql::qualified(self.alias_name(), table));
-                let mut connection = self.connection();
-                described(connection.as_mut(), &query, &[SqlValue::Integer(id)])?
-            }
+            Some(given) if has_text(&given) => typed(&given, said()?.as_ref()),
+            Some(given) => given,
+            None => said()?,
         };
         Ok(Box::new(rows.with_schema(schema)))
     }
 
     /// Whether the catalog holds `table` at the snapshot `id`; a catalog that cannot tell
     /// holds it, so that the read that failed says why.
-    fn holds(&self, table: &str, id: i64) -> Result<bool, AdapterError> {
-        let query = sql::table_exists(self.alias_name());
+    pub(crate) fn holds(&self, table: &str, id: i64) -> Result<bool, AdapterError> {
+        let query = sql::table_exists(self.session().tables());
         let at = SqlValue::Integer(id);
-        let params = [SqlValue::Text(table.to_owned()), at.clone(), at];
+        let (schema, name) = sql::parts(table);
+        let [schema, name] = [schema, name].map(|part| SqlValue::Text(part.to_owned()));
+        let params = [schema, name, at.clone(), at];
         let Ok(rows) = self.connection().query_arrow(&query, &params) else {
             return Ok(true);
         };

@@ -127,6 +127,8 @@ impl Output<'_> {
         event.retryable = Some(retryable);
         event.duration_ms = Some(duration_ms);
         event.result = self.result.take();
+        let failed = ![exit::SUCCESS, exit::CANCELLED].contains(&code);
+        event.failed_part = self.failed_part.filter(|_| failed);
         Ok(event)
     }
 

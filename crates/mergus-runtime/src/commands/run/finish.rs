@@ -2,7 +2,7 @@
 
 use mergus_contracts::generated::mergus_plan_v1::StepAction;
 use mergus_cycle::{Executed, RunError};
-use mergus_ops::{CANCELLED, NO_GOLD};
+use mergus_ops::{CANCELLED, NO_GOLD, NOTHING_TO_PUBLISH};
 use mergus_plan::Plan;
 
 use super::publication::Stage6;
@@ -20,7 +20,7 @@ use mergus_contracts::{Diagnostic, text};
 /// the run report (MG-REQ-1106.2).
 pub(super) fn ended(
     outcome: &Result<Executed, RunError>,
-    plan: &Plan,
+    plan: Option<&Plan>,
     (stage6, held): (Option<Stage6>, Vec<Diagnostic>),
     output: &mut Output<'_>,
 ) -> Result<Ending, CommandError> {
@@ -45,6 +45,11 @@ pub(super) fn ended(
             output.outcome(ran(plan, Some(manifest_id)))?;
             (exit::SUCCESS, warnings)
         }
+        (Ok(Executed::Finished { .. }), Some(Stage6::Unchanged { warnings })) => {
+            output.planned(|planned| planned.not_published = Some(NOTHING_TO_PUBLISH.to_owned()));
+            output.outcome(ran(plan, None))?;
+            (exit::SUCCESS, warnings)
+        }
         (Ok(_), Some(Stage6::Failed(diagnostics))) => {
             let code = diagnostics.first().map(|first| first.code.to_owned());
             output.planned(|planned| planned.not_published = code);
@@ -63,8 +68,9 @@ pub(super) fn ended(
 
 /// What a finished run of `plan` made: the manifest it published, or none (MG-REQ-0710.3,
 /// MG-REQ-0719.3).
-fn ran(plan: &Plan, manifest_id: Option<String>) -> Outcome {
-    let steps = &plan.document().steps;
+fn ran(plan: Option<&Plan>, manifest_id: Option<String>) -> Outcome {
+    let steps = plan.map(|plan| plan.document().steps.as_slice());
+    let steps = steps.unwrap_or_default();
     let computed = steps
         .iter()
         .filter(|step| step.action == StepAction::Compute)

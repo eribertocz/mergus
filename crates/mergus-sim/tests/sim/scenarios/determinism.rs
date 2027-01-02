@@ -10,8 +10,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
 use mergus_adapter::{VersionRef, WriteMode};
-use mergus_catalog::{EngineVersion, SchemaColumn, SchemaRelation, document_id};
-use mergus_contracts::generated::mergus_manifest_v1::{Table, TableLevel};
+use mergus_catalog::{DocumentKind, EngineVersion, SchemaColumn, SchemaRelation, document_id};
+use mergus_contracts::generated::mergus_manifest_v1::{MergusManifest, Table, TableLevel};
 use mergus_plan::{PlanModel, PlanRequest, StepFailure, plan};
 use mergus_ports::{CancelToken, Random, SqlText, sql};
 use mergus_publish::{
@@ -33,7 +33,7 @@ const LINUX_X86_64: &[u8] = include_bytes!("../../fixtures/determinism/linux-x86
 const PROJECT: [(&str, TableLevel, &[&str]); 3] = [
     ("dim_customer", TableLevel::A, &[]),
     ("fact_sales", TableLevel::C, &["dim_customer", "stg_orders"]),
-    ("stg_orders", TableLevel::B, &["raw.erp__orders"]),
+    ("stg_orders", TableLevel::B, &["raw.orders"]),
 ];
 
 /// What each publication writes, by model: the rows replacing the table; a model absent
@@ -59,7 +59,7 @@ fn outputs(seed: u64) -> Vec<u8> {
     shuffle(&random, &mut models);
     let selected: BTreeSet<String> = models.iter().map(|model| model.name.clone()).collect();
     let mut request = PlanRequest::new(VERSION, ENVIRONMENT, selected);
-    request.versions.insert("raw.erp__orders".to_owned(), None);
+    request.versions.insert("raw.orders".to_owned(), None);
     let planned = plan(&models, &request).unwrap();
     let mut out = Vec::new();
     section(&mut out, "plan", &planned.bytes());
@@ -77,7 +77,6 @@ fn outputs(seed: u64) -> Vec<u8> {
         .collect();
     let mut counts = BTreeMap::new();
     for (index, run) in RUNS.iter().enumerate() {
-        let mut documents = Recorded::default();
         let published = Run {
             world: &world,
             order: &order,
@@ -85,19 +84,18 @@ fn outputs(seed: u64) -> Vec<u8> {
             random: &random,
             index,
         }
-        .publish(&mut counts, &mut documents);
-        let bytes = catalog(&*world.files).read_manifest(&published).unwrap();
+        .publish(&mut counts);
+        let stored = catalog(&*world.files);
+        let bytes = stored.read_manifest(&published).unwrap();
         section(&mut out, &format!("manifest {index}"), &bytes);
-        section(
-            &mut out,
-            &format!("catalog_schema {index}"),
-            &documents.schema,
-        );
-        section(
-            &mut out,
-            &format!("catalog_state {index}"),
-            &documents.state,
-        );
+        let manifest: MergusManifest = serde_json::from_slice(&bytes).unwrap();
+        for (name, kind, id) in [
+            ("schema", DocumentKind::Schema, manifest.schema_document_id),
+            ("state", DocumentKind::State, manifest.state_document_id),
+        ] {
+            let document = stored.read_document(kind, &id).unwrap();
+            section(&mut out, &format!("catalog_{name} {index}"), &document);
+        }
     }
     out
 }
@@ -117,11 +115,7 @@ struct Run<'a> {
 impl Run<'_> {
     /// Publishes the tables with the writes of the run, their rows shuffled; `counts` holds
     /// the row count of each table, which a kept table keeps.
-    fn publish(
-        &self,
-        counts: &mut BTreeMap<String, i64>,
-        documents: &mut Recorded,
-    ) -> mergus_catalog::ManifestId {
+    fn publish(&self, counts: &mut BTreeMap<String, i64>) -> mergus_catalog::ManifestId {
         let (world, writes, random) = (self.world, self.writes, self.random);
         let tables = self.order.iter().map(|name| {
             let rows = writes
@@ -140,10 +134,10 @@ impl Run<'_> {
             mergus_publish::GoldTable {
                 model: name.clone(),
                 entry,
-                write: rows.map(|rows| (WriteMode::Replace, stream(rows))),
+                write: rows.map(|rows| (WriteMode::Replace, stream(rows).into())),
             }
         });
-        let tables = tables.collect();
+        let tables = tables.collect::<Vec<_>>();
         let catalog = catalog(&*world.files);
         let (manifest_random, previous) = (
             SimRandom::new(u64::try_from(self.index).unwrap()),
@@ -151,7 +145,7 @@ impl Run<'_> {
         );
         let stage = stage6(world, &catalog, &manifest_random, previous.as_ref());
         let mut gold = world.lake.reader();
-        publish(&stage, &mut gold, tables, documents)
+        publish(&stage, &mut gold, tables, &mut Described)
             .unwrap()
             .unwrap()
             .manifest_id
@@ -177,6 +171,7 @@ fn stage6<'a>(
         random,
         strict_integrity: false,
         lineage: Box::leak(Box::new(BTreeMap::new())),
+        names: true,
         location: "/gold",
         previous,
         cancel: Box::leak(Box::new(CancelToken::new())),
@@ -187,7 +182,9 @@ fn stage6<'a>(
         base_manifest_id: None,
         source_commit: None,
         lease: None,
+        replaces_others: true,
         breaches: Box::leak(Box::default()),
+        older: Box::leak(Box::default()),
     }
 }
 
@@ -202,7 +199,10 @@ fn model((name, _, inputs): &(&str, TableLevel, &[&str])) -> PlanModel {
         )
         .into(),
         config: BTreeMap::from([("refresh".to_owned(), Value::from("full"))]),
-        inputs: inputs.iter().map(|input| (*input).to_owned()).collect(),
+        inputs: inputs
+            .iter()
+            .map(|input| ((*input).to_owned(), (*input).to_owned()))
+            .collect(),
         published: true,
         steps: Vec::new(),
     }
@@ -223,15 +223,10 @@ fn section(out: &mut Vec<u8>, name: &str, bytes: &[u8]) {
     out.push(b'\n');
 }
 
-/// Publication checks that pass and build the catalog documents of the tables, keeping
-/// their bytes.
-#[derive(Default)]
-struct Recorded {
-    schema: Vec<u8>,
-    state: Vec<u8>,
-}
+/// Publication checks that pass and build the catalog documents of the tables.
+struct Described;
 
-impl PublicationChecks for Recorded {
+impl PublicationChecks for Described {
     fn run_tests(&mut self) -> Result<Gate, StepFailure> {
         Ok(Gate::default())
     }
@@ -240,15 +235,23 @@ impl PublicationChecks for Recorded {
         Ok(Vec::new())
     }
 
-    fn check_integrity(&mut self, version: &VersionRef) -> Result<Verified, StepFailure> {
+    fn describe(&mut self, version: &VersionRef) -> Result<Verified, StepFailure> {
         Ok(Verified {
             integrity: Integrity::default(),
             schema_document_id: document_id("ducklake", ENVIRONMENT, version.as_str()).unwrap(),
             schema: None,
             model_hash: Some("sha256:00".to_owned()),
-            summary_checks: Vec::new(),
+            checks: Vec::new(),
             summaries: mergus_publish::Summaries::default(),
         })
+    }
+
+    fn check_integrity(
+        &mut self,
+        _version: &VersionRef,
+        _verified: &Verified,
+    ) -> Result<Integrity, StepFailure> {
+        Ok(Integrity::default())
     }
 
     fn documents(
@@ -275,13 +278,11 @@ impl PublicationChecks for Recorded {
         };
         let schema = mergus_catalog::catalog_schema(&id, &engine, &relations).document;
         let state = mergus_catalog::catalog_state(&id, &id, tables, &BTreeMap::new()).unwrap();
-        self.schema = mergus_contracts::canonical_json(&schema).into_bytes();
-        self.state = mergus_contracts::canonical_json(&state).into_bytes();
         Ok(Documents {
             schema_document_id: id.clone(),
-            schema: Some(self.schema.clone()),
+            schema: Some(mergus_contracts::canonical_json(&schema).into_bytes()),
             state_document_id: id,
-            state: self.state.clone(),
+            state: mergus_contracts::canonical_json(&state).into_bytes(),
             model_hash: Some("sha256:00".to_owned()),
         })
     }

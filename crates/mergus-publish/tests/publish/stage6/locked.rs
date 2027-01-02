@@ -9,6 +9,8 @@ use mergus_ports::{Database, DatabaseLocation, SessionLock};
 use mergus_publish::{TableTests, test_candidates};
 use mergus_quality::{Relation, Scope};
 
+use super::quality::{blocking, entries};
+
 #[test]
 fn mg_req_0134_refused_test_query_fails_the_run() {
     let cache = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("locked-cache");
@@ -17,7 +19,7 @@ fn mg_req_0134_refused_test_query_fails_the_run() {
         .unwrap();
     connection.lock(&SessionLock::default()).unwrap();
 
-    let checks = super::quality::entries("[a.checks]\nnot_null = [\"id\"]\n");
+    let checks = entries(blocking(&[("not_null", "id")]));
     // The checks of a project reach no file, so the candidate's name is made one: DuckDB
     // reads a name ending in `.csv` as a file.
     let name = ["/etc/hosts.csv".to_owned()];

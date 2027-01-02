@@ -1,0 +1,4 @@
+name = "seeds"
+
+[seeds.rates]
+columns = { currency = "VARCHAR", rate = "DOUBLE" }

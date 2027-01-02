@@ -4,27 +4,29 @@
 
 #![cfg(test)]
 
-use std::collections::{BTreeMap, BTreeSet};
+mod schedule;
+
+use std::cell::RefCell;
 use std::path::Path;
 
 use mergus_catalog::{CatalogStore, ManifestId};
+use mergus_contracts::Text;
 use mergus_contracts::generated::mergus_manifest_v1::{DocumentId, MergusManifest};
-use mergus_load::ListedFile;
 use mergus_menura::{Document, Finding, ValidationReport, read_output};
-use mergus_ops::{JournalLines, LineKind};
+use mergus_ops::{Changed, JournalLines, LineKind};
 use mergus_ports::{
     FileSystem as _, ProcessOutput, PythonCall, PythonFunction, PythonImport, PythonParameter,
     PythonParameterKind, PythonReturn, PythonReturned, PythonSegment, PythonTree, Timestamp,
 };
 use mergus_publish::Previous;
-use mergus_schedule::{
-    HeldBy, InProgress, Pending, Retry, ScheduleState, TableDecision, TriggerState,
-};
+use mergus_schedule::{ScheduleFiles, ScheduleState, StateStore};
 use mergus_sim::SimFileSystem;
-use proptest::collection::{btree_map, btree_set, vec};
+use proptest::collection::vec;
 use proptest::option;
 use proptest::prelude::*;
 use serde_json::{Map, Value, json};
+
+use schedule::schedule_states;
 
 /// Times at a whole millisecond between the years 0 and 9999.
 pub fn times() -> impl Strategy<Value = Timestamp> {
@@ -38,104 +40,6 @@ fn texts() -> impl Strategy<Value = String> {
 
 fn lists() -> impl Strategy<Value = Vec<String>> {
     vec(texts(), 0..3)
-}
-
-fn in_progress() -> impl Strategy<Value = InProgress> {
-    let counts = (any::<u32>(), any::<u32>());
-    (counts, times(), option::of(texts()), lists(), lists()).prop_map(
-        |((pid, retries_left), started_at, run_id, reasons, selection)| InProgress {
-            pid,
-            started_at,
-            run_id,
-            reasons,
-            selection,
-            retries_left,
-        },
-    )
-}
-
-fn triggers() -> impl Strategy<Value = BTreeMap<String, TriggerState>> {
-    let file = (texts(), any::<u64>(), texts()).prop_map(|(path, size, modified)| ListedFile {
-        path,
-        size,
-        modified,
-    });
-    let trigger = (option::of(times()), option::of(times()), vec(file, 0..3)).prop_map(
-        |(last_fired_at, last_checked_at, files)| TriggerState {
-            last_fired_at,
-            last_checked_at,
-            files,
-        },
-    );
-    btree_map(texts(), trigger, 0..3)
-}
-
-fn decisions() -> impl Strategy<Value = BTreeMap<String, TableDecision>> {
-    let held_by = option::of(proptest::sample::select(HeldBy::ALL.to_vec()));
-    let decision = prop_oneof![
-        (times(), lists(), option::of(texts())).prop_map(|(at, reasons, run_id)| {
-            TableDecision::Ran {
-                at,
-                reasons,
-                run_id,
-            }
-        }),
-        (times(), option::of(times()), held_by).prop_map(|(at, due_at, held_by)| {
-            TableDecision::Waiting {
-                at,
-                due_at,
-                held_by,
-            }
-        }),
-    ];
-    btree_map(texts(), decision, 0..3)
-}
-
-fn schedule_states() -> impl Strategy<Value = ScheduleState> {
-    let selections = option::of(btree_set(texts(), 0..3).prop_map(BTreeSet::from_iter));
-    let pending = (times(), lists(), selections).prop_map(|(since, reasons, selections)| Pending {
-        since,
-        reasons,
-        selections,
-    });
-    let retry = (times(), any::<u32>(), lists(), lists()).prop_map(
-        |(at, retries_left, reasons, selection)| Retry {
-            at,
-            retries_left,
-            reasons,
-            selection,
-        },
-    );
-    let plain = (
-        any::<bool>(),
-        option::of(texts()),
-        any::<u32>(),
-        option::of(times()),
-        option::of(texts()),
-        any::<bool>(),
-    );
-    let runs = (
-        option::of(in_progress()),
-        option::of(pending),
-        option::of(retry),
-    );
-    (plain, runs, triggers(), decisions()).prop_map(|(plain, runs, triggers, decisions)| {
-        let (paused, paused_reason, failed_runs, last_tick, last_run_id, brake_unrecorded) = plain;
-        let (run_in_progress, pending, retry) = runs;
-        ScheduleState {
-            paused,
-            paused_reason,
-            failed_runs,
-            last_tick,
-            run_in_progress,
-            triggers,
-            pending,
-            retry,
-            last_run_id,
-            brake_unrecorded,
-            decisions,
-        }
-    })
 }
 
 fn functions() -> impl Strategy<Value = PythonFunction> {
@@ -280,11 +184,32 @@ fn manifest(texts: &[String], optional: &[Option<String>]) -> MergusManifest {
     }
 }
 
+/// The state of one environment, as operations keep it.
+#[derive(Default)]
+struct Kept(RefCell<Option<String>>);
+
+impl StateStore for Kept {
+    fn read(&self, _: &str) -> Result<Option<String>, Text> {
+        Ok(self.0.borrow().clone())
+    }
+
+    fn update(&self, _: &str, change: &mut dyn FnMut(Option<&str>) -> Changed) -> Result<(), Text> {
+        let changed = change(self.0.borrow().as_deref());
+        self.0.replace(Some(changed.state));
+        Ok(())
+    }
+}
+
 proptest! {
     #[test]
     fn mg_req_0157_schedule_states_round_trip(state in schedule_states()) {
         let written = state.to_json().to_string();
-        prop_assert_eq!(ScheduleState::parse(written.as_bytes()), Some(state));
+        prop_assert_eq!(ScheduleState::parse(written.as_bytes()), Some(state.clone()));
+        // What one command keeps in operations is what the next one reads.
+        let kept = Kept::default();
+        let files = ScheduleFiles::new(Path::new("/work"), "prod", &kept);
+        files.update(|former| former.clone_from(&state)).unwrap();
+        prop_assert_eq!(files.read().unwrap(), state);
     }
 
     #[test]
@@ -318,7 +243,7 @@ proptest! {
             text.push_str("{\"kind\": \"ev");
         }
         let read = JournalLines::parse("run.jsonl", &text).unwrap();
-        prop_assert_eq!(read, JournalLines { path: "run.jsonl".to_owned(), run_id, lines });
+        prop_assert_eq!((read.run_id, read.lines), (run_id, lines));
     }
 
     #[test]

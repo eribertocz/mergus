@@ -1,4 +1,4 @@
-//! MG-REQ-1206: the environments of `project.toml` and `--env`, which need no database.
+//! MG-REQ-1206: the environments of `code/project.toml` and `--env`, which need no database.
 
 use mergus_sim::{SimFileSystem, SimRandom};
 use serde_json::Value;
@@ -32,10 +32,10 @@ fn codes(outcome: &Outcome) -> Vec<Value> {
 
 #[test]
 fn mg_req_1206_environment_overrides() {
-    let toml = "name = \"sales\"\n[gold]\nprofile = \"local\"\nlocation = \"/srv/gold\"\n\
-                [environments.staging]\ngold = { profile = \"local\", location = \"/srv/st\" }\n\
-                [environments.dev-ana.gold]\nprofile = \"shared\"\nlocation = \"/srv/dev\"\n";
-    let files = project(&[("project.toml", toml)]);
+    let toml = "name = \"sales\"\n[warehouse]\nlocation = \"/srv/gold\"\n\
+                [environments.staging]\nwarehouse = { location = \"/srv/st\" }\n\
+                [environments.dev-ana]\n";
+    let files = project(&[("code/project.toml", toml)]);
 
     // `--env` selects a declared environment, `prod` by default; every event names it.
     let staging = command(&files, &["validate", "--env", "staging", "--json"]);
@@ -68,21 +68,24 @@ fn mg_req_1206_environment_overrides() {
     );
 }
 
-/// MG-REQ-1206.1: an environment holds only `gold`, with the keys of `[gold]`, and its name
+/// MG-REQ-1206.1: an environment holds only `warehouse` and `parameters`, and its name
 /// is checked, as any key of MG-REQ-0316 is.
 #[test]
 fn mg_req_1206_environment_keys_are_checked() {
     let unknown_key = "name = \"sales\"\nunknown = 1\n";
     let expected = codes(&command(
-        &project(&[("project.toml", unknown_key)]),
+        &project(&[("code/project.toml", unknown_key)]),
         &["validate", "--json"],
     ));
     for bad in [
-        "name = \"sales\"\n[environments.staging]\nraw = { profile = \"local\", location = \"/r\" }\n",
-        "name = \"sales\"\n[environments.staging.gold]\nprofile = \"local\"\nlocation = \"/g\"\nencrypted = true\n",
-        "name = \"sales\"\n[environments.Staging.gold]\nprofile = \"local\"\nlocation = \"/g\"\n",
+        "name = \"sales\"\n[environments.staging]\noperations = { detail_days = 7 }\n",
+        "name = \"sales\"\n[environments.staging.warehouse]\nprofile = \"local\"\n",
+        "name = \"sales\"\n[environments.Staging.warehouse]\nlocation = \"/g\"\n",
     ] {
-        let outcome = command(&project(&[("project.toml", bad)]), &["validate", "--json"]);
+        let outcome = command(
+            &project(&[("code/project.toml", bad)]),
+            &["validate", "--json"],
+        );
         assert_eq!(outcome.exit, 1, "{bad}: {outcome:?}");
         assert!(!codes(&outcome).is_empty(), "{bad}: {outcome:?}");
         assert!(

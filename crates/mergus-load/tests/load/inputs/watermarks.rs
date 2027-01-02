@@ -1,5 +1,5 @@
 //! Where the next load of a table starts, as `mergus why` prints it (MG-REQ-0740.2), read from
-//! ops on the real DuckDB; the test returns at once when an extension is not cached and cannot
+//! the store on the real DuckDB; the test returns at once when an extension is not cached and cannot
 //! be downloaded, except in CI.
 
 use std::collections::{BTreeMap, BTreeSet};

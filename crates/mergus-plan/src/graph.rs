@@ -86,9 +86,8 @@ impl<'a> Graph<'a> {
         #[cfg(test)]
         self.visits.set(self.visits.get() + 1 + model.inputs.len());
         model
-            .inputs
-            .iter()
-            .filter_map(|input| self.models.get_key_value(input.as_str()))
+            .tables()
+            .filter_map(|input| self.models.get_key_value(input))
             .map(|(name, _)| *name)
             .collect()
     }

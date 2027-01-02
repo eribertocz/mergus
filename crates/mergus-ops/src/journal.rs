@@ -18,19 +18,19 @@ use crate::tables::{self, Table};
 pub enum LineKind {
     /// A `mergus_events` document, exactly as emitted.
     Event,
-    /// A row of `ops.steps`.
+    /// A row of `steps`.
     Step,
-    /// A row of `ops.quality`.
+    /// A row of `quality`.
     Quality,
-    /// A row of `ops.profiles`.
+    /// A row of `profiles`.
     Profile,
-    /// A row of `ops.failing_rows`.
+    /// A row of the sample of a failed test (MG-REQ-0815).
     FailingRow,
-    /// A row of `ops.loads`.
+    /// A row of `loads`.
     Load,
-    /// A row of `ops.incidents`.
+    /// A row of `incidents`.
     Incident,
-    /// A row of `ops.lineage`.
+    /// A row of `lineage`.
     Lineage,
 }
 
@@ -68,21 +68,26 @@ impl LineKind {
         Self::ALL.into_iter().find(|kind| kind.name() == name)
     }
 
-    /// The ops table a line of this kind is a row of; `None` for an event.
+    /// The table a line of this kind is a row of; `None` for an event, and for a row of a table of
+    /// the company, which operations never holds (MG-REQ-0536.3).
     #[must_use]
     pub fn table(self) -> Option<&'static Table> {
         let name = match self {
-            Self::Event => return None,
+            Self::Event | Self::FailingRow => return None,
             Self::Step => "steps",
             Self::Quality => "quality",
             Self::Profile => "profiles",
-            Self::FailingRow => "failing_rows",
             Self::Load => "loads",
             Self::Incident => "incidents",
             Self::Lineage => "lineage",
         };
         tables::table(name)
     }
+}
+
+/// The line of a journal that holds `data` of `kind` (MG-REQ-1102.2).
+pub(crate) fn line_text(kind: LineKind, data: &Value) -> String {
+    json!({"kind": kind.name(), "data": data}).to_string()
 }
 
 /// The journal of one run, open for appending.
@@ -104,7 +109,7 @@ const STAGE_BOUNDARIES: [&str; 5] = [
 ];
 
 impl<'a> Journal<'a> {
-    /// Creates the journal of the run `run_id` in the ops directory of `settings`, and the
+    /// Creates the journal of the run `run_id` in the work folder of `settings`, and the
     /// directory when it is missing. Every line is checked by `witness` (MG-REQ-0145).
     ///
     /// # Errors
@@ -147,7 +152,7 @@ impl<'a> Journal<'a> {
     /// Fails with [`OpsError::SecretLeak`] when the line holds a secret value the process
     /// read, and nothing is written; with [`OpsError::File`] when it cannot be written.
     pub fn append(&mut self, kind: LineKind, data: &Value) -> Result<(), OpsError> {
-        let line = json!({"kind": kind.name(), "data": data}).to_string();
+        let line = line_text(kind, data);
         if let Some(witness) = self.witness {
             let output = text!("ops-the-journal", path = self.path.display());
             witness
@@ -180,8 +185,8 @@ impl<'a> Journal<'a> {
     }
 }
 
-/// The `ops.incidents` row of a journal that could not be loaded (MG-REQ-0277.2): code
-/// `MG-1101`, `cause`, the ops tables not written and state `open`, opened at `opened_at`
+/// The row of `incidents` of a journal that could not be loaded (MG-REQ-0277.2): code
+/// `MG-1101`, `cause`, the tables not written and state `open`, opened at `opened_at`
 /// (RFC 3339).
 #[must_use]
 pub fn load_incident(run_id: &str, cause: &str, affected: &[String], opened_at: &str) -> Value {
@@ -201,5 +206,5 @@ pub fn load_incident(run_id: &str, cause: &str, affected: &[String], opened_at: 
     Value::Object(row)
 }
 
-/// The code of a journal the finalizer could not load into the ops tables (MG-REQ-0277).
+/// The code of a journal the finalizer could not load into operations (MG-REQ-0277).
 pub const LOAD_FAILED: &str = "MG-1101";

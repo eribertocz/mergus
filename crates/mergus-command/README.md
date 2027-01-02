@@ -12,7 +12,11 @@ The table of every command: its options, its help and how a request is read.
   (MG-REQ-1405).
 - Writes the help of the binary and of each command from the same table (MG-REQ-1356).
 
+- Keeps the answer of each request given a key for a day, and gives it again for the same
+  arguments (MG-REQ-1313).
+
 ## What it does not
 
-- It runs no command and touches no port: `mergus-runtime` does.
+- It runs no command: `mergus-runtime` does. The answers are the only files it touches, through
+  the ports given by the caller.
 - It has no command of a crate above it: an edge calls `mergus-runtime`.

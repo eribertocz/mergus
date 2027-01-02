@@ -1,5 +1,5 @@
 //! `mergus plan [<selection>]` (MG-REQ-0746): writes the plan of the selected models to
-//! `.mergus/plans/<plan_id>.json` and executes nothing.
+//! `plans/<plan_id>.json` of the work folder and executes nothing.
 
 use std::path::Path;
 
@@ -12,8 +12,7 @@ use mergus_cycle::{PlannedRun, attach_source, plan_run, warning_diagnostic};
 use mergus_load::{raw_off_sources, raw_retention, show_retention};
 use mergus_plan::Plan;
 use mergus_ports::{FileSystem, PortError};
-use mergus_project::{Configuration, ReadProject, Source};
-use mergus_publish::publication_target;
+use mergus_project::{Configuration, Model, ReadProject, Source};
 use mergus_source::{ImpactUnknown, SourceCare, TableImpact, declared_tables, source_impact};
 
 use crate::Outcome;
@@ -26,8 +25,8 @@ use crate::commands::output::{Output, no_result};
 use crate::commands::ports::Ports;
 use crate::commands::table::Command;
 
-/// The folder of the plans, relative to the project root.
-const PLANS: &str = ".mergus/plans";
+/// The folder of the plans, in the work folder.
+const PLANS: &str = "plans";
 
 /// A plan made, with what it was made from.
 pub(crate) struct Made {
@@ -55,14 +54,16 @@ pub(crate) fn command(
         made => made?,
     };
     let (plan, configuration) = (&planned.plan, &read.configuration);
-    let relative = write(ports.files, &read.root, plan)?;
+    let work = ports.cycle().work(&read.root, configuration)?;
+    let written = write(ports.files, &work, plan)?;
     output.plan_ready(steps(plan))?;
     let (impacts, warnings) = all_impacts(ports, &read.root, configuration);
-    let target = publication_target(ports.files, &read);
-    if matches!(target, Ok(Some(target)) if target.model.is_none()) {
+    let mut models = read.layout.models.iter();
+    let publishes = models.any(|model| Model::is_published(&model.name));
+    if publishes && mergus_publish::without_metrics(ports.files, &read.root) {
         output.progress(&text!("runtime-no-metrics"))?;
     }
-    let result = result(plan, relative, configuration, &impacts);
+    let result = result(plan, written, configuration, &impacts);
     // `promote --dry-run` plans too, and has no result of its own (MG-REQ-0265.1).
     if invocation.command == Command::Plan {
         output.set_result(CommandResult {
@@ -140,7 +141,7 @@ fn result(
         plan_id: plan.plan_id().to_string(),
         file,
         impacts: impacts.collect(),
-        numbered: plan.numbered().iter().map(ToString::to_string).collect(),
+        numbered: Vec::new(),
         raw_off: raw_off.into_iter().map(str::to_owned).collect(),
         raw_retention: raw_retention(configuration).map(show_retention),
     }
@@ -192,22 +193,21 @@ fn impacts(
     (impacts, warning)
 }
 
-/// Writes `plan` to `.mergus/plans/<plan_id>.json` under `root`, unless a file of that name
-/// exists, and returns that path relative to `root`.
-fn write(files: &dyn FileSystem, root: &Path, plan: &Plan) -> Result<String, CommandError> {
-    let relative = format!("{PLANS}/{}.json", plan.plan_id());
-    let path = root.join(&relative);
+/// Writes `plan` to `plans/<plan_id>.json` of the work folder `work`, unless a file of that name
+/// exists, and returns its path.
+fn write(files: &dyn FileSystem, work: &Path, plan: &Plan) -> Result<String, CommandError> {
+    let folder = work.join(PLANS);
+    let path = folder.join(format!("{}.json", plan.plan_id()));
+    let shown = path.display().to_string();
     let unwritable = |error: PortError| CommandError::Unwritable {
-        path: relative.clone(),
+        path: shown.clone(),
         message: error.text(),
     };
     if !files.exists(&path).map_err(unwritable)? {
-        files
-            .create_dir_all(&root.join(PLANS))
-            .map_err(unwritable)?;
+        files.create_dir_all(&folder).map_err(unwritable)?;
         files.write(&path, &plan.bytes()).map_err(unwritable)?;
     }
-    Ok(relative)
+    Ok(shown)
 }
 
 /// The steps of `plan` as the `plan_ready` event carries them.

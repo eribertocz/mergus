@@ -59,6 +59,7 @@ impl ProjectChecks<'_> {
         self.menura()
             .integrity_checks(None, &inputs)
             .map_err(|error| StepFailure {
+                rule: None,
                 name: "integrity_checks".to_owned(),
                 code: Some(error.code()),
                 message: error.text(),
@@ -66,7 +67,7 @@ impl ProjectChecks<'_> {
     }
 }
 
-/// What step 3 gives for a project without metrics, whose `catalog_schema` is `schema`: nothing
+/// What step 4 starts from for a project without metrics, whose `catalog_schema` is `schema`: nothing
 /// was checked (MG-REQ-0751.1).
 pub(super) fn unverified(schema: Schema) -> Verified {
     Verified {
@@ -74,7 +75,7 @@ pub(super) fn unverified(schema: Schema) -> Verified {
         schema_document_id: schema.id,
         schema: schema.bytes,
         model_hash: None,
-        summary_checks: Vec::new(),
+        checks: Vec::new(),
         summaries: Summaries::default(),
     }
 }

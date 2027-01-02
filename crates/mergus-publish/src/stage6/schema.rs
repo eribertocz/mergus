@@ -51,15 +51,15 @@ impl ProjectChecks<'_> {
                 rows,
             } = relation;
             let columns = if let Some(rows) = rows {
-                candidate::load(candidates.as_mut(), name, rows)
+                candidate::load(candidates.as_mut(), name, (self.ports.files, rows))
                     .map_err(|error| storage(name, error.text()))?;
                 documents::local_columns(candidates.as_mut(), name)
                     .map_err(|message| storage(name, message))?
             } else {
                 let mut gold = self.gold.session.connection();
-                documents::gold_columns(gold.as_mut(), place, None).map_err(|message| {
-                    self.storage(name, text!("publish-to-be-described"), message)
-                })?
+                documents::gold_columns(gold.as_mut(), place, None, &|_| None).map_err(
+                    |message| self.storage(name, text!("publish-to-be-described"), message),
+                )?
             };
             described.push(SchemaRelation {
                 source: name.to_owned(),

@@ -12,10 +12,7 @@ pub(super) fn texts(
     sql: &SqlText,
     params: &[SqlValue],
 ) -> Result<Vec<Vec<Option<String>>>, OpsError> {
-    let batches = store
-        .connection()
-        .query_arrow(sql, params)
-        .map_err(|source| store.failed(source))?;
+    let batches = store.query(sql, params)?;
     let mut rows = Vec::new();
     for batch in &batches {
         let columns: Vec<Option<&StringArray>> = batch

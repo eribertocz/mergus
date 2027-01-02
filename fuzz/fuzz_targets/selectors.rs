@@ -8,24 +8,50 @@ use mergus_cycle::{ReadPorts, read_project, select};
 use mergus_ports::FileSystem as _;
 use mergus_ports::real::RealSqlParser;
 use mergus_project::ReadProject;
-use mergus_sim::SimFileSystem;
+use mergus_sim::{SimFileSystem, WrittenModel};
 
 /// Three models, each reading the one before it, the first one a source.
 static PROJECT: LazyLock<ReadProject> = LazyLock::new(|| {
     let files = SimFileSystem::new();
     let root = Path::new("/project");
-    for (path, text) in [
-        ("project.toml", "name = \"shop\"\n"),
+    let models = [
+        WrittenModel::external("raw.orders", &["id: int64"]),
+        WrittenModel::sql(
+            "intermediate.orders",
+            &["raw.orders"],
+            &["id: int64"],
+            "SELECT id FROM orders",
+        ),
+        WrittenModel::sql(
+            "gold.orders",
+            &["intermediate.orders"],
+            &["id: int64"],
+            "SELECT id FROM orders",
+        )
+        .at("code/models/marts")
+        .with("tags: [daily]"),
+        WrittenModel::sql(
+            "gold.totals",
+            &["gold.orders"],
+            &["id: int64"],
+            "SELECT id FROM orders",
+        )
+        .at("code/models/marts")
+        .with("tags: [daily]"),
+    ];
+    let own = [
+        ("code/project.toml", "name = \"shop\"\n"),
         (
-            "sources/erp.toml",
+            "code/sources/erp.toml",
             "kind = \"database\"\nengine = \"postgresql\"\nconnection = { secret = \"erp\" }\n\
              [tables.orders]\n",
         ),
-        ("models/marts/mergus.toml", "[all]\ntags = [\"daily\"]\n"),
-        ("models/stg_orders.sql", "SELECT id FROM raw.erp__orders\n"),
-        ("models/marts/orders.sql", "SELECT id FROM stg_orders\n"),
-        ("models/marts/totals.sql", "SELECT id FROM orders\n"),
-    ] {
+    ];
+    let own = own.map(|(path, text)| (path.to_owned(), text.to_owned()));
+    for (path, text) in own
+        .into_iter()
+        .chain(models.iter().flat_map(WrittenModel::files))
+    {
         let path = root.join(path);
         files.create_dir_all(path.parent().unwrap()).unwrap();
         files.write(&path, text.as_bytes()).unwrap();
@@ -43,7 +69,7 @@ static PROJECT: LazyLock<ReadProject> = LazyLock::new(|| {
 
 /// The changed models: one, so that the selector of the changed models has something to find.
 static CHANGED: LazyLock<BTreeSet<String>> =
-    LazyLock::new(|| BTreeSet::from(["orders".to_owned()]));
+    LazyLock::new(|| BTreeSet::from(["gold.orders".to_owned()]));
 
 // The first line is the words of the selection, the second the value of `--exclude`.
 libfuzzer_sys::fuzz_target!(|text: &str| {

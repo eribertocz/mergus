@@ -6,28 +6,41 @@ use mergus_ports::FileSystem;
 use mergus_sim::SimFileSystem;
 use serde_json::Value;
 
-use super::{OPS_DATABASE, ROOT, Setup, mergus, project};
+use super::ops::{FileOps, run_full};
+use super::{OPS_DATABASE, Outcome, ROOT, Setup, extended, mergus, project, work};
 
 const SCHEDULED: &str = "name = \"sales\"\n\
-    [environments.staging.gold]\nprofile = \"local\"\nlocation = \"/srv/staging\"\n\
-    [environments.dev-ana.gold]\nprofile = \"local\"\nlocation = \"/srv/dev\"\n\
+    [environments.staging.warehouse]\nlocation = \"/srv/staging\"\n\
+    [environments.dev-ana]\n\
     [[triggers]]\nname = \"weekday_morning\"\ncron = \"0 6 * * 1-5\"\n\
     [[triggers]]\nname = \"new_orders\"\nsource = \"orders\"\nevery = \"5 minutes\"\n";
 
 fn scheduled() -> SimFileSystem {
     project(&[
-        ("project.toml", SCHEDULED),
+        ("code/project.toml", SCHEDULED),
         (
-            "sources/orders.toml",
+            "code/sources/orders.toml",
             "kind = \"database\"\nconnection = { secret = \"erp\" }\n[tables.orders]\nincremental = \"at\"\n",
         ),
-        ("models/stg_orders.sql", "SELECT 1 AS id"),
+        (
+            "code/models/stg_orders.model.yaml",
+            "pauta: 1\nname: intermediate.stg_orders\ncode: {duckdb: stg_orders.sql}\n\
+             columns: {id: int32}\n",
+        ),
+        ("code/models/stg_orders.sql", "SELECT 1 AS id"),
     ])
 }
 
+/// Runs `mergus <args>` with the operations `ops`, which keep the state of the schedule.
+fn keeping(files: &SimFileSystem, ops: &FileOps, args: &[&str]) -> Outcome {
+    let database = extended();
+    run_full(files, args, (ops, &database), 7)
+}
+
 /// The one document `schedule status --json` printed.
-fn status(files: &SimFileSystem, env: &str) -> Value {
-    let outcome = mergus(files, &["schedule", "status", "--env", env, "--json"]);
+fn status(files: &SimFileSystem, ops: &FileOps, env: &str) -> Value {
+    let args = ["schedule", "status", "--env", env, "--json"];
+    let outcome = keeping(files, ops, &args);
     assert_eq!(outcome.exit, 0, "{outcome:?}");
     assert_eq!(outcome.stdout.lines().count(), 1, "{outcome:?}");
     serde_json::from_str(&outcome.stdout).unwrap()
@@ -36,8 +49,8 @@ fn status(files: &SimFileSystem, env: &str) -> Value {
 // size: one scenario: status, pause, status, resume and its idempotency key, in order
 #[test]
 fn mg_req_0750_schedule_status_pause_resume() {
-    let files = scheduled();
-    let document = status(&files, "prod");
+    let (files, ops) = (scheduled(), FileOps::new());
+    let document = status(&files, &ops, "prod");
     assert_eq!(document["contract"], "mergus_schedule");
     assert_eq!(document["contract_version"], 1);
     assert_eq!(document["environment"], "prod");
@@ -63,27 +76,35 @@ fn mg_req_0750_schedule_status_pause_resume() {
     );
     assert_eq!(document["tables"], serde_json::json!([]));
     // `pause` and `resume` change the state with no scheduler running.
-    let paused = mergus(&files, &["schedule", "pause"]);
+    let paused = keeping(&files, &ops, &["schedule", "pause"]);
     assert_eq!(paused.exit, 0, "{paused:?}");
     assert_eq!(paused.stdout, "the schedule of `prod` is paused\n");
-    let document = status(&files, "prod");
+    let document = status(&files, &ops, "prod");
     assert_eq!(document["paused"], true);
     assert_eq!(
         document["paused_reason"],
         "paused by `mergus schedule pause`"
     );
     // Staging has its own schedule.
-    assert_eq!(status(&files, "staging")["paused"], false);
-    let resumed = mergus(&files, &["schedule", "resume", "--idempotency-key", "k1"]);
+    assert_eq!(status(&files, &ops, "staging")["paused"], false);
+    let resumed = keeping(
+        &files,
+        &ops,
+        &["schedule", "resume", "--idempotency-key", "k1"],
+    );
     assert_eq!(resumed.exit, 0, "{resumed:?}");
-    assert_eq!(status(&files, "prod")["paused"], false);
+    assert_eq!(status(&files, &ops, "prod")["paused"], false);
     // The same key replays the first result and changes nothing.
-    mergus(&files, &["schedule", "pause"]);
-    let replayed = mergus(&files, &["schedule", "resume", "--idempotency-key", "k1"]);
+    keeping(&files, &ops, &["schedule", "pause"]);
+    let replayed = keeping(
+        &files,
+        &ops,
+        &["schedule", "resume", "--idempotency-key", "k1"],
+    );
     assert_eq!(replayed.stdout, resumed.stdout);
-    assert_eq!(status(&files, "prod")["paused"], true);
+    assert_eq!(status(&files, &ops, "prod")["paused"], true);
     // Without `--json`, one line per fact.
-    let human = mergus(&files, &["schedule", "status"]);
+    let human = keeping(&files, &ops, &["schedule", "status"]);
     assert!(
         human
             .stdout
@@ -134,7 +155,8 @@ fn mg_req_0748_schedule_prints_only_its_runs() {
     assert_eq!(stopped.exit, 0, "{stopped:?}");
     assert_eq!(stopped.stdout, "");
     // A second scheduler stops with MG-0717 as any command that fails.
-    let lock = Path::new(ROOT).join(".mergus/ops/schedule/prod.lock");
+    let lock = work("schedule/prod.lock");
+    files.create_dir_all(lock.parent().unwrap()).unwrap();
     let held = files.lock(&lock).unwrap().unwrap();
     files.write(&lock, b"beta 99\n").unwrap();
     let refused = setup.run_cancelled(&*OPS_DATABASE);
@@ -153,10 +175,15 @@ fn mg_req_0748_schedule_prints_only_its_runs() {
 #[test]
 fn mg_req_0731_fresh_on_a_table_without_raw_warns() {
     let files = project(&[
-        ("project.toml", "name = \"sales\"\n"),
-        ("models/gold/sales/calendar.sql", "SELECT 1 AS day"),
+        ("code/project.toml", "name = \"sales\"\n"),
         (
-            "models/gold/sales/mergus.toml",
+            "code/models/gold/sales/calendar.model.yaml",
+            "pauta: 1\nname: gold.sales.calendar\ncode: {duckdb: calendar.sql}\n\
+             columns: {day: int32}\n",
+        ),
+        ("code/models/gold/sales/calendar.sql", "SELECT 1 AS day"),
+        (
+            "code/models/gold/sales/mergus.toml",
             "[calendar]\nfresh = \"1 day\"\n",
         ),
     ]);
@@ -167,7 +194,7 @@ fn mg_req_0731_fresh_on_a_table_without_raw_warns() {
     assert_eq!(warning["severity"], "warning");
     assert_eq!(
         warning["location"]["file"],
-        "models/gold/sales/calendar.sql"
+        "code/models/gold/sales/calendar.sql"
     );
 }
 
@@ -175,17 +202,29 @@ fn mg_req_0731_fresh_on_a_table_without_raw_warns() {
 #[test]
 fn mg_req_0731_fresh_without_python_says_so() {
     let files = project(&[
-        ("project.toml", "name = \"sales\"\n"),
+        ("code/project.toml", "name = \"sales\"\n"),
         (
-            "models/stg_forecast.py",
-            "def model(ctx):\n    return ctx.ref(\"stg\")\n",
+            "code/models/stg_forecast.model.yaml",
+            "pauta: 1\nname: intermediate.stg_forecast\n\
+             code: {python: {file: stg_forecast.py, function: stg_forecast}}\n\
+             columns: {id: int64}\n",
         ),
         (
-            "models/gold/sales/forecast.sql",
+            "code/models/stg_forecast.py",
+            "def stg_forecast():\n    return None\n",
+        ),
+        (
+            "code/models/gold/sales/forecast.model.yaml",
+            "pauta: 1\nname: gold.sales.forecast\n\
+             inputs: {stg_forecast: intermediate.stg_forecast}\ncode: {duckdb: forecast.sql}\n\
+             columns: {id: int64}\n",
+        ),
+        (
+            "code/models/gold/sales/forecast.sql",
             "SELECT * FROM stg_forecast",
         ),
         (
-            "models/gold/sales/mergus.toml",
+            "code/models/gold/sales/mergus.toml",
             "[forecast]\nfresh = \"1 day\"\n",
         ),
     ]);
@@ -213,9 +252,9 @@ fn mg_req_0731_fresh_without_python_says_so() {
         "{warning}"
     );
     // `status` prints its document alone, and the warning for a person beside it.
-    let gold = "name = \"sales\"\n[gold]\nprofile = \"local\"\nlocation = \"/srv/gold\"\n";
+    let gold = "name = \"sales\"\n[warehouse]\nlocation = \"/srv/gold\"\n";
     files
-        .write(&Path::new(ROOT).join("project.toml"), gold.as_bytes())
+        .write(&Path::new(ROOT).join("code/project.toml"), gold.as_bytes())
         .unwrap();
     super::ops::status::publish(&files);
     for json in [false, true] {
@@ -242,10 +281,10 @@ fn mg_req_0731_fresh_without_python_says_so() {
 #[test]
 fn mg_req_0750_a_cron_with_no_time_shows_never() {
     let files = project(&[(
-        "project.toml",
+        "code/project.toml",
         "name = \"sales\"\n[[triggers]]\nname = \"leap\"\ncron = \"0 0 30 2 *\"\n",
     )]);
-    let document = status(&files, "prod");
+    let document = status(&files, &FileOps::new(), "prod");
     let trigger = &document["triggers"][0];
     assert_eq!(trigger["name"], "leap");
     assert!(trigger.get("next_at").is_none(), "{document}");

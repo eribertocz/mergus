@@ -18,7 +18,7 @@ fn assert_invalid_returns() {
         (
             "MG-0619",
             Some(line),
-            format!("`models/returns.py` line {line}: step `{step}` returns {what}; {fix}"),
+            format!("`code/models/returns.py` line {line}: step `{step}` returns {what}; {fix}"),
         )
     };
     // `literal` and `frame` (calls) are valid, as is the result.
@@ -34,12 +34,14 @@ fn assert_invalid_returns() {
             (
                 "MG-0619",
                 Some(39),
-                format!("`models/returns.py` line 39: step `no_return` has no `return`; {fix}"),
+                format!(
+                    "`code/models/returns.py` line 39: step `no_return` has no `return`; {fix}"
+                ),
             ),
             (
                 "MG-0619",
                 Some(46),
-                "`models/returns.py` line 46: step `mixed` returns both SQL and a Polars \
+                "`code/models/returns.py` line 46: step `mixed` returns both SQL and a Polars \
                  expression; return a Polars LazyFrame from every `return`"
                     .to_owned(),
             ),

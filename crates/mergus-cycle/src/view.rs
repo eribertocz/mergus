@@ -4,12 +4,14 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use mergus_contracts::hash::sha256_hex;
 use mergus_load::CatalogSecrets;
 use mergus_ports::{
-    Clock, Database, Environment, FileSystem, Keychain, PortError, Random, SqlParser,
+    Clock, Database, Environment, FileSystem, Keychain, PortError, Random, SqlParser, Writer,
 };
-use mergus_project::{Configuration, ReadModel, ReadProject, UndeclaredEnvironment, is_dev};
+use mergus_project::{
+    Configuration, ReadModel, ReadProject, UndeclaredEnvironment, called, dev_folder, is_dev,
+    work_folder,
+};
 use mergus_security::{PiiKey, SecretPlaces, Witness};
 
 use crate::{CycleError, Stop};
@@ -40,6 +42,9 @@ pub struct CyclePorts<'a> {
     pub database: Option<&'a dyn Database>,
     /// Remembers each secret value read (MG-REQ-0145); `None` checks nothing.
     pub witness: Option<&'a Witness>,
+    /// Who the versions of the store say wrote them (MG-REQ-0552.1); `None` for a command that
+    /// writes none.
+    pub writer: Option<&'a Writer>,
     /// The name of the environment (MG-REQ-1206.3).
     pub env: &'a str,
 }
@@ -61,7 +66,19 @@ impl<'a> CyclePorts<'a> {
         }
     }
 
-    /// The secrets of the catalogs of the zones.
+    /// The work folder of the project at `root` with `configuration`, in the cache folder of the
+    /// user (MG-REQ-0540).
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`CycleError::NoDatabase`] when the user has no cache directory.
+    pub fn work(&self, root: &Path, configuration: &Configuration) -> Result<PathBuf, CycleError> {
+        let user = self.environment.cache_dir();
+        let cache = configuration.cache(root, user.as_deref());
+        Ok(work_folder(&cache.ok_or(CycleError::NoDatabase)?, root))
+    }
+
+    /// The secrets of the catalogs in PostgreSQL.
     #[must_use]
     pub fn catalog_secrets(&self) -> CatalogSecrets<'a> {
         CatalogSecrets {
@@ -69,6 +86,7 @@ impl<'a> CyclePorts<'a> {
             keychain: self.keychain,
             clock: Arc::clone(&self.adapter_clock),
             witness: self.witness,
+            writer: self.writer,
         }
     }
 
@@ -126,13 +144,16 @@ pub fn find_model<'p>(read: &'p ReadProject, name: &str) -> Option<&'p ReadModel
     read.models.iter().find(|model| model.options.name == name)
 }
 
-/// The model of `read` that a person names `name`.
+/// The model of `read` that a person names `name`, however they write its capitals and its accents
+/// (MG-REQ-0608).
 ///
 /// # Errors
 ///
 /// Fails with the closest name when there is none (MG-REQ-1352.3).
 pub fn named_model<'p>(read: &'p ReadProject, name: &str) -> Result<&'p ReadModel, CycleError> {
-    find_model(read, name).ok_or_else(|| {
+    let mut models = read.models.iter();
+    let found = models.find(|model| called(name, [model.options.name.as_str()]).is_some());
+    found.ok_or_else(|| {
         let names = read.models.iter().map(|model| model.options.name.as_str());
         CycleError::unknown("model", name, names)
     })
@@ -149,10 +170,9 @@ pub fn readers<'p>(read: &'p ReadProject, name: &str) -> Vec<&'p str> {
 }
 
 /// `configuration`, that of the project at `root` for every environment, seen from the
-/// environment of `ports`: its own gold (MG-REQ-1206.2) and, for a `dev-*` one, its own raw and
-/// registry of loads in the user cache directory in place of the project's (MG-REQ-1205.1). The
-/// ops tables, the journals and the audit log are the project's: their settings come from
-/// `configuration`.
+/// environment of `ports`: its own store (MG-REQ-1206.2), which a `dev-*` one has in the cache
+/// folder of the user in place of the project's (MG-REQ-1205.1). Operations are the project's:
+/// their settings come from `configuration`.
 ///
 /// # Errors
 ///
@@ -163,53 +183,41 @@ pub fn seen(
     configuration: &Configuration,
 ) -> Result<Configuration, UndeclaredEnvironment> {
     let seen = configuration.for_environment(ports.env)?;
+    Ok(match own_store(ports, root, configuration) {
+        Some(folder) => seen.with_own_store(folder),
+        None => seen,
+    })
+}
+
+/// The folder of the store of the environment of `ports` when it is a `dev-*` one
+/// (MG-REQ-1205.1); `None` for another one, or without a cache folder.
+fn own_store(
+    ports: &CyclePorts<'_>,
+    root: &Path,
+    configuration: &Configuration,
+) -> Option<PathBuf> {
     if !is_dev(ports.env) {
-        return Ok(seen);
+        return None;
     }
-    Ok(seen.with_own_raw(own_raw(ports, root).as_deref()))
+    let user = ports.environment.cache_dir();
+    let cache = configuration.cache(root, user.as_deref())?;
+    Some(dev_folder(&cache, root, ports.env))
 }
 
-/// The directory of raw and the registry of loads of the `dev-*` environment of `ports`:
-/// `mergus/dev/<h>/<name>/` under the user cache directory, `<h>` the first 16 characters of the
-/// SHA-256 of the absolute path of `root` (MG-REQ-1205.1); `None` without a cache directory.
-fn own_raw(ports: &CyclePorts<'_>, root: &Path) -> Option<PathBuf> {
-    let hash = sha256_hex(root.as_os_str().as_encoded_bytes());
-    let cache = ports.environment.cache_dir()?;
-    let project = cache.join("mergus").join("dev").join(hash.get(..16)?);
-    Some(project.join(ports.env))
-}
-
-/// Makes the directory of raw and the registry of loads of a `dev-*` environment ready for a
-/// run: only the running user can read it, and when one of the two catalogs is missing the other
-/// goes too, so that every table loads again from the start (MG-REQ-1205.1). Another environment
-/// has none.
+/// Makes the folder of the store of a `dev-*` environment, which only the running user can read,
+/// ready for a run (MG-REQ-1205.1). Another environment has none.
 ///
 /// # Errors
 ///
-/// Fails with [`CycleError::Unreadable`] when the directory cannot be made or emptied.
-pub(crate) fn prepare_own_raw(ports: &CyclePorts<'_>, root: &Path) -> Result<(), Stop> {
-    if !is_dev(ports.env) {
-        return Ok(());
-    }
-    let Some(directory) = own_raw(ports, root) else {
-        return Ok(());
-    };
-    let failed = |error: PortError| CycleError::Unreadable(error.text());
-    let zones = ["raw", "ops"].map(|zone| directory.join(zone));
-    let mut whole = true;
-    for zone in &zones {
-        let catalog = zone.join("catalog.ducklake");
-        whole &= ports.files.exists(&catalog).map_err(failed)?;
-    }
-    if !whole {
-        for zone in &zones {
-            if ports.files.exists(zone).map_err(failed)? {
-                ports.files.remove_dir_all(zone).map_err(failed)?;
-            }
-        }
-    }
-    for private in std::iter::once(&directory).chain(&zones) {
-        ports.files.create_private_dir(private).map_err(failed)?;
+/// Fails with [`CycleError::Unreadable`] when it cannot be made.
+pub(crate) fn prepare_own_store(
+    ports: &CyclePorts<'_>,
+    root: &Path,
+    configuration: &Configuration,
+) -> Result<(), Stop> {
+    if let Some(folder) = own_store(ports, root, configuration) {
+        let made = ports.files.create_private_dir(&folder);
+        made.map_err(|error: PortError| CycleError::Unreadable(error.text()))?;
     }
     Ok(())
 }

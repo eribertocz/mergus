@@ -1,18 +1,20 @@
 //! The check of alerts at the end of a run (MG-REQ-1124, MG-REQ-1125): what the run opens
-//! and resolves, recorded in the ops tables, and the events sent to the webhook of
+//! and resolves, recorded in operations, and the events sent to the webhook of
 //! `[alerts]`, before `run_finished` (MG-REQ-1124.6).
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
+use mergus_cycle::Missing;
 use mergus_ops::alerts::{
-    ALERT_NOT_SENT, AlertPorts, AlertSecret, Check, RunFacts, Webhook, check, run_findings,
+    ALERT_NOT_SENT, AlertPorts, AlertSecret, Check, Lacking, RunFacts, Webhook, check, run_findings,
 };
-use mergus_ops::{JournalLines, LOAD_FAILED, LineKind, OpsSettings, freshness_facts};
-use mergus_plan::Plan;
+use mergus_ops::{
+    FreshnessFacts, JournalLines, LOAD_FAILED, LineKind, OpsSettings, freshness_facts,
+};
 use mergus_ports::{Clock, Database, Environment, FileSystem, Keychain, Network, Random};
 use mergus_project::{Effective, ReadProject, SecretForm};
-use mergus_publish::{FreshTable, current_manifest, fresh_tables, judge, with_loads};
+use mergus_publish::{breach_findings, current_manifest, fresh_tables, in_breach, with_loads};
 use mergus_security::{Reference, SecretPlaces, Witness};
 use serde_json::Value;
 
@@ -20,7 +22,6 @@ use super::{Ops, shown};
 use crate::commands::catalog;
 use crate::commands::ports::Ports;
 use crate::commands::project;
-use crate::commands::schedule::breach_findings;
 use mergus_contracts::{Diagnostic, Text, Told, text};
 
 /// The secret references of `[alerts]`: `webhook` and `signing_key`, each `None` when it is
@@ -46,6 +47,8 @@ pub(crate) struct Alerts<'a> {
     inputs: BTreeMap<String, Vec<String>>,
     /// The declared `owner` of each model that has one.
     owners: BTreeMap<String, String>,
+    /// The tables that raw lacks, by name.
+    missing: BTreeMap<String, Lacking>,
     /// The project the run read, whose gold tables with `fresh` are checked for a breach at
     /// the end of the run (MG-REQ-0732.1).
     read: Option<ReadProject>,
@@ -64,10 +67,26 @@ struct Place<'p> {
 }
 
 impl Ops<'_> {
-    /// Keeps the model graph of `plan` and the owners of its models in `read` for the check
-    /// of alerts.
-    pub(crate) fn keep_models(&mut self, plan: &Plan, read: &ReadProject) {
-        self.alerts.keep(plan, read);
+    /// Keeps the graph of the models of `read` and their owners for the check of alerts, also of a
+    /// run that plans nothing because raw is not complete.
+    pub(crate) fn keep_project(&mut self, read: &ReadProject) {
+        let models = read.models.iter();
+        let inputs = models.map(|model| (model.options.name.clone(), model.inputs.clone()));
+        self.alerts.keep(inputs.collect(), read);
+    }
+
+    /// Keeps the tables that raw lacks, for what their alerts say (MG-REQ-0754.3).
+    pub(crate) fn keep_missing(&mut self, missing: &[Missing]) {
+        let tables = missing.iter();
+        let tables = tables.map(|table| {
+            let lacking = Lacking {
+                since: table.failing_since,
+                shown: table.shown,
+                code: table.code.map(str::to_owned),
+            };
+            (table.table.clone(), lacking)
+        });
+        self.alerts.missing = tables.collect();
     }
 
     /// The ops of a run followed by `retries_left` retries, from `--retries-left`, for the
@@ -87,7 +106,7 @@ impl Ops<'_> {
         else {
             return Vec::new();
         };
-        if !matches!(self.action.as_str(), "run" | "backfill") {
+        if !matches!(self.action.as_str(), "run" | "backfill" | "load") {
             return Vec::new();
         }
         let lines = self.files.read(journal.path()).ok().and_then(|bytes| {
@@ -97,8 +116,7 @@ impl Ops<'_> {
             return Vec::new();
         };
         let place = Place {
-            // The check tries again for 10 seconds by itself (MG-REQ-1124.6).
-            database: database.at_once(),
+            database,
             files: self.files,
             clock: self.clock,
             settings: &self.settings,
@@ -139,20 +157,16 @@ impl<'a> Alerts<'a> {
             declared,
             inputs: BTreeMap::new(),
             owners: BTreeMap::new(),
+            missing: BTreeMap::new(),
             read: None,
             retries_left: 0,
         }
     }
 
-    /// Keeps the model graph of `plan`, each model with its input tables (MG-REQ-1124.7),
+    /// Keeps the model graph `inputs`, each model with its input tables (MG-REQ-1124.7),
     /// and the declared owner of each of its models in `read` (MG-REQ-1125.4).
-    fn keep(&mut self, plan: &Plan, read: &ReadProject) {
-        self.inputs = plan
-            .document()
-            .steps
-            .iter()
-            .map(|step| (step.model.clone(), step.inputs.clone()))
-            .collect();
+    fn keep(&mut self, inputs: BTreeMap<String, Vec<String>>, read: &ReadProject) {
+        self.inputs = inputs;
         self.owners = read
             .models
             .iter()
@@ -170,7 +184,7 @@ impl<'a> Alerts<'a> {
 
     /// The check at the end of the run of `lines` in `place`, which ends with exit `code`
     /// after `duration_ms`: the warnings `MG-1104` of the events not sent, or the warning
-    /// `MG-1101` when the ops database could not record the run's decisions
+    /// `MG-1101` when operations could not record the run's decisions
     /// (MG-REQ-1124.4, MG-REQ-1124.6).
     fn check(
         &self,
@@ -183,6 +197,8 @@ impl<'a> Alerts<'a> {
         let facts = RunFacts {
             exit_code: code,
             retries_left: self.retries_left,
+            now: place.clock.now(),
+            missing: &self.missing,
             duration_ms,
             inputs: &self.inputs,
             owners: &self.owners,
@@ -246,9 +262,7 @@ impl<'a> Alerts<'a> {
         ) else {
             return Vec::new();
         };
-        let (breached, fresh) = judged(place, &tables, lines);
-        let breached: Vec<&FreshTable> = breached.into_iter().collect();
-        let fresh: Vec<&FreshTable> = fresh.into_iter().collect();
+        let (breached, fresh) = in_breach(&tables, &facts(place, lines), place.clock.now());
         let checked = Check {
             project: &self.project,
             environment: place.environment,
@@ -268,13 +282,13 @@ impl<'a> Alerts<'a> {
         }
     }
 
-    /// Records `findings` of a check that is not the end of a run in the ops database of
+    /// Records `findings` of a check that is not the end of a run in operations of
     /// `settings`, for the environment of `ports`, the incidents opened with `run_id`, and
     /// sends their events (MG-REQ-0748.7, MG-REQ-1124.5): the messages of the events not sent.
     ///
     /// # Errors
     ///
-    /// Fails with what is wrong when the ops database cannot record them; nothing is recorded
+    /// Fails with what is wrong when operations cannot record them; nothing is recorded
     /// then, and the next check tries again.
     pub(crate) fn record(
         &self,
@@ -336,16 +350,11 @@ impl<'a> Alerts<'a> {
     }
 }
 
-/// The tables of `tables` in breach and those out of it at the end of the run of `lines`,
-/// judged from the ops tables of `place` and the run's own `load` lines (MG-REQ-0731.1).
-fn judged<'t>(
-    place: &Place<'_>,
-    tables: &'t [FreshTable],
-    lines: &JournalLines,
-) -> (Vec<&'t FreshTable>, Vec<&'t FreshTable>) {
-    let rows: Vec<serde_json::Map<String, Value>> = lines
-        .lines
-        .iter()
+/// What operations of `place` know of the loads of each table, and the run's own `load` lines
+/// (MG-REQ-0731.1).
+fn facts(place: &Place<'_>, lines: &JournalLines) -> FreshnessFacts {
+    let rows = lines.lines.iter();
+    let rows: Vec<serde_json::Map<String, Value>> = rows
         .filter(|(kind, _)| *kind == LineKind::Load)
         .filter_map(|(_, data)| data.as_object().cloned())
         .collect();
@@ -354,21 +363,8 @@ fn judged<'t>(
         place.files,
         place.settings,
         place.environment,
-    )
-    .unwrap_or_default();
-    let facts = with_loads(facts, &rows);
-    let now = place.clock.now();
-    let mut breached = Vec::new();
-    let mut fresh = Vec::new();
-    for table in tables {
-        let judged = judge(table, &facts, now);
-        if judged.breach {
-            breached.push(table);
-        } else if judged.age.is_some() {
-            fresh.push(table);
-        }
-    }
-    (breached, fresh)
+    );
+    with_loads(facts.unwrap_or_default(), &rows)
 }
 
 /// The warning `code` saying `message`.

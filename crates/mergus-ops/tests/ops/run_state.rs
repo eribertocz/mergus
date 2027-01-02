@@ -1,4 +1,4 @@
-//! MG-REQ-1316.2 to .5: how a run goes, read from the ops directory without changing it.
+//! MG-REQ-1316.2 to .5: how a run goes, read from the work folder and operations without changing them.
 
 #[cfg(test)]
 use crate::common;
@@ -14,7 +14,7 @@ use serde_json::json;
 
 const AT: &str = "2026-11-22T23:15:14.000Z";
 
-/// A database another process holds.
+/// A database that others write all the time.
 struct Held;
 
 impl Database for Held {
@@ -42,10 +42,10 @@ fn step_started(step_id: &str, model: &str, at: &str) -> serde_json::Value {
 fn mg_req_1316_run_state_reads_lock_journal_and_runs() {
     let root = temp_root("run-state");
     let settings = settings(&root);
-    let db = database(&root);
+    let db = database();
     // An unknown run creates nothing.
     assert_eq!(run_state(&FILES, &db, &settings, RUN).unwrap(), None);
-    assert!(!FILES.exists(&settings.dir).unwrap());
+    assert!(!FILES.exists(&settings.work).unwrap());
 
     // Running: its lock is held; an incomplete last line is ignored.
     let lock = JournalLock::take(&FILES, &settings, RUN).unwrap().unwrap();
@@ -58,6 +58,12 @@ fn mg_req_1316_run_state_reads_lock_journal_and_runs() {
     journal
         .append(LineKind::Event, &step_started("s1", "customers", AT))
         .unwrap();
+    // Another model with the same code and the same inputs, whose step ended.
+    let invoices = step_started("s2", "invoices", late);
+    journal.append(LineKind::Event, &invoices).unwrap();
+    let ended = json!({"step_id": "s2", "model": "invoices"});
+    let ended = common::event(RUN, "step_finished", 5, late, ended);
+    journal.append(LineKind::Event, &ended).unwrap();
     let path = journal.path().to_path_buf();
     append_raw(&path, "{\"kind\": \"event\", \"da");
     let running = run_state(&FILES, &db, &settings, RUN).unwrap().unwrap();
@@ -78,25 +84,25 @@ fn mg_req_1316_run_state_reads_lock_journal_and_runs() {
         ("crashed", None)
     );
     assert!(crashed.current_steps.is_empty());
-    assert!(!FILES.exists(&settings.database()).unwrap());
+    assert!(!FILES.exists(common::file(&settings)).unwrap());
     loaded(&root, &path);
 }
 
 #[cfg(test)]
-/// Loaded and deleted, with no report: the `ops.runs` row of the run at `root`, read-only, or
-/// `MG-REQ-1316.3`'s busy database; `path` is its crashed journal.
+/// Loaded and deleted, with no report: the `runs` row of the run at `root`, read-only, or
+/// `MG-REQ-1316.3`'s busy one; `path` is its crashed journal.
 fn loaded(root: &Path, path: &Path) {
-    let (settings, db) = (settings(root), database(root));
+    let (settings, db) = (settings(root), database());
     FILES.write(path, b"").unwrap();
     let mut journal = Journal::create(&FILES, &settings, RUN, None).unwrap();
     journal.append(LineKind::Event, &started(RUN, AT)).unwrap();
     let now = Timestamp::from_unix_nanos(common::NOW);
-    finalize(root, &settings, journal, &finished(RUN, AT, 1), now);
+    finalize(&settings, journal, &finished(RUN, AT, 1), now);
     let row = run_state(&FILES, &db, &settings, RUN).unwrap().unwrap();
     assert_eq!((row.status.as_str(), row.exit_code), ("failed", Some(1)));
     assert_eq!(row.environment.as_deref(), Some("prod"));
 
-    // MG-REQ-1316.3: another process holds `ops.duckdb`.
+    // MG-REQ-1316.3: others write in it all the time.
     let busy = run_state(&FILES, &Held, &settings, RUN).unwrap_err();
     assert!(
         matches!(
@@ -125,12 +131,9 @@ fn mg_req_1316_report_comes_before_the_journal() {
     let root = temp_root("run-state-report");
     let settings = settings(&root);
     FILES.create_dir_all(&settings.journal(RUN)).unwrap();
-    FILES.create_dir_all(&settings.reports()).unwrap();
     let report = json!({"run_id": RUN, "status": "failed", "exit_code": 2, "command": "run"});
-    FILES
-        .write(&settings.report(RUN), report.to_string().as_bytes())
-        .unwrap();
-    let state = run_state(&FILES, &database(&root), &settings, RUN)
+    common::keep_report(&root, RUN, &report);
+    let state = run_state(&FILES, &database(), &settings, RUN)
         .unwrap()
         .unwrap();
     assert_eq!(

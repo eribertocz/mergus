@@ -8,7 +8,8 @@ mod every_fault;
 mod failures;
 mod faults;
 mod file_system;
-mod macros;
+#[cfg(test)]
+mod operations;
 mod ports;
 mod python;
 mod query_each;

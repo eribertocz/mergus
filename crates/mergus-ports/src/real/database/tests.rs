@@ -53,6 +53,7 @@ fn file_name(extension: Extension) -> &'static str {
         Extension::DuckLake => "ducklake.duckdb_extension",
         Extension::Postgres => "postgres_scanner.duckdb_extension",
         Extension::Httpfs => "httpfs.duckdb_extension",
+        Extension::Sqlite => "sqlite_scanner.duckdb_extension",
     }
 }
 
@@ -130,8 +131,12 @@ fn attach_and_use(connection: &mut dyn DatabaseConnection, dir: &Path) {
         alias: "lake".to_owned(),
         metadata: dir.join("metadata.ducklake").display().to_string(),
         data_path: dir.join("data").display().to_string(),
+        encrypted: false,
+        writer: None,
     };
-    connection.attach_ducklake(&catalog).unwrap();
+    connection
+        .attach_ducklake(&catalog, &mergus_ports::DuckLakeAccess::default())
+        .unwrap();
     connection
         .execute(&sql!("CREATE TABLE lake.items (id BIGINT)"), &[])
         .unwrap();
@@ -155,8 +160,12 @@ fn missing_and_unreachable(connection: &mut dyn DatabaseConnection, user_cache: 
         alias: "lake".to_owned(),
         metadata: user_cache.join("metadata.ducklake").display().to_string(),
         data_path: user_cache.join("data").display().to_string(),
+        encrypted: false,
+        writer: None,
     };
-    let ducklake = connection.attach_ducklake(&catalog).unwrap_err();
+    let ducklake = connection
+        .attach_ducklake(&catalog, &mergus_ports::DuckLakeAccess::default())
+        .unwrap_err();
     let postgres = connection
         .attach_postgres(&crm("host=db.invalid"))
         .unwrap_err();

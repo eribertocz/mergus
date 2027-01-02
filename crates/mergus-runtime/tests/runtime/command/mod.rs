@@ -103,7 +103,10 @@ fn mg_req_1354_1_the_version_is_a_command_of_no_project() {
     on_a_project(|ports, call, listener| {
         for line in ["--version", "--json --version"] {
             let done = perform(ports, call, &words(line), listener).unwrap();
-            assert!(matches!(done.outcome, Some(Outcome::Version(_))), "{line}");
+            assert!(
+                matches!(done.outcome, Some(Outcome::Version { .. })),
+                "{line}"
+            );
         }
         let done = perform(ports, call, &words("run --help"), listener).unwrap();
         let Some(Outcome::Help(help)) = done.outcome else {
@@ -141,7 +144,7 @@ fn mg_req_0116_1_a_stopped_command_gives_its_first_error() {
 #[test]
 fn mg_req_0116_2_a_person_gives_the_choices_of_init() {
     let place = |ports: &Ports<'_>| {
-        let old = Path::new("/work/shop/project.toml");
+        let old = Path::new("/work/shop/code/project.toml");
         ports.files.remove_file(old).unwrap();
         old
     };
@@ -149,8 +152,9 @@ fn mg_req_0116_2_a_person_gives_the_choices_of_init() {
     answering(Asked::Choice, name, |ports, call, listener| {
         let written = place(ports);
         let request = InitRequest::new([
-            Argument::Option("--profile", "local"),
-            Argument::Option("--location", "gold"),
+            Argument::Option("--catalog-secret", "sqlite"),
+            Argument::Option("--data", "warehouse/data"),
+            Argument::Option("--encrypted", "false"),
         ])
         .unwrap();
         init(ports, call, &request, listener).unwrap();
@@ -203,8 +207,9 @@ fn mg_req_1313_a_key_keeps_what_the_edge_showed() {
         assert_eq!(first.events[1]["duration_ms"], 2000);
 
         // Its record says when it was made, from which its 24 hours count.
-        let records = Path::new("/work/shop/.mergus/idempotency");
-        let records = ports.files.list_dir(records).unwrap();
+        let cache = Path::new("/home/ana/.cache/mergus");
+        let work = mergus_project::work_folder(cache, Path::new("/work/shop"));
+        let records = ports.files.list_dir(&work.join("idempotency")).unwrap();
         let record = records
             .iter()
             .find(|path| path.extension().is_some_and(|it| it == "json"));
@@ -301,20 +306,20 @@ fn mg_req_0297_words_that_cannot_be_are_refused() {
 fn mg_req_1354_2_a_command_works_on_the_project_of_its_file() {
     on_a_project(|ports, call, listener| {
         let elsewhere = Path::new("/work/shop/bakery");
-        ports.files.create_dir_all(elsewhere).unwrap();
-        let toml = elsewhere.join("project.toml");
+        let toml = elsewhere.join("code/project.toml");
+        ports.files.create_dir_all(toml.parent().unwrap()).unwrap();
         ports.files.write(&toml, b"name = \"bakery\"\n").unwrap();
         for (line, code) in [
-            ("new model days --project-file bakery/project.toml", None),
-            ("new model weeks --project-file bakery", Some("MG-1320")),
+            ("new model days --project bakery", None),
+            ("new model weeks --project /elsewhere", Some("MG-1320")),
         ] {
             let ended = perform(ports, call, &words(line), listener);
             let found = ended.err().map(|it| it.error().unwrap().code);
             assert_eq!(found, code, "{line}");
         }
         let written = |path: &str| ports.files.exists(Path::new(path)).unwrap();
-        assert!(written("/work/shop/bakery/models/days.sql"));
-        assert!(!written("/work/shop/models/days.sql"));
+        assert!(written("/work/shop/bakery/code/models/days.sql"));
+        assert!(!written("/work/shop/code/models/days.sql"));
     });
 }
 

@@ -50,7 +50,7 @@ fn schema() -> Outcome {
 #[test]
 fn mg_req_1347_3_quiet_shows_no_answer_but_a_document_for_programs() {
     let formatted = Outcome::Formatted {
-        changed: vec!["models/a.sql".to_owned()],
+        changed: vec!["code/models/a.sql".to_owned()],
     };
     let says = |terminal: &mut Terminal<'_>| {
         terminal.hear(Message::Outcome(&formatted)).unwrap();
@@ -78,7 +78,7 @@ fn mg_req_1347_3_quiet_shows_no_answer_but_a_document_for_programs() {
     });
     assert_eq!(quiet, (String::new(), String::new()));
     let normal = shown((Mode::Plain, Verbosity::Normal), says);
-    let stdout = "models/a.sql\ndecision\n".to_owned();
+    let stdout = "code/models/a.sql\ndecision\n".to_owned();
     assert_eq!(normal, (stdout, "note\n".to_owned()));
 
     let says = |terminal: &mut Terminal<'_>| {
@@ -206,18 +206,24 @@ fn mg_req_0748_5_a_scheduler_shows_only_the_events_of_its_runs() {
     assert_eq!((stdout.as_str(), stderr.as_str()), ("{\"run\":1}\n", ""));
 }
 
-/// Also with `--json`: it is one line of text, not a document.
+/// Also with `--json`: the help is text, and the version one line that names the Pauta it follows
+/// (MG-REQ-0600.1).
 #[test]
 fn mg_req_1354_1_every_style_shows_the_version_and_the_help_alone() {
     let asked = mergus_runtime::help(&["run", "--help"].map(str::to_owned)).unwrap();
     let usage = asked.render(Language::English);
     let help = Outcome::Help(asked);
-    for mode in [Mode::Plain, Mode::Events] {
+    let events = r#"{"mergus":"1.2.3","pauta":{"commit":"abc","version":1}}"#;
+    for (mode, line) in [(Mode::Plain, "mergus 1.2.3"), (Mode::Events, events)] {
         let (stdout, _) = shown((mode, Verbosity::Quiet), |terminal| {
-            let version = Outcome::Version("1.2.3");
+            let version = Outcome::Version {
+                mergus: "1.2.3",
+                pauta: 1,
+                pauta_commit: "abc",
+            };
             terminal.hear(Message::Outcome(&version)).unwrap();
             terminal.hear(Message::Outcome(&help)).unwrap();
         });
-        assert_eq!(stdout, format!("mergus 1.2.3\n{usage}"));
+        assert_eq!(stdout, format!("{line}\n{usage}"));
     }
 }

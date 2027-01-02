@@ -1,4 +1,4 @@
-//! MG-REQ-0718.1: `[limits]` in `project.toml`.
+//! MG-REQ-0718.1: `[limits]` in `code/project.toml`.
 
 use std::path::Path;
 use std::time::Duration;
@@ -11,8 +11,11 @@ const ROOT: &str = "/project";
 
 fn read(project: &str) -> Result<mergus_project::Configuration, LayoutError> {
     let files = SimFileSystem::new();
-    files.create_dir_all(Path::new(ROOT))?;
-    files.write(&Path::new(ROOT).join("project.toml"), project.as_bytes())?;
+    files.create_dir_all(&Path::new(ROOT).join("code"))?;
+    files.write(
+        &Path::new(ROOT).join("code/project.toml"),
+        project.as_bytes(),
+    )?;
     read_configuration(&files, Path::new(ROOT))
 }
 
@@ -66,7 +69,7 @@ fn mg_req_0718_limits_in_project_toml() {
         assert!(
             problems
                 .iter()
-                .all(|problem| problem.path() == "project.toml"),
+                .all(|problem| problem.path() == "code/project.toml"),
             "{problems:?}"
         );
     }

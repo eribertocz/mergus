@@ -14,6 +14,7 @@ fn test(model: &str, action: Action, failing_rows: i64) -> TestResult {
         model: model.to_owned(),
         test: "not_null = \"id\"".to_owned(),
         action,
+        rule: None,
         failing_rows,
         total_rows: 3,
         examples: Examples::Keys(Vec::new()),

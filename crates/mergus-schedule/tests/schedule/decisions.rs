@@ -10,9 +10,8 @@ use mergus_schedule::{
     HeldBy, ScheduleState, ScheduledTable, TableDecision, Tick, WhyFacts, WhyRun, tick,
     why_document,
 };
-use mergus_sim::SimFileSystem;
 
-use super::driver::files;
+use super::driver::{States, files};
 use super::safety::{ends, schedule};
 use super::world::{World, cron, source};
 
@@ -33,15 +32,15 @@ fn table(model: &str, source: &str) -> ScheduledTable {
 fn mg_req_0740_scheduler_records_decisions() {
     // The scheduler itself records `ran` once the run started, with its `run_id` once seen,
     // and keeps it while nothing new is decided.
-    let fs = SimFileSystem::new();
+    let states = States::default();
     let world = World {
         triggers: vec![cron("morning", "1 8 * * *"), source("web_drops", "web", 5)],
         gold: vec![table("orders", "erp"), table("kpi", "web")],
         ..World::default()
     };
-    let (_, _, spawned) = schedule(&fs, world, vec![ends("d1", 0)], 4);
+    let (_, _, spawned) = schedule(&states, world, vec![ends("d1", 0)], 4);
     assert_eq!(spawned.len(), 1);
-    let state = files().read(&fs).unwrap();
+    let state = files(&states).read().unwrap();
     let ran = TableDecision::Ran {
         at: Timestamp::from_unix_nanos(FIRST_TICK),
         reasons: vec!["trigger `morning` fired at its time".to_owned()],
@@ -103,12 +102,18 @@ fn mg_req_0740_waiting_tables_name_their_next_time_and_what_holds_them() {
 #[cfg(test)]
 /// The changed inputs `why` shows for `kpi`, ran by `run`.
 fn changed(run: &NewestRun) -> serde_json::Value {
-    let inputs = ["stg_orders", "raw.erp__orders", "raw.erp__items"].map(str::to_owned);
+    let inputs = ["stg_orders", "raw.orders", "raw.items"].map(str::to_owned);
+    let loaded = ["orders", "items"].map(|table| {
+        let of = ("erp".to_owned(), table.to_owned());
+        (format!("raw.{table}"), of)
+    });
+    let loaded = BTreeMap::from(loaded);
     let report = serde_json::json!({"models": [{"model": "kpi", "action": "full"}]});
     let facts = WhyFacts {
         environment: "prod",
         model: "kpi",
         inputs: &inputs,
+        loaded: &loaded,
         state: None,
         run: Some(WhyRun {
             run,
@@ -142,7 +147,7 @@ fn mg_req_0740_changed_inputs_of_a_ran_model() {
     // No earlier run computed the model: every input.
     assert_eq!(
         changed(&run),
-        serde_json::json!(["raw.erp__items", "raw.erp__orders", "stg_orders"])
+        serde_json::json!(["raw.items", "raw.orders", "stg_orders"])
     );
     // Since the earlier run: `orders` was loaded with rows (the ops tables leave out loads of
     // 0 rows), `stg_orders` kept its fingerprint.
@@ -151,14 +156,11 @@ fn mg_req_0740_changed_inputs_of_a_ran_model() {
         steps: BTreeMap::from([("stg_orders".to_owned(), "s1".to_owned())]),
     });
     run.loaded = BTreeSet::from([("erp".to_owned(), "orders".to_owned())]);
-    assert_eq!(changed(&run), serde_json::json!(["raw.erp__orders"]));
-    // Names are compared in one case, as the project lowercases them.
-    run.loaded = BTreeSet::from([("ERP".to_owned(), "Orders".to_owned())]);
-    assert_eq!(changed(&run), serde_json::json!(["raw.erp__orders"]));
+    assert_eq!(changed(&run), serde_json::json!(["raw.orders"]));
     // A new fingerprint of a model input is a change.
     run.steps.insert("stg_orders".to_owned(), step("s2"));
     assert_eq!(
         changed(&run),
-        serde_json::json!(["raw.erp__orders", "stg_orders"])
+        serde_json::json!(["raw.orders", "stg_orders"])
     );
 }

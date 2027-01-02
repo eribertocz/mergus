@@ -7,14 +7,15 @@ use std::path::Path;
 use mergus_catalog::{CatalogStore, DocumentKind};
 use mergus_ports::real::RealFileSystem;
 use mergus_ports::{FileSystem, quote_integer, sql};
+use mergus_sim::WrittenModel;
 use proptest::collection::vec;
 use proptest::prelude::*;
 use proptest::sample::select;
 use serde_json::{Value, json};
 
-use super::{gold_project, manifest, model, passes, schema_of};
+use super::{code_of, delete, gold_project, manifest, passes, schema_of};
 use crate::new_rows_run::can_publish;
-use crate::support::{mergus, write};
+use crate::support::{declare, mergus, published_in};
 
 /// The sequences tried: each runs the binary about ten times.
 const CASES: u32 = 6;
@@ -61,28 +62,35 @@ type Texts = BTreeMap<&'static str, u8>;
 /// and `c` reads nothing.
 #[cfg(test)]
 fn store(root: &Path, texts: &Texts) {
-    let mut checks = String::new();
     for name in ["clean", "a", "b", "c"] {
-        let folder = if name == "clean" { "" } else { "gold/sales/" };
-        let path = model(root, &format!("{folder}{name}.sql"));
         let Some(text) = texts.get(name) else {
-            if RealFileSystem.exists(&path).unwrap() {
-                RealFileSystem.remove_file(&path).unwrap();
+            if RealFileSystem.exists(&code_of(root, name)).unwrap() {
+                delete(root, name);
             }
             continue;
         };
         let text = quote_integer((*text).into());
-        let sql = match name {
-            "clean" => sql!("SELECT {text} AS id, NULL::INT AS x", text),
-            "c" => sql!("SELECT {text} AS id", text),
-            _ => sql!("SELECT id, x + {text} AS x FROM clean", text),
+        let clean = "intermediate.clean";
+        let gold = format!("gold.sales.{name}");
+        let id = "id: {type: int32, required: true}";
+        let model = match name {
+            "clean" => {
+                let sql = sql!("SELECT {text} AS id, NULL::INT AS x", text);
+                WrittenModel::sql(clean, &[], &["id: int32", "x: int32"], sql.as_str())
+            }
+            "c" => WrittenModel::sql(
+                &gold,
+                &[],
+                &[id],
+                sql!("SELECT {text} AS id", text).as_str(),
+            ),
+            _ => {
+                let sql = sql!("SELECT id, x + {text} AS x FROM clean", text);
+                WrittenModel::sql(&gold, &[clean], &[id, "x: int32"], sql.as_str())
+            }
         };
-        write(&path, sql.as_str());
-        if name != "clean" {
-            checks.push_str(&format!("[{name}]\nchecks = {{ not_null = [\"id\"] }}\n\n"));
-        }
+        declare(root, &[model]);
     }
-    write(&model(root, "gold/sales/mergus.toml"), &checks);
 }
 
 /// `value` without what names a run, a time or a version.
@@ -116,7 +124,7 @@ const VERSIONED: [&str; 8] = [
 #[cfg(test)]
 fn published(root: &Path) -> Value {
     let current = manifest(root);
-    let catalog = CatalogStore::local(&RealFileSystem, &root.join("gold"));
+    let catalog = CatalogStore::local(&RealFileSystem, &published_in(root));
     let state = catalog
         .read_document(DocumentKind::State, &current.state_document_id)
         .unwrap();
@@ -150,7 +158,12 @@ fn take(root: &Path, texts: &mut Texts, step: &Step) {
             passes(root, &["run", "--json"]);
         }
         Step::RunOne(name) if texts.contains_key(name) => {
-            passes(root, &["run", "--json", name]);
+            let schema = if name == "clean" {
+                "intermediate"
+            } else {
+                "gold.sales"
+            };
+            passes(root, &["run", "--json", &format!("{schema}.{name}")]);
         }
         Step::RunOne(_) => {}
         Step::Rollback => {

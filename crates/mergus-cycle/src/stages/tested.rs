@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use mergus_plan::Plan;
+use mergus_plan::{Plan, PlanRequest};
 use mergus_publish::{ResultPorts, StageTests, TestPlan, published_results};
 
 use super::Stage;
@@ -48,11 +48,23 @@ pub(super) fn published(stage: &Stage<'_, '_>, plan: &Plan) -> BTreeSet<String> 
     match stage.target {
         Some(target) if publishes(stage, plan) => {
             let shares_prod = shares_prod_gold(stage.every, ports.env);
-            let start = (stage.reuse.map(Reuse::prod), shares_prod, Some(stage.every));
+            let start = (stage.reuse.map(Reuse::prod), shares_prod);
             published_results(ports.files, (stage.read, plan), target, ports.env, start)
         }
         _ => BTreeSet::new(),
     }
+}
+
+/// The models whose result stage 6 of `plan`, made of `request`, writes from the store, since work
+/// has none of its fingerprint (MG-REQ-0531.2).
+pub(super) fn held(stage: &Stage<'_, '_>, plan: &Plan, request: &PlanRequest) -> BTreeSet<String> {
+    let written = published(stage, plan);
+    let steps = plan.document().steps.iter();
+    steps
+        .filter(|step| written.contains(&step.fingerprint))
+        .filter(|step| !request.available.contains(&step.fingerprint))
+        .map(|step| step.model.clone())
+        .collect()
 }
 
 /// Those of `tests` that stage 5 runs on the results of `plan`, with the key of the pseudonyms of

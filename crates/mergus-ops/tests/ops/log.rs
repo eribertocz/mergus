@@ -82,6 +82,6 @@ fn mg_req_1103_log_line_holds_metadata() {
     log.write(Level::Info, &name("traced"), &[]).unwrap();
     let line: Value = serde_json::from_str(&log.take_written()[0]).unwrap();
     assert_eq!(line["trace_id"], trace);
-    let path = root.join(".mergus/ops/logs").join(format!("{RUN}.jsonl"));
+    let path = root.join("work/logs").join(format!("{RUN}.jsonl"));
     assert_eq!(settings.log(RUN), path);
 }

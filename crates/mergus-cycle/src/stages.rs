@@ -1,27 +1,29 @@
-//! Stages 2 to 5 of a run inside its run cycle: the plan, the gates, the inputs, the work and
-//! its execution (MG-REQ-0710.1, MG-REQ-0704), said to a [`RunProgress`] as they go.
+//! The loads of a run, then its stages 2 to 5, inside its run cycle: the plan, the gates, the
+//! inputs, the work and its execution (MG-REQ-0710.1, MG-REQ-0704, MG-REQ-0754), said to a
+//! [`RunProgress`] as they go.
 
 mod again;
-mod extracted;
 mod lineage;
+mod older;
 mod tested;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
-use mergus_contracts::{Diagnostic, Text, Told};
-use mergus_load::RunInputs;
+use mergus_contracts::generated::mergus_manifest_v1::OlderInput;
+use mergus_contracts::{Diagnostic, Text};
+use mergus_load::{RawRead, RunInputs};
 use mergus_plan::{Cleared, GateReport, Plan, PlanRequest};
 use mergus_project::{Configuration, ReadProject};
 use mergus_publish::{PublishTarget, TestPlan};
 
 use crate::compute::{Described, WorkContext, run_inputs, stored, work};
 use crate::planning::{
-    Basis, Files, Left, blocked, give_tokens, joined, not_shared, plan_and_gates, results, schemas,
+    Basis, Files, Left, blocked, give_raw, joined, not_shared, plan_and_gates, results, schemas,
 };
-use crate::view::prepare_own_raw;
 use crate::{
-    Adopted, CycleError, Executed, Intermediates, Reuse, Run, RunError, StepEvents, Stop, Work,
+    Adopted, CycleError, Executed, Loading, Missing, Reuse, Run, RunError, StepEvents, Stop,
+    StoredResults, Work, run_loads,
 };
 use again::Again;
 
@@ -31,8 +33,8 @@ pub type Rows = Vec<serde_json::Map<String, serde_json::Value>>;
 /// What a run says while it goes: of its plans, its gates, its loads and its steps. A run stops
 /// where a method fails: nothing it did is lost, since its finalizer still runs.
 pub trait RunProgress: StepEvents {
-    /// `plan` was made for the run of `read`; a second plan, made after the extractions,
-    /// replaces the first (MG-REQ-0704.3).
+    /// `plan` was made for the run of `read`; a second plan, made without the results in work that
+    /// are damaged, replaces the first (MG-REQ-0707.1).
     fn planned(&mut self, plan: &Plan, read: &ReadProject);
 
     /// The gates found `gates` in the first plan.
@@ -52,14 +54,14 @@ pub trait RunProgress: StepEvents {
     /// Fails with the first step event that could not be said.
     fn executed(&mut self) -> Result<(), CycleError>;
 
-    /// The run committed `loads`, the rows of `ops.loads`.
+    /// The run committed `loads`, the rows of `loads`.
     ///
     /// # Errors
     ///
     /// Fails when they cannot be journaled.
     fn loaded(&mut self, loads: &Rows) -> Result<(), CycleError>;
 
-    /// The results of the run read what `lineage`, the rows of `ops.lineage`, says
+    /// The results of the run read what `lineage`, the rows of `lineage`, says
     /// (MG-REQ-1122.6).
     ///
     /// # Errors
@@ -94,48 +96,96 @@ pub struct Stage<'s, 'a> {
     pub target: Option<&'s PublishTarget>,
 }
 
-/// Stage 5 of a run that was not refused.
+/// What a run that was not refused did.
 #[derive(Debug)]
 pub struct Ran {
-    /// The plan executed, or the first one when the extractions did not all end.
-    pub plan: Plan,
+    /// The plan executed; `None` when raw is not complete, so that nothing was planned
+    /// (MG-REQ-0754.2).
+    pub plan: Option<Plan>,
     /// How its execution ended.
     pub outcome: Result<Executed, RunError>,
-    /// The warnings of the columns the PII detector held (MG-REQ-0406.2) and of very late rows
-    /// (MG-REQ-0420.2).
-    pub warnings: Vec<Diagnostic>,
+    /// What else its loads found (MG-REQ-0406.2, MG-REQ-0420.2, MG-REQ-0754.1).
+    pub diagnostics: Vec<Diagnostic>,
     /// The rows of its loads (MG-REQ-1102.2).
     pub loads: Rows,
+    /// The tables that raw lacks to be complete (MG-REQ-0754.3).
+    pub missing: Vec<Missing>,
+    /// The tables whose rows are of an earlier load than the others that each published model
+    /// comes from (MG-REQ-0755.3).
+    pub older: BTreeMap<String, Vec<OlderInput>>,
     /// The result file of each model the tests name (MG-REQ-0803.4).
     pub named: BTreeMap<String, PathBuf>,
 }
 
-/// Stages 2 to 5 of the run of `request`. The first plan, made with the raw tokens of the last
-/// loads, says what to check and to extract; the one executed is made after the extractions
-/// (MG-REQ-0704.3). In an environment other than `prod`, a plan that would write a table of the
+/// The run of `request`: loads what `loading` says, whatever its models are (MG-REQ-0756.1), and,
+/// once raw is complete, plans the models from that version of it and computes them
+/// (MG-REQ-0754.4). In an environment other than `prod`, a plan that would write a table of the
 /// current `prod` manifest stops before stage 5 (MG-REQ-1202.2).
 ///
 /// # Errors
 ///
-/// Stops with the diagnostics of stages 2 to 4, when nothing was executed, or once the sources
-/// were extracted, before any segment.
+/// Stops with the diagnostics of stages 2 to 4, when no model was computed.
 pub fn run_stages<P: RunProgress>(
     stage: &Stage<'_, '_>,
     request: &PlanRequest,
+    loading: &Loading<'_>,
     progress: &mut P,
 ) -> Result<Ran, Stop> {
+    let Stage { context, read, .. } = *stage;
+    let project = (read, stage.every);
+    let loaded = run_loads(context, stage.cycle, project, loading, progress)?;
+    let mut ran = Ran {
+        plan: None,
+        outcome: Ok(Executed::Cancelled),
+        diagnostics: loaded.diagnostics,
+        loads: loaded.rows,
+        missing: loaded.missing,
+        older: BTreeMap::new(),
+        named: BTreeMap::new(),
+    };
+    if let Some(ended) = loaded.ended {
+        ran.outcome = ended;
+        return Ok(ran);
+    }
+    match computed(stage, request, &loaded.direct, progress) {
+        Ok(ended) => {
+            (ran.plan, ran.outcome) = (Some(ended.plan), ended.outcome);
+            (ran.named, ran.older) = (ended.named, ended.older);
+            Ok(ran)
+        }
+        // The loads stay: why the models were not computed is told with what they found.
+        Err(Stop::Refused(mut diagnostics)) => {
+            diagnostics.extend(ran.diagnostics);
+            Err(diagnostics.into())
+        }
+        Err(stop) => Err(stop),
+    }
+}
+
+/// Stages 2 to 5 of the run of `request`, from the last complete raw and the tokens `direct` of
+/// the tables that are read in place.
+fn computed<P: RunProgress>(
+    stage: &Stage<'_, '_>,
+    request: &PlanRequest,
+    direct: &BTreeMap<String, String>,
+    progress: &mut P,
+) -> Result<Ended, Stop> {
     let Stage { context, read, .. } = *stage;
     let mut basis = Basis::new(request.clone(), stage.cycle.found().clone());
     if let Some(reuse) = stage.reuse {
         reuse.give(&mut basis.request);
     }
-    prepare_own_raw(&context.ports, &read.root)?;
     let store = stored::of_project(&context.ports, context.database, read)?;
-    let (first, cleared) = checked(stage, store.as_ref(), &mut basis, progress)?;
+    let from = (&store, direct);
+    let (first, cleared, raw) = checked(stage, from, &mut basis, progress)?;
     let tests = tested::of_run(stage)?;
     let of_first = tested::of_plan(stage, &tests, &first);
-    let left = results(stage, (&basis.request, &first, &of_first), &Left::default())?;
-    let inputs = run_inputs(context, read, &first)?;
+    let left = results(
+        (stage, &store),
+        (&basis.request, &first, &of_first),
+        &Left::default(),
+    )?;
+    let inputs = run_inputs(context, read, &first, raw.version.as_ref())?;
     let schemas = schemas(context.ports.files, &left)?;
     let described = work(context, read, &first, &inputs, schemas)?;
     let ready = Ready {
@@ -147,40 +197,12 @@ pub fn run_stages<P: RunProgress>(
         left,
         tests,
     };
-    let ended = match stage5(stage, basis, ready, progress) {
-        // Its loads were committed: they are told before why it stopped.
-        Err(Stop::Refused(diagnostics)) => Err(diagnostics),
-        ended => Ok(ended?),
-    };
-    told(&inputs, ended, progress)
-}
-
-/// What the run of `ended` did, once the loads and what the detector says of `inputs` are told.
-fn told<P: RunProgress>(
-    inputs: &RunInputs<'_>,
-    ended: Result<Ended, Vec<Diagnostic>>,
-    progress: &mut P,
-) -> Result<Ran, Stop> {
-    let loads = inputs.committed_loads();
-    progress.loaded(&loads)?;
-    let (lines, late) = extracted::loads(&inputs.reported());
-    say(progress, &lines)?;
-    let (passed, mut warnings) = extracted::detected(&inputs.detected());
-    say(progress, &passed)?;
-    warnings.extend(late);
-    match ended {
-        Ok((plan, outcome, named)) => Ok(Ran {
-            plan,
-            outcome,
-            warnings,
-            loads,
-            named,
-        }),
-        Err(mut diagnostics) => {
-            diagnostics.extend(warnings);
-            Err(diagnostics.into())
-        }
-    }
+    let mut ended = stage5(stage, basis, ready, progress)?;
+    ended.older = raw
+        .complete
+        .map(|complete| older::of_published(read, &complete.older))
+        .unwrap_or_default();
+    Ok(ended)
 }
 
 /// Says each of `lines`.
@@ -188,19 +210,24 @@ fn say<P: RunProgress>(progress: &mut P, lines: &[Text]) -> Result<(), CycleErro
     lines.iter().try_for_each(|line| progress.note(line))
 }
 
-/// Stages 3 and 4: the first plan of `basis`, given the raw tokens of the last loads, and
-/// the proof that it passed the gates.
+/// Stages 3 and 4: the first plan of `basis`, given the raw tokens of the last complete raw, and
+/// `direct`, the proof that it passed the gates, and that raw.
 fn checked<P: RunProgress>(
     stage: &Stage<'_, '_>,
-    store: Option<&Intermediates<'_>>,
+    (store, direct): (&StoredResults<'_>, &BTreeMap<String, String>),
     basis: &mut Basis,
     progress: &mut P,
-) -> Result<(Plan, Cleared), Stop> {
+) -> Result<(Plan, Cleared, RawRead), Stop> {
     let (ports, read) = (&stage.context.ports, stage.read);
-    // Why the tokens of the last loads, or the stored intermediates, cannot be read is said
-    // once the gates passed: a gate can name the cause.
-    let mut unread = give_tokens(ports, read, &mut basis.request)?;
-    if let (Some(store), None) = (store, &unread) {
+    // Why the tokens of raw, or the stored intermediates, cannot be read is said once the gates
+    // passed: a gate can name the cause.
+    let (raw, mut unread) = give_raw(ports, read, &mut basis.request)?;
+    for (table, token) in &mut basis.request.versions {
+        if let Some(own) = direct.get(&table.to_lowercase()) {
+            *token = Some(own.clone());
+        }
+    }
+    if unread.is_none() {
         match store.stored() {
             Ok(found) => basis.request.stored = found,
             Err(failure) => unread = Some(refused(failure.into())?),
@@ -213,7 +240,7 @@ fn checked<P: RunProgress>(
     })?;
     progress.gated(&gates);
     let cleared = gates.clear().map_err(|found| blocked(found.errors()))?;
-    unread.map_or(Ok((plan, cleared)), Err)
+    unread.map_or(Ok((plan, cleared, raw)), Err)
 }
 
 /// `stop` when it refuses the project, which can wait for the gates.
@@ -236,21 +263,28 @@ struct Ready<'r, 'w> {
     /// Its inputs and the works of its models.
     inputs: &'r RunInputs<'w>,
     described: Described<'w>,
-    /// The raw store of the intermediates (MG-REQ-0526).
-    store: Option<Intermediates<'w>>,
+    /// The results that the store holds (MG-REQ-0531).
+    store: StoredResults<'w>,
     /// The result of each model it reads and leaves out (MG-REQ-0717.1).
     left: Left,
     /// The tests of the run.
     tests: TestPlan,
 }
 
-/// The plan a run ended with, how, and the result file of each model its tests name.
-type Ended = (Plan, Result<Executed, RunError>, Files);
+/// How stage 5 of a run ended.
+struct Ended {
+    /// The plan it executed.
+    plan: Plan,
+    outcome: Result<Executed, RunError>,
+    /// The result file of each model its tests name, or that its publication writes from the store.
+    named: Files,
+    /// The tables whose rows are of an earlier load than the others, by published model.
+    older: BTreeMap<String, Vec<OlderInput>>,
+}
 
-/// Stage 5: runs the extractions, makes the plan once more with the raw tokens they left, and
-/// executes that plan (MG-REQ-0704.3), each reused model that a computed step reads read
-/// pinned from `prod` (MG-REQ-1203.2). A run whose extractions did not all end has the first
-/// plan, and executes nothing of it.
+/// Stage 5: executes the first plan, or the one made again without the results in work that are
+/// damaged (MG-REQ-0707.1), each reused model that a computed step reads read pinned from `prod`
+/// (MG-REQ-1203.2).
 fn stage5<'w, 'a: 'w, P: RunProgress>(
     stage: &Stage<'_, 'a>,
     mut basis: Basis,
@@ -259,46 +293,43 @@ fn stage5<'w, 'a: 'w, P: RunProgress>(
 ) -> Result<Ended, Stop> {
     let Stage { context, read, .. } = *stage;
     let (cleared, inputs, tests) = (ready.cleared, ready.inputs, ready.tests);
-    let first = ready.first;
-    match stage.cycle.extract(cleared, inputs.extractions()) {
-        Ok(None) => {}
-        Ok(Some(ended)) => return Ok((first, Ok(ended), Files::new())),
-        Err(error) => return Ok((first, Err(error), Files::new())),
-    }
     let mut again = Again {
         stage,
+        store: &ready.store,
         basis: &mut basis,
         tests: &tests,
         progress,
     };
-    let made = if inputs.extractions().is_empty() {
-        (first, ready.left)
-    } else {
-        again.plan(&ready.left)?
-    };
-    let (plan, left) = again.whole(made)?;
+    let (plan, left) = again.whole((ready.first, ready.left))?;
     let tests = tested::of_plan(stage, &tests, &plan);
     let named = tests.named(&plan);
-    let results = (ready.store.as_ref(), left);
-    let adopted = with_results(stage, (&plan, &basis.request), &named, results)?;
+    // What its publication writes from the store is read as what its tests name is.
+    let held = tested::held(stage, &plan, &basis.request);
+    let read_too = (&named, &held);
+    let adopted = with_results(
+        stage,
+        (&plan, &basis.request),
+        read_too,
+        (&ready.store, left),
+    )?;
     let of_stage5 = tested::of_stage5(stage, &plan, &tests)?;
     let adopted = adopted.with_tests(&of_stage5);
     let columns = lineage::Columns::of(&ready.described);
     progress.executing(&plan)?;
     say(progress, &joined(read, stage.asked, &plan))?;
-    let numbered: Vec<Text> = ready.described.numbered.iter().map(Told::text).collect();
-    say(progress, &numbered)?;
-    let mut work = ready.described.of_plan(context, &plan, inputs);
-    if let Some(store) = ready.store {
-        work.models = store.storing(&plan, work.models);
-    }
+    let work = ready.described.of_plan(context, &plan, inputs);
     let (outcome, computed) = executed(stage, (&adopted, cleared), work, progress)?;
     let ended = matches!(outcome, Ok(Executed::Finished { .. }));
     let written = lineage::written(read, &plan, &computed, ended);
     let parser = context.ports.sql_parser;
     progress.read(&lineage::of_models(parser, (read, &columns), &written)?)?;
-    let named = tested::files(stage, &adopted, &named);
-    Ok((plan, outcome, named))
+    let named = tested::files(stage, &adopted, &named.union(&held).cloned().collect());
+    Ok(Ended {
+        plan,
+        outcome,
+        named,
+        older: BTreeMap::new(),
+    })
 }
 
 /// Runs the steps of the plan `adopted`, which passed the gates, with `work`: how it ended, and
@@ -322,18 +353,23 @@ fn executed<P: RunProgress>(
 
 /// `plan`, made of `request`, adopted by the run cycle (MG-REQ-0707.2) with the results that are
 /// not in work: those of `prod` (MG-REQ-1203.2) and of the raw `store` that its steps read or
-/// that are in `named`, and those of the models it leaves out, `left`.
+/// that are in `named` or `held`, and those of the models it leaves out, `left`.
 fn with_results<'p>(
     stage: &Stage<'_, '_>,
     (plan, request): (&'p Plan, &PlanRequest),
-    named: &BTreeSet<String>,
-    (store, left): (Option<&Intermediates<'_>>, Left),
+    (named, held): (&BTreeSet<String>, &BTreeSet<String>),
+    (store, left): (&StoredResults<'_>, Left),
 ) -> Result<Adopted<'p>, Stop> {
     let scratch = stage.cycle.scratch();
     let mut adopted = stage.cycle.adopt(plan)?;
     if let Some(reuse) = stage.reuse {
         adopted = adopted.with_pinned(reuse.pinned(stage.context, (plan, named), scratch)?);
     }
-    let adopted = stored::given(store, (request, named), adopted, scratch)?;
+    let adopted = stored::given(
+        store,
+        (request, &named.union(held).cloned().collect()),
+        adopted,
+        scratch,
+    )?;
     Ok(adopted.with_pinned(left.files))
 }

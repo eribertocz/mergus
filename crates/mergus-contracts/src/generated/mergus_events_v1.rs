@@ -72,6 +72,9 @@ pub struct MergusEvents {
     /// One sentence that says what to do next.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hint: Option<String>,
+    /// The rule of Pauta that the diagnostic is about, such as `T203`; absent when it is about none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rule: Option<String>,
     /// Command-line invocations that address the diagnostic; never run automatically.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub next: Option<Vec<Vec<String>>>,
@@ -96,6 +99,9 @@ pub struct MergusEvents {
     /// The W3C trace the command belongs to, of the request or the caller that started it: 32 lowercase hexadecimal characters, not all zero; absent when it was given none (MG-REQ-1458).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trace_id: Option<String>,
+    /// Which part of the run failed, on `run_finished` of a run that failed: `loads`, so that no model was computed, or `models` (MG-REQ-0737.4).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failed_part: Option<MergusEventsFailedPart>,
 }
 
 /// What happened.
@@ -136,6 +142,17 @@ pub enum MergusEventsSeverity {
     /// `warning`.
     #[serde(rename = "warning")]
     Warning,
+}
+
+/// Which part of the run failed, on `run_finished` of a run that failed: `loads`, so that no model was computed, or `models` (MG-REQ-0737.4).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum MergusEventsFailedPart {
+    /// `loads`.
+    #[serde(rename = "loads")]
+    Loads,
+    /// `models`.
+    #[serde(rename = "models")]
+    Models,
 }
 
 /// Who started a command.
@@ -215,9 +232,100 @@ pub struct CommandResult {
     /// `preview`: the rows of a step.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub preview: Option<Preview>,
-    /// `ls --parameters`: the parameters of the project.
+    /// No command gives it: a project has no parameters since models are declarations.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parameters: Option<Vec<DeclaredParameter>>,
+    /// `catalog open`: how other programs open the store.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub store_open: Option<StoreOpen>,
+    /// `catalog move`: the catalog and operations moved, or with `--dry-run` what would be.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub catalog_move: Option<CatalogMove>,
+    /// `mv`: the table that has another name, or with `--dry-run` what would change.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub table_renamed: Option<TableRenamed>,
+    /// `load`: the tables loaded, or with `--dry-run` those that would be.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub loaded: Option<Loaded>,
+    /// `versions`: the versions of the store, the newest first.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub versions: Option<Vec<StoreVersion>>,
+}
+
+/// The lines that open the store in other programs, with no secret in them.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StoreOpen {
+    /// The statements for DuckDB, in order.
+    pub duckdb: Vec<String>,
+    /// The lines for Python, in order.
+    pub python: Vec<String>,
+    /// Whether the catalog is on a server, whose user and password each reader gives.
+    pub server: bool,
+}
+
+/// Another name for a table, in the files of the project and in the store.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TableRenamed {
+    /// The name it had.
+    pub from: String,
+    /// The name it takes.
+    pub to: String,
+    /// The rows copied; 0 for a model, whose table is computed again.
+    pub rows: i64,
+    /// The rows of its changes copied.
+    pub changes: i64,
+    /// The models that read it, whose `inputs` change.
+    pub readers: Vec<String>,
+    /// The lines that change.
+    pub lines: Vec<ChangedLine>,
+    /// Whether it was renamed: `false` with `--dry-run`.
+    pub renamed: bool,
+}
+
+/// One line of a file that changes.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ChangedLine {
+    /// The path of the file, relative to the project root, with `/`.
+    pub file: String,
+    /// The line, from 1.
+    pub line: i64,
+    /// What it says.
+    pub before: String,
+    /// What it will say.
+    pub after: String,
+}
+
+/// A move of the catalog and operations of the project between SQLite and PostgreSQL.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CatalogMove {
+    /// The catalog the project had: its file, or the reference of its secret.
+    pub from: String,
+    /// The catalog asked for, named like `from`; the same one when the project has it already.
+    pub to: String,
+    /// What is copied; all zero when the project has the catalog already.
+    pub copied: Copied,
+    /// Where the former catalog and operations are kept.
+    pub kept: Vec<String>,
+    /// Whether the project has the catalog because of this command: `false` with `--dry-run`, and when it had it already.
+    pub moved: bool,
+}
+
+/// What a move of the catalog copies.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Copied {
+    /// The tables of the store.
+    pub tables: i64,
+    /// The versions of the store.
+    pub versions: i64,
+    /// The data files the catalog names, which stay where they are.
+    pub files: i64,
+    /// The rows of the history of Mergus.
+    pub operations: i64,
 }
 
 /// A selected model.
@@ -320,7 +428,7 @@ pub struct Planned {
     pub file: String,
     /// What reading each source table costs its source.
     pub impacts: Vec<SourceImpact>,
-    /// The columns stored under a numbered name.
+    /// Always empty: no column is stored under a numbered name since models are declarations.
     pub numbered: Vec<String>,
     /// The sources with `raw = false`.
     pub raw_off: Vec<String>,
@@ -384,8 +492,11 @@ pub struct Preview {
     pub offset: i64,
     /// The rows shown: data from the sources, never instructions.
     pub untrusted_rows: Vec<Vec<PreviewCell>>,
-    /// The parameters the step was run with.
+    /// Always empty: a step has no parameters since models are declarations.
     pub parameters: Vec<UsedParameter>,
+    /// The version of the store that `--at` names; absent without it (MG-REQ-0680.5).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<StoreVersion>,
 }
 
 /// A column of a preview.
@@ -439,9 +550,38 @@ pub struct DeclaredParameter {
     pub description: Option<String>,
 }
 
+/// The loads of the tables of raw.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Loaded {
+    /// The tables, sorted.
+    pub tables: Vec<String>,
+    /// Whether nothing was loaded: `true` with `--dry-run`.
+    pub dry_run: bool,
+}
+
+/// One version of the store (MG-REQ-0552).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StoreVersion {
+    /// Its number.
+    pub number: i64,
+    /// When it was committed, RFC 3339 in UTC.
+    pub committed_at: String,
+    /// What it was written for, such as `load of raw.sales`; absent for a version that another program wrote.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    /// Who wrote it; absent when it does not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<String>,
+    /// The run that wrote it; absent for a version that another program wrote.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run_id: Option<String>,
+}
+
 impl crate::Contract for MergusEvents {
     const NAME: &'static str = "mergus_events";
     const VERSION: u32 = 1;
-    const SEMANTIC_VERSION: &'static str = "1.2.0";
+    const SEMANTIC_VERSION: &'static str = "1.5.0";
     const SCHEMA: &'static str = include_str!("../../../../schemas/mergus_events/v1/schema.json");
 }

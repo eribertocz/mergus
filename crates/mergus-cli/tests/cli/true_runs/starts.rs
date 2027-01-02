@@ -3,7 +3,9 @@
 
 use std::thread;
 
-use super::{gold_project, passes};
+use mergus_sim::WrittenModel;
+
+use super::{ID, gold_project, passes};
 use crate::new_rows_run::can_publish;
 use crate::support::mergus;
 
@@ -15,7 +17,10 @@ fn mg_req_1541_first_runs_started_together_end_well_or_find_another_one() {
     if !can_publish() {
         return;
     }
-    let root = gold_project("first-runs", &[("gold/sales/a.sql", "SELECT 1 AS id")]);
+    let root = {
+        let a = WrittenModel::sql("gold.sales.a", &[], &ID, "SELECT 1 AS id");
+        gold_project("first-runs", &[a])
+    };
     let ended: Vec<_> = thread::scope(|scope| {
         let runs: Vec<_> = (0..20)
             .map(|_| scope.spawn(|| mergus(&root, &["run", "--json"])))

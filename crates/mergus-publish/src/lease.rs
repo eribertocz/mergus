@@ -5,7 +5,7 @@
 //! compare-and-swap stays the guarantee; the lease avoids wasted work.
 
 use mergus_contracts::{Text, Told, displayed, text};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Mutex;
 use std::sync::mpsc;
 use std::time::Duration;
@@ -15,10 +15,12 @@ use mergus_ports::{Clock, FileSystem, MonotonicTime, Timestamp};
 
 mod dead;
 mod detached;
+mod said;
 
 pub use dead::live_for_reader;
 use dead::{expired_and_unchanged, proven_dead};
 pub use detached::Detached;
+pub use said::{LEASES, forget_leases, is_leased, say_lease};
 
 /// The code of a live lease held by another command (MG-REQ-0734.5).
 pub const LEASE_HELD: &str = "MG-0713";
@@ -118,6 +120,8 @@ pub struct Taker {
     pub host: String,
     /// The absolute project root.
     pub project: PathBuf,
+    /// The work folder of that project, where the lock of a run is.
+    pub work: PathBuf,
     /// This process.
     pub pid: u32,
 }
@@ -148,7 +152,12 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-/// Takes the lease of `environment` in `catalog` for `taker` (MG-REQ-0734.1, .4, .5).
+/// Whether the lock that another computer holds for a run is free where both see it
+/// (MG-REQ-0540.4), so that the run ended; `false` when there is no such place.
+pub type Ended<'a> = &'a dyn Fn(&str) -> bool;
+
+/// Takes the lease of `environment` in `catalog` for `taker` (MG-REQ-0734.1, .4, .5). A lease
+/// whose run `ended` elsewhere is dead.
 ///
 /// # Errors
 ///
@@ -156,14 +165,16 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 /// [`LeaseError::Catalog`] when the lease cannot be read or written.
 pub fn acquire<'a>(
     catalog: CatalogStore<'a>,
-    files: &dyn FileSystem,
+    (files, ended): (&dyn FileSystem, Ended<'_>),
     clock: &'a dyn Clock,
     environment: &str,
     taker: Taker,
 ) -> Result<Held<'a>, LeaseError> {
     // A write refused while no lease is there raced another taker: try once more.
     for _ in 0..2 {
-        if let Some((version, acquired_at)) = take(&catalog, files, clock, environment, &taker)? {
+        if let Some((version, acquired_at)) =
+            take(&catalog, (files, ended), clock, environment, &taker)?
+        {
             return Ok(Held {
                 catalog,
                 clock,
@@ -188,7 +199,7 @@ pub fn acquire<'a>(
 /// refused and no lease is there.
 fn take(
     catalog: &CatalogStore<'_>,
-    files: &dyn FileSystem,
+    (files, ended): (&dyn FileSystem, Ended<'_>),
     clock: &dyn Clock,
     environment: &str,
     taker: &Taker,
@@ -199,6 +210,7 @@ fn take(
         LeaseFound::Unreadable(version) => Some(version.clone()),
         LeaseFound::Held(lease, version) => {
             let dead = proven_dead(files, taker, lease)
+                || ended(&lease.run_id)
                 || expired_and_unchanged(catalog, clock, environment, lease, version)?;
             if !dead {
                 return Err(held(environment, lease));
@@ -247,20 +259,6 @@ impl Drop for Held<'_> {
         // Nobody is left to report to; an unreleased lease expires (MG-REQ-0734.4).
         drop(self.release());
     }
-}
-
-/// The catalog of the gold at `location` of the project at `root`, where the lease of each
-/// environment lies.
-#[must_use]
-pub fn gold_catalog<'a>(
-    files: &'a dyn FileSystem,
-    root: &Path,
-    location: &str,
-) -> CatalogStore<'a> {
-    CatalogStore::local(
-        files,
-        &mergus_adapter_ducklake::resolve_location(root, location),
-    )
 }
 
 /// What stage 6 asks of the lease of its run before the pointer moves.

@@ -3,8 +3,7 @@
 use super::commands;
 
 commands! {
-    /// Lists the selected models and why each one is (MG-REQ-1305), or every parameter a step
-    /// may use (MG-REQ-0698).
+    /// Lists the selected models and why each one is (MG-REQ-1305).
     ///
     /// # Errors
     ///
@@ -15,10 +14,10 @@ commands! {
     /// ```
     /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/runtime/command/example.rs"));
     /// # fn main() { on_a_project(|ports, call, listener| {
-    /// let request = LsRequest::new([Argument::Positional("orders")]).unwrap();
+    /// let request = LsRequest::new([Argument::Positional("intermediate.orders")]).unwrap();
     /// let done = ls(ports, call, &request, listener).unwrap();
     /// let Some(Outcome::Result(result)) = done.outcome else { panic!() };
-    /// assert_eq!(result.models.unwrap()[0].name, "orders");
+    /// assert_eq!(result.models.unwrap()[0].name, "intermediate.orders");
     /// # }) }
     /// ```
     pub fn ls(LsRequest) is Ls;
@@ -57,7 +56,7 @@ commands! {
     /// let request = PlanRequest::new([]).unwrap();
     /// let done = plan(ports, call, &request, listener).unwrap();
     /// let Some(Outcome::Planned { steps, .. }) = done.outcome else { panic!() };
-    /// assert_eq!((steps[0].model.as_str(), steps[0].action.as_str()), ("orders", "compute"));
+    /// assert_eq!((steps[0].model.as_str(), steps[0].action.as_str()), ("intermediate.orders", "compute"));
     /// # }) }
     /// ```
     pub fn plan(PlanRequest) is Plan;
@@ -74,7 +73,7 @@ commands! {
     /// ```
     /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/runtime/command/example.rs"));
     /// # fn main() { on_a_project(|ports, call, listener| {
-    /// let arguments = [Argument::Positional("orders"), Argument::Option("--limit", "5")];
+    /// let arguments = [Argument::Positional("intermediate.orders"), Argument::Option("--limit", "5")];
     /// let request = PreviewRequest::new(arguments).unwrap();
     /// let done = preview(ports, call, &request, listener).unwrap();
     /// let Some(Outcome::Result(result)) = done.outcome else { panic!() };
@@ -83,4 +82,25 @@ commands! {
     /// # }) }
     /// ```
     pub fn preview(PreviewRequest) is Preview;
+
+    /// Lists the versions that the store keeps, the newest first, or those that changed a table
+    /// (MG-REQ-0552.2).
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Stopped`] when its exit code is not 0.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/runtime/command/example.rs"));
+    /// # fn main() { on_a_project(|ports, call, listener| {
+    /// let request = VersionsRequest::new([]).unwrap();
+    /// let done = versions(ports, call, &request, listener).unwrap();
+    /// let Some(Outcome::Result(result)) = done.outcome else { panic!() };
+    /// // Nothing was written in its store yet.
+    /// assert!(result.versions.unwrap().is_empty());
+    /// # }) }
+    /// ```
+    pub fn versions(VersionsRequest) is Versions;
 }

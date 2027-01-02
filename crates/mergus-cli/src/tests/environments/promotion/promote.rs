@@ -4,6 +4,7 @@
 
 use std::path::Path;
 
+use mergus_adapter_ducklake::store_catalog;
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
 use mergus_cycle::{PromotePorts, PromoteProject, Promotion, promote, read_source};
 use mergus_ports::Timestamp;
@@ -92,11 +93,13 @@ fn lost_swap(world: &World) {
     world.ran(29, &["run", "--json"]);
     let moved = world.manifest("prod");
     let clock = SimClock::new(1, Timestamp::from_unix_nanos(0), ClockFaults::default());
+    let store = store_catalog(&configuration.warehouse(root), None).unwrap();
     let ports = PromotePorts {
         files: &world.files,
         clock: &clock,
         random: &SimRandom::new(30),
         database: None,
+        store: &store,
     };
     let promotion = Promotion {
         run_id: "0af7651916cd43dd8448eb211c80319c",
@@ -151,11 +154,11 @@ fn replanned(world: &World) {
     world.changed("prod", 0, 10);
     let advanced = world.manifest("prod");
     super::super::forget_candidates(&world.files);
-    super::change_big_orders(&world.files, 1);
+    super::change_big_orders(&world.files, 4);
     let replanned = world.ran(11, &PROMOTE);
     let skipped = ("skip".to_owned(), "result_available".to_owned());
-    assert_eq!(step_of(&replanned, "orders"), skipped);
-    assert_eq!(step_of(&replanned, "big_orders").0, "compute");
+    assert_eq!(step_of(&replanned, "gold.sales.orders"), skipped);
+    assert_eq!(step_of(&replanned, "gold.sales.big_orders").0, "compute");
     let rerun = world.manifest("staging");
     let base = rerun.base_manifest_id.as_deref();
     assert_eq!(base, Some(advanced.manifest_id.as_str()));

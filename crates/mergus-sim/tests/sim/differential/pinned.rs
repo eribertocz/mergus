@@ -11,7 +11,6 @@ use mergus_ports::real::RealClock;
 use mergus_ports::{Database, DatabaseLocation, DuckLakeAccess, DuckLakeCatalog, PortError, sql};
 
 use crate::differential::draw::{Draw, orders, orders_schema};
-use crate::differential::encrypted::Encrypted;
 use crate::differential::real::{Real, scratch};
 use crate::differential::rows::{Rows, same_result};
 
@@ -26,6 +25,8 @@ pub fn agree(real: &Real, seed: u64) {
         alias: "lake".to_owned(),
         metadata: dir.join("metadata.ducklake").display().to_string(),
         data_path: dir.join("data").display().to_string(),
+        encrypted: true,
+        writer: None,
     };
     let Some(mut adapter) = open(real, &catalog) else {
         return;
@@ -63,11 +64,9 @@ pub fn agree(real: &Real, seed: u64) {
     }
 }
 
-/// The adapter on `catalog`, attached encrypted as the runtime attaches its zones. `None`
-/// when the `ducklake` extension cannot be installed and `CI` is unset.
+/// The adapter on `catalog`. `None` when the `ducklake` extension cannot be installed and `CI` is unset.
 pub fn open(real: &Real, catalog: &DuckLakeCatalog) -> Option<DuckLakeAdapter> {
-    let database = Encrypted(&real.database);
-    match DuckLakeAdapter::open(&database, catalog, Arc::new(RealClock::new())) {
+    match DuckLakeAdapter::open(&real.database, catalog, Arc::new(RealClock::new())) {
         Ok(adapter) => Some(adapter),
         Err(AdapterError::Storage(error))
             if !real.in_ci
@@ -92,7 +91,7 @@ fn direct(database: &dyn Database, catalog: &DuckLakeCatalog, version: &VersionR
         snapshot: Some(snapshot),
     };
     let mut session = database.connect(&DatabaseLocation::InMemory).unwrap();
-    session.attach_ducklake_encrypted(catalog, &access).unwrap();
+    session.attach_ducklake(catalog, &access).unwrap();
     let batches = session
         .query_arrow(&sql!("SELECT * FROM \"lake\".\"orders\""), &[])
         .unwrap();

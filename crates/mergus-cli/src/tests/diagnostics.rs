@@ -26,13 +26,13 @@ fn emitted_diagnostics_have_codes() {
         );
         assert!(!diagnostic["message"].as_str().unwrap().is_empty());
     }
-    assert_eq!(diagnostics[1]["location"]["file"], "project.toml");
+    assert_eq!(diagnostics[1]["location"]["file"], "code/project.toml");
     assert_eq!(diagnostics[1]["location"]["line"], 2);
 }
 
 /// The single diagnostic and the exit code of `mergus <args>`.
 fn invalid(args: &[&str]) -> (Value, u8, Vec<Value>) {
-    let outcome = mergus(&project(&[("project.toml", PROJECT)]), args);
+    let outcome = mergus(&project(&[("code/project.toml", PROJECT)]), args);
     let diagnostics = outcome.of("diagnostic");
     assert_eq!(diagnostics.len(), 1, "{outcome:?}");
     (diagnostics[0].clone(), outcome.exit, outcome.events())
@@ -62,7 +62,7 @@ fn mg_req_0297_invalid_command_line() {
             "no run_started: {args:?}"
         );
     }
-    let human = mergus(&project(&[("project.toml", PROJECT)]), &["valdate"]);
+    let human = mergus(&project(&[("code/project.toml", PROJECT)]), &["valdate"]);
     assert_eq!(human.exit, 1);
     assert_eq!(human.stdout, "");
     assert!(human.stderr.contains("`validate`"), "{}", human.stderr);
@@ -72,23 +72,20 @@ fn mg_req_0297_invalid_command_line() {
 fn mg_req_1324_diagnostics_structured() {
     let outcome = mergus(&broken(), &["validate", "--json"]);
     let diagnostics = outcome.of("diagnostic");
-    assert_eq!(diagnostics[0]["code"], "MG-0302");
+    assert_eq!(diagnostics[0]["code"], "MG-0662");
     assert_eq!(diagnostics[0]["severity"], "error");
-    assert!(
-        diagnostics[0].get("location").is_none(),
-        "a directory entry has no line"
-    );
+    assert_eq!(diagnostics[0]["location"]["file"], "code/models/Orders.sql");
     assert!(
         diagnostics[0]["message"]
             .as_str()
             .unwrap()
-            .contains("`orders`"),
+            .contains("name: intermediate.Orders"),
         "the suggestion is in the message: {}",
         diagnostics[0]
     );
     assert_eq!(diagnostics[1]["code"], "MG-0304");
     assert_eq!(diagnostics[1]["severity"], "error");
-    assert_eq!(diagnostics[1]["location"]["file"], "project.toml");
+    assert_eq!(diagnostics[1]["location"]["file"], "code/project.toml");
     assert_eq!(diagnostics[1]["location"]["line"], 2);
     assert!(
         diagnostics[1]["message"]
@@ -97,22 +94,26 @@ fn mg_req_1324_diagnostics_structured() {
             .contains("`name`")
     );
     let human = mergus(&broken(), &["validate"]);
-    assert!(human.stderr.contains("MG-0302") && human.stderr.contains("MG-0304"));
-    assert!(human.stderr.contains("project.toml:2"), "{}", human.stderr);
+    assert!(human.stderr.contains("MG-0662") && human.stderr.contains("MG-0304"));
+    assert!(
+        human.stderr.contains("code/project.toml:2"),
+        "{}",
+        human.stderr
+    );
 }
 
 #[test]
 fn mg_req_1334_diagnostics_are_actionable() {
     let secret = project(&[(
-        "project.toml",
-        "name = \"sales\"\n\n[gold]\nlocation = \"s3://key:hunter2@bucket/gold\"\n",
+        "code/project.toml",
+        "name = \"sales\"\n\n[warehouse]\ndata = \"s3://key:hunter2@bucket/data\"\n",
     )]);
     let outcomes = [
         mergus(&broken(), &["validate", "--json"]),
         mergus(&secret, &["validate", "--json"]),
         mergus(&project(&[]), &["validate", "--json"]),
         mergus(
-            &project(&[("project.toml", PROJECT)]),
+            &project(&[("code/project.toml", PROJECT)]),
             &["valdate", "--json"],
         ),
     ];

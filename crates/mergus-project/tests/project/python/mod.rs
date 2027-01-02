@@ -4,7 +4,6 @@
 
 mod eager;
 mod lib_modules;
-mod parameters;
 mod polars_only;
 mod returns;
 mod row_functions;
@@ -12,12 +11,12 @@ mod steps;
 mod syntax;
 mod wiring;
 
+use std::collections::BTreeMap;
+
 use mergus_project::{
-    ConfigFile, Configuration, KnownTables, Layout, LayoutError, Model, ModelLanguage, Parameters,
-    ProjectError, Publication, PythonLib, PythonModel, PythonModelError, Source, read_python_model,
+    LayoutError, ProjectError, PythonLib, PythonModel, PythonModelError, read_python_model,
 };
 use mergus_sim::SimPython;
-use serde_json::{Value, json};
 
 /// The text and the recorded tree of the fixture `name` of `fixtures/`.
 macro_rules! fixture {
@@ -38,10 +37,8 @@ const MODELS: &[(&str, &str, &str)] = &[
     fixture!("broken"),
     fixture!("eager"),
     fixture!("foreign_imports"),
-    fixture!("misfits"),
     fixture!("miswired"),
     fixture!("nameless"),
-    fixture!("parameters"),
     fixture!("plain"),
     fixture!("returns"),
     fixture!("row_functions"),
@@ -60,58 +57,25 @@ fn python(fixtures: &[(&str, &str, &str)]) -> SimPython {
     python
 }
 
-fn config(path: &str, value: Value) -> ConfigFile {
-    ConfigFile {
-        path: path.to_owned(),
-        canonical: mergus_contracts::canonical_json(&value),
-        value,
-    }
+/// The inputs of the declaration of every fixture: the table of each local name.
+fn inputs() -> BTreeMap<String, String> {
+    let models = ["stg_orders", "fact_sales", "abc", "abd"];
+    let models = models.map(|name| (name.to_owned(), format!("intermediate.{name}")));
+    let raw = ["erp__orders", "erp__rates", "seed__countries"];
+    let raw = raw.map(|name| (name.to_owned(), format!("raw.{name}")));
+    models.into_iter().chain(raw).collect()
 }
 
-/// The known tables of these tests: the models `stg_orders`, `fact_sales`, `abc`, `abd`,
-/// and every fixture model; the raw tables `erp__orders` and `erp__rates`; the seed
-/// `countries`, with the project's `parameters`.
-fn known(parameters: Parameters) -> KnownTables {
-    let mut names = vec!["stg_orders", "fact_sales", "abc", "abd"];
-    names.extend(MODELS.iter().map(|(name, _, _)| *name));
-    let layout = Layout {
-        models: names
-            .into_iter()
-            .map(|name| Model {
-                name: name.to_owned(),
-                path: format!("models/{name}.py"),
-                language: ModelLanguage::Python,
-                publication: Publication::Intermediate,
-            })
-            .collect(),
-    };
-    let configuration = Configuration {
-        project: config(
-            "project.toml",
-            json!({"name": "shop", "seeds": {"countries": {}}}),
-        ),
-        sources: vec![Source {
-            name: "erp".to_owned(),
-            file: config(
-                "sources/erp.toml",
-                json!({"tables": {"orders": {}, "rates": {}}}),
-            ),
-        }],
-        parameters,
-    };
-    KnownTables::new(&layout, &configuration)
-}
-
-/// Reads the model fixture `name` as `models/<name>.py`, with no `lib` module.
+/// Reads the model fixture `name` as `code/models/<name>.py`, whose result is the function `name`, with no `lib` module.
 fn read(name: &str) -> Result<PythonModel, LayoutError> {
     let found = MODELS.iter().find(|(fixture, _, _)| *fixture == name);
     assert!(found.is_some(), "no fixture `{name}`");
     let text = found.map_or("", |(_, text, _)| *text);
-    let path = format!("models/{name}.py");
+    let path = format!("code/models/{name}.py");
     read_python_model(
-        &path,
+        (&path, name),
         text.as_bytes(),
-        &known(Parameters::default()),
+        &inputs(),
         &PythonLib::default(),
         &python(MODELS),
     )

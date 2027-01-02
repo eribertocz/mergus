@@ -64,7 +64,7 @@ pub struct Dialect {
 }
 
 impl Dialect {
-    /// The JSON `{delimiter, quote, escape, header, encoding}` of `ops.load_files.dialect`.
+    /// The JSON `{delimiter, quote, escape, header, encoding}` of `mergus.load_files.dialect`.
     #[must_use]
     pub fn to_json(&self) -> String {
         serde_json::json!({
@@ -353,7 +353,7 @@ fn counted(batches: &[RecordBatch]) -> Vec<i64> {
 /// The error of a failed statement on the file of `scan`.
 pub(crate) fn read_error(scan: FileScan<'_>, error: PortError) -> FileReadError {
     match &error {
-        PortError::Failed(_) | PortError::Refused(_) => malformed(scan, error.text()),
+        PortError::Failed(_) | PortError::Refused { .. } => malformed(scan, error.text()),
         _ => FileReadError::Port(error),
     }
 }

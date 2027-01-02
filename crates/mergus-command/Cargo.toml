@@ -10,13 +10,17 @@ description = "The table of every command: its options, its help and how a reque
 [dependencies]
 # The name of the binary, and the time `audit --at` takes.
 mergus-contracts = { path = "../mergus-contracts" }
+# The files, the clock and the random numbers of the answers kept (MG-REQ-1313).
+mergus-ports = { path = "../mergus-ports" }
 # The closest name of a wrong word, and the form of a wall time.
 mergus-project = { path = "../mergus-project" }
+serde_json = "1.0.154"
 thiserror = "2.0.21"
 
 [lints]
 workspace = true
 
 [dev-dependencies]
+mergus-sim = { path = "../mergus-sim" }
 insta = { version = "1.49.0", default-features = false }
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }

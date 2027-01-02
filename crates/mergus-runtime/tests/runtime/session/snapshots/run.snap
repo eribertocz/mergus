@@ -4,20 +4,20 @@ source: crates/mergus-runtime/tests/runtime/session/running.rs
 
 $ run
 event {"actor":{"id":"sim","kind":"person"},"arguments":["run"],"command":"run","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
-event {"actor":{"id":"sim","kind":"person"},"environment":"prod","sequence":2,"steps":[{"action":"compute","model":"orders","reason":"no_result"},{"action":"compute","model":"sales","reason":"no_result"},{"action":"compute","model":"totals","reason":"no_result"}],"timestamp":"2026-11-22T23:15:14.000Z","type":"plan_ready"}
-event {"actor":{"id":"sim","kind":"person"},"engine":"duckdb","model":"orders","sequence":3,"step_id":"<hash 0>","timestamp":"2026-11-22T23:15:14.000Z","type":"step_started"}
-Log("{\"event\":\"step_finished\",\"fields\":{\"duration_ms\":0,\"model\":\"orders\",\"rows\":3},\"level\":\"info\",\"message\":\"step_finished\",\"run_id\":\"d70d3259e4e1cb631c663cf4d73c4c04\",\"timestamp\":\"2026-11-22T23:15:14.000Z\"}")
-event {"actor":{"id":"sim","kind":"person"},"bytes":<size>,"duration_ms":0,"model":"orders","rows":3,"sequence":4,"status":"succeeded","step_id":"<hash 0>","timestamp":"2026-11-22T23:15:14.000Z","type":"step_finished"}
-event {"actor":{"id":"sim","kind":"person"},"engine":"duckdb","model":"sales","sequence":5,"step_id":"<hash 1>","timestamp":"2026-11-22T23:15:14.000Z","type":"step_started"}
-Log("{\"event\":\"step_finished\",\"fields\":{\"duration_ms\":0,\"model\":\"sales\",\"rows\":3},\"level\":\"info\",\"message\":\"step_finished\",\"run_id\":\"d70d3259e4e1cb631c663cf4d73c4c04\",\"timestamp\":\"2026-11-22T23:15:14.000Z\"}")
-event {"actor":{"id":"sim","kind":"person"},"bytes":<size>,"duration_ms":0,"model":"sales","rows":3,"sequence":6,"status":"succeeded","step_id":"<hash 1>","timestamp":"2026-11-22T23:15:14.000Z","type":"step_finished"}
-event {"actor":{"id":"sim","kind":"person"},"engine":"duckdb","model":"totals","sequence":7,"step_id":"<hash 2>","timestamp":"2026-11-22T23:15:14.000Z","type":"step_started"}
-Log("{\"event\":\"step_finished\",\"fields\":{\"duration_ms\":0,\"model\":\"totals\",\"rows\":1},\"level\":\"info\",\"message\":\"step_finished\",\"run_id\":\"d70d3259e4e1cb631c663cf4d73c4c04\",\"timestamp\":\"2026-11-22T23:15:14.000Z\"}")
-event {"actor":{"id":"sim","kind":"person"},"bytes":<size>,"duration_ms":0,"model":"totals","rows":1,"sequence":8,"status":"succeeded","step_id":"<hash 2>","timestamp":"2026-11-22T23:15:14.000Z","type":"step_finished"}
-event {"actor":{"id":"sim","kind":"person"},"failing_rows":0,"model":"sales","sequence":9,"status":"skipped","test":"volume","timestamp":"2026-11-22T23:15:14.000Z","type":"quality_result"}
-event {"actor":{"id":"sim","kind":"person"},"failing_rows":0,"model":"sales","sequence":10,"status":"skipped","test":"freshness","timestamp":"2026-11-22T23:15:14.000Z","type":"quality_result"}
-event {"actor":{"id":"sim","kind":"person"},"failing_rows":0,"model":"totals","sequence":11,"status":"skipped","test":"volume","timestamp":"2026-11-22T23:15:14.000Z","type":"quality_result"}
-event {"actor":{"id":"sim","kind":"person"},"failing_rows":0,"model":"totals","sequence":12,"status":"skipped","test":"freshness","timestamp":"2026-11-22T23:15:14.000Z","type":"quality_result"}
+event {"actor":{"id":"sim","kind":"person"},"environment":"prod","sequence":2,"steps":[{"action":"compute","model":"intermediate.orders","reason":"no_result"},{"action":"compute","model":"gold.trade.sales","reason":"no_result"},{"action":"compute","model":"gold.trade.totals","reason":"no_result"}],"timestamp":"2026-11-22T23:15:14.000Z","type":"plan_ready"}
+event {"actor":{"id":"sim","kind":"person"},"engine":"duckdb","model":"intermediate.orders","sequence":3,"step_id":"<hash 0>","timestamp":"2026-11-22T23:15:14.000Z","type":"step_started"}
+Log("{\"event\":\"step_finished\",\"fields\":{\"duration_ms\":0,\"model\":\"intermediate.orders\",\"rows\":3},\"level\":\"info\",\"message\":\"step_finished\",\"run_id\":\"d70d3259e4e1cb631c663cf4d73c4c04\",\"timestamp\":\"2026-11-22T23:15:14.000Z\"}")
+event {"actor":{"id":"sim","kind":"person"},"bytes":<size>,"duration_ms":0,"model":"intermediate.orders","rows":3,"sequence":4,"status":"succeeded","step_id":"<hash 0>","timestamp":"2026-11-22T23:15:14.000Z","type":"step_finished"}
+event {"actor":{"id":"sim","kind":"person"},"engine":"duckdb","model":"gold.trade.sales","sequence":5,"step_id":"<hash 1>","timestamp":"2026-11-22T23:15:14.000Z","type":"step_started"}
+Log("{\"event\":\"step_finished\",\"fields\":{\"duration_ms\":0,\"model\":\"gold.trade.sales\",\"rows\":3},\"level\":\"info\",\"message\":\"step_finished\",\"run_id\":\"d70d3259e4e1cb631c663cf4d73c4c04\",\"timestamp\":\"2026-11-22T23:15:14.000Z\"}")
+event {"actor":{"id":"sim","kind":"person"},"bytes":<size>,"duration_ms":0,"model":"gold.trade.sales","rows":3,"sequence":6,"status":"succeeded","step_id":"<hash 1>","timestamp":"2026-11-22T23:15:14.000Z","type":"step_finished"}
+event {"actor":{"id":"sim","kind":"person"},"engine":"duckdb","model":"gold.trade.totals","sequence":7,"step_id":"<hash 2>","timestamp":"2026-11-22T23:15:14.000Z","type":"step_started"}
+Log("{\"event\":\"step_finished\",\"fields\":{\"duration_ms\":0,\"model\":\"gold.trade.totals\",\"rows\":1},\"level\":\"info\",\"message\":\"step_finished\",\"run_id\":\"d70d3259e4e1cb631c663cf4d73c4c04\",\"timestamp\":\"2026-11-22T23:15:14.000Z\"}")
+event {"actor":{"id":"sim","kind":"person"},"bytes":<size>,"duration_ms":0,"model":"gold.trade.totals","rows":1,"sequence":8,"status":"succeeded","step_id":"<hash 2>","timestamp":"2026-11-22T23:15:14.000Z","type":"step_finished"}
+event {"actor":{"id":"sim","kind":"person"},"failing_rows":0,"model":"gold.trade.sales","sequence":9,"status":"skipped","test":"volume","timestamp":"2026-11-22T23:15:14.000Z","type":"quality_result"}
+event {"actor":{"id":"sim","kind":"person"},"failing_rows":0,"model":"gold.trade.sales","sequence":10,"status":"skipped","test":"freshness","timestamp":"2026-11-22T23:15:14.000Z","type":"quality_result"}
+event {"actor":{"id":"sim","kind":"person"},"failing_rows":0,"model":"gold.trade.totals","sequence":11,"status":"skipped","test":"volume","timestamp":"2026-11-22T23:15:14.000Z","type":"quality_result"}
+event {"actor":{"id":"sim","kind":"person"},"failing_rows":0,"model":"gold.trade.totals","sequence":12,"status":"skipped","test":"freshness","timestamp":"2026-11-22T23:15:14.000Z","type":"quality_result"}
 event {"actor":{"id":"sim","kind":"person"},"environment":"prod","manifest_id":"022ab1ba804098e6cb293e6770eb3a95","sequence":13,"timestamp":"2026-11-22T23:15:14.000Z","type":"published"}
 event {"actor":{"id":"sim","kind":"person"},"duration_ms":0,"exit_code":0,"retryable":false,"sequence":14,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
 Ran {
@@ -29,17 +29,14 @@ Ran {
 }
 exit code 0
 
-$ run orders
-event {"actor":{"id":"sim","kind":"person"},"arguments":["run","orders"],"command":"run","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
-event {"actor":{"id":"sim","kind":"person"},"environment":"prod","sequence":2,"steps":[{"action":"skip","model":"orders","reason":"result_available"}],"timestamp":"2026-11-22T23:15:14.000Z","type":"plan_ready"}
-event {"actor":{"id":"sim","kind":"person"},"environment":"prod","manifest_id":"f6d0c233a1c4cb77febe023d51d6fc53","sequence":3,"timestamp":"2026-11-22T23:15:14.000Z","type":"published"}
-event {"actor":{"id":"sim","kind":"person"},"duration_ms":0,"exit_code":0,"retryable":false,"sequence":4,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+$ run intermediate.orders
+event {"actor":{"id":"sim","kind":"person"},"arguments":["run","intermediate.orders"],"command":"run","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"actor":{"id":"sim","kind":"person"},"environment":"prod","sequence":2,"steps":[{"action":"skip","model":"intermediate.orders","reason":"result_available"}],"timestamp":"2026-11-22T23:15:14.000Z","type":"plan_ready"}
+event {"actor":{"id":"sim","kind":"person"},"duration_ms":0,"exit_code":0,"retryable":false,"sequence":3,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
 Ran {
     computed: 0,
     skipped: 1,
-    manifest_id: Some(
-        "f6d0c233a1c4cb77febe023d51d6fc53",
-    ),
+    manifest_id: None,
 }
 exit code 0
 
@@ -51,7 +48,7 @@ document {
   "contract": "mergus_status",
   "contract_version": 1,
   "environment": "prod",
-  "manifest_id": "f6d0c233a1c4cb77febe023d51d6fc53",
+  "manifest_id": "022ab1ba804098e6cb293e6770eb3a95",
   "tables": [
     {
       "name": "gold.trade.sales",
@@ -67,63 +64,86 @@ document {
 }
 exit code 0
 
-$ lineage sales --upstream
-event {"arguments":["lineage","sales","--upstream"],"command":"lineage","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+$ lineage gold.trade.sales --upstream
+event {"arguments":["lineage","gold.trade.sales","--upstream"],"command":"lineage","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
 event {"duration_ms":0,"exit_code":0,"retryable":false,"sequence":2,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
 document {
   "contract": "mergus_lineage",
   "contract_version": 1,
   "direction": "upstream",
-  "edges": [],
+  "edges": [
+    {
+      "from": "intermediate.orders",
+      "to": "gold.trade.sales"
+    }
+  ],
   "environment": "prod",
-  "manifest_id": "f6d0c233a1c4cb77febe023d51d6fc53",
+  "manifest_id": "022ab1ba804098e6cb293e6770eb3a95",
   "nodes": [
     {
-      "id": "sales",
+      "id": "gold.trade.sales",
       "kind": "model",
-      "name": "sales",
+      "name": "gold.trade.sales",
       "version": {
         "data_version": "1"
       }
+    },
+    {
+      "id": "intermediate.orders",
+      "kind": "model",
+      "name": "intermediate.orders"
     }
   ],
-  "root": "sales"
+  "root": "gold.trade.sales"
 }
 exit code 0
 
-$ lineage sales.id --downstream
-event {"arguments":["lineage","sales.id","--downstream"],"command":"lineage","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+$ lineage gold.trade.sales.id --downstream
+event {"arguments":["lineage","gold.trade.sales.id","--downstream"],"command":"lineage","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
 event {"duration_ms":0,"exit_code":0,"retryable":false,"sequence":2,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
 document {
   "contract": "mergus_lineage",
   "contract_version": 1,
   "direction": "downstream",
-  "edges": [],
+  "edges": [
+    {
+      "from": "gold.trade.sales.id",
+      "to": "gold.trade.totals"
+    }
+  ],
   "environment": "prod",
-  "manifest_id": "f6d0c233a1c4cb77febe023d51d6fc53",
+  "manifest_id": "022ab1ba804098e6cb293e6770eb3a95",
   "nodes": [
     {
       "column": "id",
-      "id": "sales.id",
+      "id": "gold.trade.sales.id",
       "kind": "model",
-      "name": "sales",
+      "name": "gold.trade.sales",
+      "version": {
+        "data_version": "1"
+      }
+    },
+    {
+      "id": "gold.trade.totals",
+      "kind": "model",
+      "name": "gold.trade.totals",
       "version": {
         "data_version": "1"
       }
     }
   ],
-  "root": "sales.id"
+  "root": "gold.trade.sales.id"
 }
 exit code 0
 
-$ why sales
-event {"arguments":["why","sales"],"command":"why","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+$ why gold.trade.sales
+event {"arguments":["why","gold.trade.sales"],"command":"why","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
 event {"duration_ms":0,"exit_code":0,"retryable":false,"sequence":2,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
 document {
   "contract": "mergus_why",
   "contract_version": 1,
   "environment": "prod",
-  "model": "sales",
+  "model": "gold.trade.sales",
   "sources": []
 }
 exit code 0
@@ -140,7 +160,7 @@ document {
     "health": {
       "status": "healthy"
     },
-    "physical": "gold.trade.sales__db1051e2",
+    "physical": "gold.trade.sales__b0fc17e9",
     "quality": {
       "failed": 0,
       "passed": 0,
@@ -150,10 +170,26 @@ document {
   },
   "environment": "prod",
   "loads": [],
-  "manifest_id": "f6d0c233a1c4cb77febe023d51d6fc53",
+  "manifest_id": "022ab1ba804098e6cb293e6770eb3a95",
   "published_at": "2026-11-22T23:15:14.000Z",
-  "quality": [],
-  "retained": false,
+  "quality": [
+    {
+      "failing_rows": 0,
+      "kind": "monitor",
+      "recorded_at": "2026-11-22T23:15:14.000Z",
+      "status": "skipped",
+      "test": "freshness"
+    },
+    {
+      "failing_rows": 0,
+      "kind": "monitor",
+      "measured": 3,
+      "recorded_at": "2026-11-22T23:15:14.000Z",
+      "status": "skipped",
+      "test": "volume"
+    }
+  ],
+  "retained": true,
   "table": "gold.trade.sales",
   "withdrawn": false
 }
@@ -165,7 +201,7 @@ event {"duration_ms":0,"exit_code":0,"retryable":false,"sequence":2,"status":"su
 ChainsWhole {
     entries: 2,
     environment: "prod",
-    manifests: 2,
+    manifests: 1,
 }
 exit code 0
 
@@ -219,7 +255,7 @@ document {
         "action": "full",
         "boundaries": [],
         "duration_ms": 0,
-        "model": "orders",
+        "model": "intermediate.orders",
         "periods": [],
         "rows": 3
       },
@@ -227,7 +263,7 @@ document {
         "action": "full",
         "boundaries": [],
         "duration_ms": 0,
-        "model": "sales",
+        "model": "gold.trade.sales",
         "periods": [],
         "rows": 3
       },
@@ -235,7 +271,7 @@ document {
         "action": "full",
         "boundaries": [],
         "duration_ms": 0,
-        "model": "totals",
+        "model": "gold.trade.totals",
         "periods": [],
         "rows": 1
       }
@@ -247,25 +283,25 @@ document {
     "tests": [
       {
         "failing_rows": 0,
-        "model": "sales",
+        "model": "gold.trade.sales",
         "status": "skipped",
         "test": "volume"
       },
       {
         "failing_rows": 0,
-        "model": "sales",
+        "model": "gold.trade.sales",
         "status": "skipped",
         "test": "freshness"
       },
       {
         "failing_rows": 0,
-        "model": "totals",
+        "model": "gold.trade.totals",
         "status": "skipped",
         "test": "volume"
       },
       {
         "failing_rows": 0,
-        "model": "totals",
+        "model": "gold.trade.totals",
         "status": "skipped",
         "test": "freshness"
       }

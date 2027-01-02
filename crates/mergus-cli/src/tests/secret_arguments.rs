@@ -36,8 +36,13 @@ fn holding(files: &dyn FileSystem, text: &str) -> Vec<PathBuf> {
 /// Runs `args` for a person, then with `--json`, and checks that neither shows the password.
 fn never_shown(args: &[&str]) -> Outcome {
     let files = project(&[
-        ("project.toml", PROJECT),
-        ("models/orders.sql", "SELECT 1 AS id\n"),
+        ("code/project.toml", PROJECT),
+        (
+            "code/models/orders.model.yaml",
+            "pauta: 1\nname: intermediate.orders\ncode: {duckdb: orders.sql}\n\
+             columns: {id: int32}\n",
+        ),
+        ("code/models/orders.sql", "SELECT 1 AS id\n"),
     ]);
     let mut json = args.to_vec();
     json.push("--json");
@@ -55,7 +60,7 @@ fn never_shown(args: &[&str]) -> Outcome {
 }
 
 /// The arguments of each command below that take a value of the command line, `{}`.
-const COMMANDS: [&[&str]; 24] = [
+const COMMANDS: [&[&str]; 26] = [
     &["{}"],
     &["validate", "{}"],
     &["validate", "--{}"],
@@ -67,8 +72,15 @@ const COMMANDS: [&[&str]; 24] = [
     &["run", "--env", "{}"],
     &["run", "--max-parallel={}"],
     &["run", "--max-wall-time", "{}"],
-    &["backfill", "orders", "--from", "{}"],
-    &["backfill", "orders", "--from", "2026-01-01", "--to", "{}"],
+    &["backfill", "intermediate.orders", "--from", "{}"],
+    &[
+        "backfill",
+        "intermediate.orders",
+        "--from",
+        "2026-01-01",
+        "--to",
+        "{}",
+    ],
     &["plan", "{}"],
     &["ls", "{}"],
     &["lineage", "{}", "--upstream"],
@@ -76,6 +88,8 @@ const COMMANDS: [&[&str]; 24] = [
     &["new", "model", "{}"],
     &["new", "model", "a", "--gold", "{}"],
     &["add", "source", "{}"],
+    &["mv", "{}", "intermediate.shown"],
+    &["mv", "intermediate.orders", "{}"],
     &["promote", "{}", "--to", "prod"],
     &["rollback", "{}", "--yes"],
     &["run", "status", "{}"],
@@ -125,7 +139,7 @@ fn mg_req_1002_only_the_secret_is_hidden() {
     // A longer word is not the secret, whatever part of it the secret is.
     for part in ["select", "elect", "lector"] {
         let url = format!("a://u:{part}@h");
-        let longer = mergus(&project(&[("project.toml", PROJECT)]), &["ls", &url]);
+        let longer = mergus(&project(&[("code/project.toml", PROJECT)]), &["ls", &url]);
         assert!(
             longer.stderr.contains("is not a selector:"),
             "{part}: {longer:?}"
@@ -133,57 +147,4 @@ fn mg_req_1002_only_the_secret_is_hidden() {
     }
     let started = never_shown(&["run", "--env", url]);
     assert_eq!(started.of("run_started")[0]["environment"], PLACEHOLDER);
-}
-
-/// Every way to write a parameter whose value is a secret.
-#[test]
-fn mg_req_1002_an_event_hides_the_secret_of_a_parameter() {
-    for (given, hidden) in [
-        ("country=\"postgres://u:hunter2@h/db\"", "country="),
-        ("country='postgres://u:hunter2@h/db'", "country="),
-        ("country=postgres://u:hunter2@h/db", "country="),
-        (
-            "country=[\"PE\", \"postgres://u:hunter2@h/db\"]",
-            "country=",
-        ),
-        ("country=\"postgres:\\u002F/u:hunter2@h/db\"", "country="),
-        ("db_password=\"hunter2\"", "db_password="),
-        ("DB_PASSWORD=hunter2", "DB_PASSWORD="),
-        ("api_token=[\"a\", \"hunter2\"]", "api_token="),
-        ("country=\"a=postgres://u:hunter2@h/db\"", "country="),
-    ] {
-        let hidden = format!("{hidden}{PLACEHOLDER}");
-        let outcome = never_shown(&["preview", "orders", "--param", given]);
-        let started = &outcome.of("run_started")[0]["arguments"];
-        let expected = ["preview", "orders", "--param", &hidden, "--json"];
-        assert_eq!(*started, serde_json::json!(expected), "{given}");
-        let inline = format!("--param={given}");
-        let outcome = never_shown(&["preview", "orders", &inline]);
-        let started = &outcome.of("run_started")[0]["arguments"];
-        let inline = format!("--param={hidden}");
-        assert_eq!(started[2], inline, "{given}");
-    }
-}
-
-/// What does not look like a secret is written as it was given.
-#[test]
-fn mg_req_1002_an_event_keeps_every_other_argument() {
-    let files = project(&[("project.toml", PROJECT)]);
-    for given in [
-        "country=\"PE\"",
-        "url=\"https://example.com/a?b=c@d\"",
-        "url=\"ssh://git@example.com:22/a\"",
-        "password_age=3",
-        "key=\"secret:erp\"",
-        "at=2026-01-01T00:00:00Z",
-    ] {
-        let args = ["preview", "orders", "--param", given, "--json"];
-        let outcome = mergus(&files, &args);
-        let started = &outcome.of("run_started")[0]["arguments"];
-        assert_eq!(*started, serde_json::json!(args));
-    }
-    // A word that is no option names no value.
-    let args = ["run", "erp_token", "orders", "--json"];
-    let started = &mergus(&files, &args).of("run_started")[0]["arguments"];
-    assert_eq!(*started, serde_json::json!(args));
 }

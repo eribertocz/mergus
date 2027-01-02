@@ -3,12 +3,9 @@
 
 use std::path::Path;
 
-use mergus_cycle::model_code;
-use mergus_ports::PortError;
-use mergus_project::{
-    Layout, LayoutError, ModelLanguage, canonical_sql, check_sql_models, read_configuration,
-    read_layout, read_model_options, read_sql_steps,
-};
+use mergus_cycle::project_diagnostic;
+use mergus_plan::{Form, form_of};
+use mergus_project::{DUCKDB, Layout, ProjectError, read_layout, read_query};
 
 use crate::Outcome;
 use crate::commands::args::Invocation;
@@ -18,7 +15,7 @@ use crate::commands::output::Output;
 use crate::commands::ports::Ports;
 use crate::commands::project;
 use crate::commands::table::{CHECK, DRY_RUN};
-use crate::commands::validate::{collect, known_names, source_line};
+use crate::commands::validate::{collect, source_line};
 use mergus_command::UsageError;
 use mergus_contracts::{Diagnostic, Told, text};
 
@@ -70,21 +67,19 @@ pub(crate) fn command(
 }
 
 /// The layout of the project at `root` when its `.sql` models have no error, otherwise every
-/// error `validate` reports for them (MG-REQ-0699.1). The layout and the configuration give the
-/// names a model may read, so their errors come first.
+/// error `validate` reports for them (MG-REQ-0699.1). Those of the declarations come first.
 fn valid(ports: &Ports<'_>, root: &Path) -> Result<Result<Layout, Vec<Diagnostic>>, CommandError> {
     let mut found = Vec::new();
     let layout = collect(read_layout(ports.files, root), &mut found)?;
-    let configuration = collect(read_configuration(ports.files, root), &mut found)?;
-    if let (Some(layout), Some(configuration)) = (layout, configuration) {
-        let options = collect(
-            read_model_options(ports.files, root, &layout),
-            &mut Vec::new(),
-        )?;
-        let project = (&layout, &configuration, options.as_deref());
-        let (known, _) = known_names(ports, root, project, &mut found)?;
-        let checked = check_sql_models(ports.files, root, &layout, &known, ports.sql_parser);
-        collect(checked, &mut found)?;
+    if let Some(layout) = layout {
+        for model in &layout.models {
+            let read = read_query(&model.declaration, &layout.declarations, ports.sql_parser);
+            let read = read.map_err(|error| CommandError::Unreadable(error.text()))?;
+            if let Some(Err(faults)) = read {
+                let refused = faults.into_iter().map(ProjectError::Pauta);
+                found.extend(refused.map(|error| project_diagnostic(&error)));
+            }
+        }
         if found.is_empty() {
             return Ok(Ok(layout));
         }
@@ -96,7 +91,7 @@ fn valid(ports: &Ports<'_>, root: &Path) -> Result<Result<Layout, Vec<Diagnostic
 }
 
 /// The path and the new text of each `.sql` model of `layout` that is not in the form of
-/// MG-REQ-0677, sorted by path.
+/// MG-REQ-0677, sorted by path. A text whose steps cannot be told apart stays as it is.
 fn changed(
     ports: &Ports<'_>,
     root: &Path,
@@ -104,34 +99,25 @@ fn changed(
 ) -> Result<Vec<(String, String)>, CommandError> {
     let mut changed = Vec::new();
     for model in &layout.models {
-        if model.language != ModelLanguage::Sql {
+        if model.declaration.code_of(DUCKDB).is_none() {
             continue;
         }
         let read = ports.files.read(&root.join(&model.path));
         let bytes = read.map_err(|error| CommandError::Unreadable(error.text()))?;
-        let text = String::from_utf8_lossy(&bytes).into_owned();
-        let steps = read_sql_steps(&model.path, &text).map_err(internal)?;
-        let written = canonical_sql(&model.path, &steps).map_err(internal)?;
-        if written == text {
-            continue;
+        let text = String::from_utf8_lossy(&bytes);
+        let formed = form_of(model, layout, &text, ports.sql_parser);
+        match formed.map_err(|error| CommandError::Unreadable(error.text()))? {
+            Form::Same => {}
+            Form::Written(written) => changed.push((model.path.clone(), written)),
+            Form::Different => {
+                let path = &model.path;
+                return Err(CommandError::Internal(text!(
+                    "runtime-not-the-same-model",
+                    path
+                )));
+            }
         }
-        let code = |text: &str| -> Result<String, CommandError> {
-            model_code(ports.sql_parser, &model.path, text)
-                .map_err(|error: PortError| CommandError::Unreadable(error.text()))
-        };
-        if code(&text)? != code(&written)? {
-            return Err(CommandError::Internal(text!(
-                "runtime-not-the-same-model",
-                path = &model.path
-            )));
-        }
-        changed.push((model.path.clone(), written));
     }
     changed.sort();
     Ok(changed)
-}
-
-/// The internal error of a checked model whose steps cannot be read or do not read back.
-fn internal(error: LayoutError) -> CommandError {
-    CommandError::Internal(error.text())
 }

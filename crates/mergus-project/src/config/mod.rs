@@ -1,9 +1,9 @@
-//! The configuration files `project.toml`, `sources/*.toml` and folder `mergus.toml`: TOML 1.0
+//! The configuration files `project.toml`, `code/sources/*.toml` and folder `mergus.toml`: TOML 1.0
 //! validated by their JSON Schemas (MG-REQ-0316), literal values only (MG-REQ-0364), secrets
 //! by reference only (MG-REQ-0320), canonical
-//! JSON (MG-REQ-0318), the effective options of each model (MG-REQ-0332), the project's
-//! parameters (MG-REQ-0693), and the configuration each environment sees (MG-REQ-1206).
+//! JSON (MG-REQ-0318), the effective options of each model (MG-REQ-0332), and the configuration each environment sees (MG-REQ-1206).
 
+mod cache;
 mod convert;
 mod cron;
 mod duration;
@@ -11,30 +11,31 @@ mod environments;
 mod folder;
 mod limits;
 mod options;
-mod parameters;
 mod reference;
 mod schedule;
 mod schema;
 mod secret;
+mod warehouse;
 
+pub use cache::{dev_folder, work_folder};
 pub use cron::Cron;
-pub use environments::{DEFAULT_PROMOTION_BRANCH, PROD, UndeclaredEnvironment, is_dev};
+pub use environments::{DEFAULT_PROMOTION_BRANCH, PROD, UndeclaredEnvironment, catalog_of, is_dev};
 pub use limits::{ProjectLimits, parse_positive, parse_wall_time};
 use mergus_contracts::text;
-pub use options::{Effective, ModelOptions, Origin, Setting, read_model_options};
-pub use parameters::{
-    Parameter, ParameterOrigin, ParameterType, ParameterValueError, Parameters, RUN_PARAMETERS,
-    RunParameter, ScalarType,
-};
+pub use options::{Effective, ModelOptions, Origin, Setting, is_when_or_how, read_model_options};
 pub use reference::{SecretForm, SecretUse, secret_references};
 pub use schedule::{
     DEFAULT_EVERY, DEFAULT_PAUSE_AFTER, DEFAULT_TIME_ZONE, Schedule, Trigger, TriggerKind,
+    TriggerLoad, VersionName,
 };
 pub use secret::secrets_of;
+pub use warehouse::{CODE, Catalog, MERGUS, Warehouse, plain};
 
 pub(crate) use convert::key_order;
+pub(crate) use folder::parent;
 
-use std::path::Path;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 
 use mergus_ports::FileSystem;
 use serde_json::Value;
@@ -46,7 +47,7 @@ use crate::{LayoutError, ProjectError};
 pub enum ConfigKind {
     /// `project.toml`.
     Project,
-    /// A `sources/<source>.toml` file.
+    /// A `code/sources/<source>.toml` file.
     Source,
     /// A folder `mergus.toml` under `models/`.
     Folder,
@@ -99,7 +100,7 @@ pub struct ConfigFile {
 /// A source, declared in its own file (MG-REQ-0306).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Source {
-    /// The source name: the stem of `sources/<source>.toml`.
+    /// The source name: the stem of `code/sources/<source>.toml`.
     pub name: String,
     /// Its configuration file.
     pub file: ConfigFile,
@@ -112,8 +113,12 @@ pub struct Configuration {
     pub project: ConfigFile,
     /// The sources, in the sorted order of their files.
     pub sources: Vec<Source>,
-    /// The parameters of `[parameters]` of `project.toml` (MG-REQ-0693).
-    pub parameters: Parameters,
+    /// The folder of the store that an environment of one person has for itself, outside the
+    /// project (MG-REQ-1205.1); `None` in every other environment.
+    pub own_store: Option<PathBuf>,
+    /// The environment that sees it, whose `[warehouse]` is the one in use (MG-REQ-1206.2); `None`
+    /// before one is selected.
+    pub environment: Option<String>,
 }
 
 impl Configuration {
@@ -129,7 +134,7 @@ impl Configuration {
     }
 }
 
-/// Reads and validates `project.toml` and every `sources/*.toml` of the project at `root`.
+/// Reads and validates `project.toml` and every `code/sources/*.toml` of the project at `root`.
 ///
 /// # Errors
 ///
@@ -140,45 +145,126 @@ pub fn read_configuration(
     files: &dyn FileSystem,
     root: &Path,
 ) -> Result<Configuration, LayoutError> {
-    let mut problems = Vec::new();
-    let project = read_file(
-        files,
-        root,
-        "project.toml",
-        ConfigKind::Project,
-        &mut problems,
-    )?;
-    let mut sources = Vec::new();
-    let directory = root.join("sources");
+    let mut read = read_files(files, root)?;
+    let project = read.project_problems;
+    let sources = read.broken.into_values().flatten();
+    let mut problems: Vec<ProjectError> = project.into_iter().chain(sources).collect();
+    problems.append(&mut read.schedule_problems);
+    match read.project {
+        Some(project) if problems.is_empty() => Ok(configuration(project, read.sources)),
+        _ => Err(LayoutError::Invalid(problems)),
+    }
+}
+
+/// The configuration of a project whose connections with an error are set apart, so that the
+/// others load (MG-REQ-0756.3).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Loadable {
+    /// The configuration, without the connections that have an error.
+    pub configuration: Configuration,
+    /// What is wrong in each other connection, by its name.
+    pub broken: BTreeMap<String, Vec<ProjectError>>,
+}
+
+/// Reads `project.toml` and every connection of the project at `root`, as
+/// [`read_configuration`] does, but an error of a connection stops that connection alone.
+///
+/// # Errors
+///
+/// Fails with [`LayoutError::Port`] and [`LayoutError::Schema`] as [`read_configuration`] does,
+/// and with [`LayoutError::Invalid`] for the problems of `project.toml`.
+pub fn read_loadable(files: &dyn FileSystem, root: &Path) -> Result<Loadable, LayoutError> {
+    let mut read = read_files(files, root)?;
+    let mut problems = read.project_problems;
+    if read.broken.is_empty() {
+        // A trigger can name a table of a connection that cannot be read.
+        problems.append(&mut read.schedule_problems);
+    }
+    let Some(project) = read.project.filter(|_| problems.is_empty()) else {
+        return Err(LayoutError::Invalid(problems));
+    };
+    let mut loadable = Loadable {
+        configuration: configuration(project, read.sources),
+        broken: read.broken,
+    };
+    let text = |path: &str| {
+        let bytes = files.read(&root.join(path)).ok()?;
+        Some(String::from_utf8_lossy(&bytes).into_owned())
+    };
+    for problem in loadable.configuration.repeated_tables(&text) {
+        let sources = &mut loadable.configuration.sources;
+        if let Some(index) = sources
+            .iter()
+            .position(|source| source.file.path == problem.path())
+        {
+            let source = sources.remove(index);
+            loadable
+                .broken
+                .entry(source.name)
+                .or_default()
+                .push(problem);
+        }
+    }
+    Ok(loadable)
+}
+
+/// The configuration of every environment.
+fn configuration(project: ConfigFile, sources: Vec<Source>) -> Configuration {
+    Configuration {
+        project,
+        sources,
+        own_store: None,
+        environment: None,
+    }
+}
+
+/// The configuration files of a project, and what is wrong in each.
+struct Files {
+    project: Option<ConfigFile>,
+    project_problems: Vec<ProjectError>,
+    /// The connections without an error.
+    sources: Vec<Source>,
+    broken: BTreeMap<String, Vec<ProjectError>>,
+    /// What is wrong in `[schedule]` and `[[triggers]]`.
+    schedule_problems: Vec<ProjectError>,
+}
+
+/// Reads and validates each configuration file of the project at `root`.
+fn read_files(files: &dyn FileSystem, root: &Path) -> Result<Files, LayoutError> {
+    let mut read = Files {
+        project: None,
+        project_problems: Vec::new(),
+        sources: Vec::new(),
+        broken: BTreeMap::new(),
+        schedule_problems: Vec::new(),
+    };
+    let problems = &mut read.project_problems;
+    let path = "code/project.toml";
+    read.project = read_file(files, root, path, ConfigKind::Project, problems)?;
+    let directory = root.join("code/sources");
     if files.exists(&directory)? {
         for entry in files.list_dir(&directory)? {
             let Some(name) = source_name(&entry) else {
                 continue;
             };
-            let path = format!("sources/{name}.toml");
-            if let Some(file) = read_file(files, root, &path, ConfigKind::Source, &mut problems)? {
-                sources.push(Source { name, file });
+            let path = format!("code/sources/{name}.toml");
+            let mut problems = Vec::new();
+            match read_file(files, root, &path, ConfigKind::Source, &mut problems)? {
+                Some(file) => read.sources.push(Source { name, file }),
+                None => {
+                    read.broken.insert(name, problems);
+                }
             }
         }
     }
-    let mut parameters = Parameters::default();
-    if let Some(project) = &project {
-        let text = files.read(&root.join("project.toml"))?;
+    if let Some(project) = &read.project {
+        let text = files.read(&root.join(path))?;
         let text = String::from_utf8_lossy(&text);
-        let mut found = Vec::new();
-        schedule::check(&text, &project.value, &sources, &mut found);
-        parameters = Parameters::read(&project.path, &text, &mut found);
-        sort_problems(&mut found);
-        problems.append(&mut found);
+        let found = &mut read.schedule_problems;
+        schedule::check(&text, &project.value, &read.sources, found);
+        sort_problems(found);
     }
-    match project {
-        Some(project) if problems.is_empty() => Ok(Configuration {
-            project,
-            sources,
-            parameters,
-        }),
-        _ => Err(LayoutError::Invalid(problems)),
-    }
+    Ok(read)
 }
 
 /// The stem of a `.toml` file of `sources/`.
@@ -258,9 +344,6 @@ fn parse(
     };
     schema::validate(kind, path, &converted, problems)?;
     duration::check(kind, path, text, &converted, problems);
-    if kind == ConfigKind::Project {
-        parameters::check(path, text, problems);
-    }
     reference::check(kind, path, &mut converted, problems);
     let canonical = mergus_contracts::canonical_json(&converted.value);
     Ok(Some(ConfigFile {

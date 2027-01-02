@@ -2,27 +2,30 @@
 //! publishes, or, for an entry copied from the `prod` manifest of another gold, in the gold of
 //! `prod` at the pin of the entry (MG-REQ-1202.1, MG-REQ-0234.3).
 
-use mergus_contracts::{Text, Told};
+use mergus_contracts::{Text, Told, text};
 use std::collections::BTreeSet;
-use std::path::Path;
 
 use mergus_adapter::VersionRef;
-use mergus_adapter_ducklake::DuckLakeSession;
-use mergus_catalog::PinnedTable;
-use mergus_contracts::generated::mergus_manifest_v1::{MergusManifest, Table};
-use mergus_ports::{
-    DuckLakeCatalog, SqlText, SqlValue, placed_elsewhere, quote_identifier, quote_qualified, sql,
+use mergus_adapter_ducklake::{
+    DuckLakeSession, STORE, SqlCatalog, manifest_location, qualified_table,
 };
-use mergus_project::{Configuration, ReadProject};
+use mergus_contracts::generated::mergus_manifest_v1::{MergusManifest, Table};
+use mergus_ports::{DuckLakeAccess, DuckLakeCatalog, SqlText, SqlValue, sql};
+use mergus_project::ReadProject;
 
 use super::documents::gold_columns;
-use super::failed;
-use super::gold::{self, GOLD_ALIAS, manifest_location, placed_today};
-use super::tables::{PlanTable, Start, published_names};
-use crate::{PROD_UNREADABLE, ProdUnreadable, PublicationStep, PublishError, prod_gold};
+use super::gold::placed_today;
+use super::tables::{PlanTable, Start};
+use super::{Stores, failed};
+use crate::freshness::published_names;
+use crate::{PROD_UNREADABLE, PinnedTable, ProdUnreadable, PublicationStep, PublishError};
 
 /// The name the gold of `prod` is attached as, when it is not the one published to.
 pub(super) const PROD_ALIAS: &str = "mergus_prod_gold";
+
+/// Where the rows of a table are, quoted, when the publication wrote them and did not commit them
+/// yet.
+pub(super) type Staged<'s> = &'s dyn Fn(&str) -> Option<SqlText>;
 
 /// Where one gold table is read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -39,7 +42,7 @@ impl<'t> Place<'t> {
     /// The table `physical` of the gold published to.
     pub(super) fn own(physical: &'t str) -> Self {
         Self {
-            alias: GOLD_ALIAS,
+            alias: STORE,
             physical,
             pin: None,
         }
@@ -66,55 +69,84 @@ impl<'t> Place<'t> {
 
     /// Its table, quoted, as a query names it.
     pub(super) fn relation(&self) -> SqlText {
-        quote_qualified(&[self.alias, self.physical])
+        qualified_table(self.alias, self.physical)
     }
 
-    /// How a session reads it by the logical `name`, in a publication of `version`.
-    pub(super) fn table(&self, name: &str, version: &VersionRef) -> PinnedTable {
+    /// How a session reads it by the logical `name`, in a publication of `version`, given where
+    /// the rows `staged` are.
+    pub(super) fn table(
+        &self,
+        name: &str,
+        version: &VersionRef,
+        staged: Staged<'_>,
+    ) -> PinnedTable {
         PinnedTable {
             name: name.to_owned(),
-            location: self.alias.to_owned(),
             table: self.physical.to_owned(),
             version: self.at(version),
+            staged: self.pin.is_none().then(|| staged(self.physical)).flatten(),
         }
+    }
+
+    /// What a query reads it from, with the values to bind: at its pin, else at `version`, whose
+    /// rows are those `staged` when it is the one that the publication is about to commit
+    /// (MG-REQ-0906.1); as it is now without a version.
+    ///
+    /// # Errors
+    ///
+    /// Fails, with a message, when the version is not a snapshot.
+    pub(super) fn source(
+        &self,
+        version: Option<&VersionRef>,
+        staged: Staged<'_>,
+    ) -> Result<(SqlText, Vec<SqlValue>), Text> {
+        let table = self.relation();
+        let Some(version) = self.pinned().or_else(|| version.cloned()) else {
+            return Ok((table, Vec::new()));
+        };
+        if version.is_next() {
+            return Ok((staged(self.physical).unwrap_or(table), Vec::new()));
+        }
+        let snapshot: i64 = version
+            .as_str()
+            .parse()
+            .map_err(|_| text!("publish-not-a-snapshot", version = version.as_str()))?;
+        let at = sql!("{table} AT (VERSION => ?)", table);
+        Ok((at, vec![SqlValue::Integer(snapshot)]))
     }
 }
 
 /// The gold of `prod`, when the run publishes to another one.
 pub(super) struct ProdGold {
-    /// Its location, which a failure to read it names.
-    location: String,
-    /// Its catalog, which [`Self::attach`] attaches as [`PROD_ALIAS`].
-    pub(super) catalog: DuckLakeCatalog,
+    /// The store of `prod`, whose name a failure to read it gives, attached as
+    /// [`PROD_ALIAS`].
+    store: SqlCatalog,
 }
 
 impl ProdGold {
-    /// The gold of `prod` that the run of the project at `root`, which publishes to `own`,
-    /// copies entries from, with the configuration of `every` environment and the
-    /// manifest `prod` they come from; `None` when it
-    /// copies none, or `own` is that gold.
-    pub(super) fn of(
-        (every, prod): (Option<&Configuration>, Option<&MergusManifest>),
-        root: &Path,
-        own: &DuckLakeCatalog,
-    ) -> Option<Self> {
-        let storage = prod_gold(every.filter(|_| prod.is_some())?)?;
-        let catalog = gold::catalog(root, &storage).ok()?;
-        (Path::new(&catalog.metadata) != Path::new(&own.metadata)).then(|| Self {
-            location: storage.location.clone(),
-            catalog,
-        })
+    /// The gold of `prod` that a run which publishes in `stores` copies the entries of the
+    /// manifest `prod` from; `None` when it copies none, or publishes in that store.
+    pub(super) fn of(prod: Option<&MergusManifest>, stores: &Stores) -> Option<Self> {
+        prod?;
+        let mut store = stores.prod.clone()?;
+        PROD_ALIAS.clone_into(&mut store.catalog.alias);
+        Some(Self { store })
+    }
+
+    /// The catalog of its store.
+    pub(super) fn catalog(&self) -> &DuckLakeCatalog {
+        &self.store.catalog
     }
 
     /// Its location in a manifest (MG-REQ-0254.8).
     pub(super) fn at(&self) -> String {
-        manifest_location(&self.catalog)
+        manifest_location(&self.store.catalog)
     }
 
     /// The manifest `prod`, whose tables are all in this gold, with the place it has today
     /// (MG-REQ-0530.2).
     pub(super) fn placed(&self, prod: &MergusManifest) -> MergusManifest {
-        placed_today(prod.clone(), &self.catalog)
+        placed_today(prod.clone(), &self.store.catalog)
     }
 
     /// `previous`, the current manifest of the environment that publishes to `own`, with the
@@ -145,8 +177,7 @@ impl ProdGold {
         entry.location == self.at()
     }
 
-    /// Attaches it on `session`, read-only: only `prod` writes to it. An encrypted one is read
-    /// as any other. Then finds each table of `places` that is in it at its pin.
+    /// Attaches it on `session`, read-only: only `prod` writes to it. Then finds each table of `places` that is in it at its pin.
     ///
     /// # Errors
     ///
@@ -156,26 +187,21 @@ impl ProdGold {
         session: &DuckLakeSession,
         places: impl Iterator<Item = Place<'t>>,
     ) -> Result<(), PublishError> {
-        let attach = sql!(
-            "ATTACH ? AS {alias} ({placed}, READ_ONLY)",
-            alias = quote_identifier(PROD_ALIAS),
-            placed = self.catalog.placed()
-        );
-        let params = [
-            SqlValue::Text(self.at()),
-            SqlValue::Text(self.catalog.data_path.clone()),
-        ];
         let unreadable = |reason: Text| {
-            let location = self.location.clone();
+            let location = self.store.name.clone();
             let message = ProdUnreadable { location, reason }.text();
             failed(PublicationStep::Tests, "gold", PROD_UNREADABLE, message)
         };
+        let access = DuckLakeAccess {
+            read_only: true,
+            snapshot: None,
+        };
         let mut connection = session.connection();
         connection
-            .execute(&attach, &params)
-            .map_err(|error| unreadable(placed_elsewhere(&self.catalog, error).text()))?;
+            .attach_ducklake(&self.store.catalog, &access)
+            .map_err(|error| unreadable(error.text()))?;
         for place in places.filter(|place| place.alias == PROD_ALIAS) {
-            gold_columns(connection.as_mut(), place, None).map_err(unreadable)?;
+            gold_columns(connection.as_mut(), place, None, &|_| None).map_err(unreadable)?;
         }
         Ok(())
     }
@@ -209,15 +235,15 @@ pub(super) fn left_out(
     };
     published_names(read)
         .into_iter()
-        .filter(|(_, name)| held(name) && !planned.iter().any(|table| &table.name == name))
-        .filter_map(|(model, name)| {
+        .filter(|name| held(name) && !planned.iter().any(|table| table.name == *name))
+        .filter_map(|name| {
             let entry = prod.tables.iter().find(|table| table.name == name)?;
             Some(PlanTable {
-                model: model.to_owned(),
-                name,
+                model: name.to_owned(),
+                name: name.to_owned(),
                 physical: entry.physical.clone(),
-                definition: entry.definition.clone().unwrap_or_default(),
-                fingerprint: entry.fingerprint.clone().unwrap_or_default(),
+                definition: entry.definition.clone()?,
+                fingerprint: entry.fingerprint.clone()?,
                 rows: None,
                 previous: Some(entry.clone()),
                 copied: true,

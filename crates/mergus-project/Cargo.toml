@@ -8,12 +8,16 @@ publish.workspace = true
 description = "Read and validate the project: files, `project.toml`, folder `mergus.toml`."
 
 [dependencies]
+# MG-REQ-0608.2: two names are one when their canonical composition is, whatever their case.
+icu_normalizer = "2.4.0"
 # MG-REQ-0733.1: the IANA time zone database, embedded at build time so that two machines read
 # a time alike (MG-REQ-0005); no system database and no environment variable is read.
 jiff = { version = "1.1.1", default-features = false, features = ["std", "tzdb-bundle-always"] }
 jsonschema = { version = "0.63.0", default-features = false }
 mergus-contracts = { version = "0.9.1", path = "../mergus-contracts" }
 mergus-ports = { path = "../mergus-ports" }
+# MG-REQ-0600.1: a declaration is YAML 1.2, read event by event with the line of each value.
+saphyr-parser = "0.5.0"
 serde_json = { version = "1.0.154", features = ["float_roundtrip"] }
 thiserror = "2.0.21"
 toml = { version = "=0.9.8", default-features = false, features = ["std", "parse", "serde"] }
@@ -22,6 +26,10 @@ toml = { version = "=0.9.8", default-features = false, features = ["std", "parse
 workspace = true
 
 [dev-dependencies]
+# MG-REQ-0604.1: a database of the tests, which counts what it is asked, takes rows of Arrow.
+arrow = { version = "60.2.0", default-features = false }
+# MG-REQ-0604: the tests that ask DuckDB of the release, and those that read files on disk.
+mergus-ports = { path = "../mergus-ports", features = ["real"] }
 mergus-sim = { path = "../mergus-sim" }
 # MG-REQ-0157: the round-trip tests of the parsers and serializers.
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }

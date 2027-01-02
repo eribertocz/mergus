@@ -1,5 +1,6 @@
 //! `mergus dev` (MG-REQ-1308) on simulated ports: each look of the command at the files is
 //! one step of a script that saves files, and ends with Ctrl-C.
+// size: one harness: a project that is saved while `dev` looks at it
 
 use mergus_contracts::Text;
 use std::cell::RefCell;
@@ -14,14 +15,14 @@ use mergus_sim::{ClockFaults, SimClock, SimFileSystem};
 
 use super::{ROOT, START, environment, on_a_project, project};
 use crate::commands::args;
-use crate::commands::dev::dev;
+use crate::commands::dev::{command, dev};
 use crate::commands::output::Output;
 use crate::commands::ports::Ports;
-use crate::commands::preview::{LastStep, Refresh};
+use crate::commands::preview::Refresh;
 use crate::commands::table::Command;
 use crate::{Call, CancelToken, CommandError, Diagnostic, Listener, Message, Outcome, Transcript};
 
-/// A valid `project.toml`.
+/// A valid `code/project.toml`.
 const PROJECT: &str = "name = \"sales\"\n";
 
 /// One step of a script: a file to save, or Ctrl-C.
@@ -111,7 +112,7 @@ impl Refresh for Asked {
         output: &mut Output<'_>,
     ) -> Result<Option<Vec<Diagnostic>>, CommandError> {
         self.asked.borrow_mut().push(model.to_owned());
-        if model == "slow" {
+        if model == "intermediate.slow" {
             self.computing.store(true, Ordering::SeqCst);
             let turns = (0..PATIENCE * 10).take_while(|_| !ports.cancel.is_cancelled());
             turns.for_each(|_| thread::yield_now());
@@ -130,16 +131,16 @@ impl Refresh for Asked {
 /// standard error.
 fn dev_while(files: &SimFileSystem, steps: &[Step]) -> (Vec<String>, String, String) {
     let asked = Asked::default();
-    let (stdout, stderr) = dev_showing(files, steps, &asked, &asked.computing);
+    let (stdout, stderr) = dev_showing(files, steps, Some(&asked), &asked.computing);
     (asked.asked.into_inner(), stdout, stderr)
 }
 
-/// Runs `dev` on `files`, with the previews of `preview`, while `steps` happen, those
+/// Runs `dev` on `files`, with the previews of `preview` or else its own, while `steps` happen, those
 /// during a preview once it is `computing`: standard output and standard error.
 fn dev_showing(
     files: &SimFileSystem,
     steps: &[Step],
-    preview: &dyn Refresh,
+    preview: Option<&dyn Refresh>,
     computing: &AtomicBool,
 ) -> (String, String) {
     let cancel = CancelToken::new();
@@ -168,7 +169,10 @@ fn dev_showing(
         let invocation = args::parse(&["dev".to_owned()]).unwrap();
         let of_output = (ports.clock, ports.files);
         let mut output = Output::new(Box::new(&mut lines), false, of_output, ports.random);
-        dev(&ports, &invocation, preview, &mut output).unwrap();
+        match preview {
+            Some(preview) => dev(&ports, &invocation, preview, &mut output).unwrap(),
+            None => assert_eq!(command(&ports, &invocation, &mut output).unwrap(), []),
+        }
     });
     (lines.stdout, lines.stderr)
 }
@@ -215,9 +219,18 @@ impl Listener for Lines {
 /// A project with two models, one of them published.
 fn two_models() -> SimFileSystem {
     project(&[
-        ("project.toml", PROJECT),
-        ("models/orders.sql", "SELECT 1 AS id"),
-        ("models/slow.sql", "SELECT 2 AS id"),
+        ("code/project.toml", PROJECT),
+        (
+            "code/models/orders.model.yaml",
+            "pauta: 1\nname: intermediate.orders\ncode: {duckdb: orders.sql}\n\
+             columns: {id: int32}\n",
+        ),
+        ("code/models/orders.sql", "SELECT 1 AS id"),
+        (
+            "code/models/slow.model.yaml",
+            "pauta: 1\nname: intermediate.slow\ncode: {duckdb: slow.sql}\ncolumns: {id: int32}\n",
+        ),
+        ("code/models/slow.sql", "SELECT 2 AS id"),
     ])
 }
 
@@ -231,6 +244,11 @@ fn everything(files: &SimFileSystem, dir: &Path, found: &mut Vec<(String, Vec<u8
     }
 }
 
+/// The declaration of a model that reads that of [`two_models`].
+const ADDED: &str = "pauta: 1\nname: intermediate.added\ninputs: {orders: intermediate.orders}\n\
+                     code: {duckdb: added.sql}\ncolumns: {id: int32}\n";
+
+// size: one session of `dev`, save by save
 #[test]
 fn mg_req_1308_dev_revalidates_and_never_publishes() {
     let files = two_models();
@@ -239,25 +257,37 @@ fn mg_req_1308_dev_revalidates_and_never_publishes() {
         &[
             // Nothing to show: a file that is no model, then an error.
             Step::Save("notes.txt", "not of the project"),
-            Step::Save("project.toml", "name = \"sales\"\n# saved\n"),
-            Step::Save("models/orders.sql", "SELEC 1 AS id"),
+            Step::Save("code/project.toml", "name = \"sales\"\n# saved\n"),
+            Step::Save("code/models/orders.sql", "SELEC 1 AS id"),
             // The error is gone: the model saved is shown.
-            Step::Save("models/orders.sql", "SELECT 10 AS id"),
-            Step::Save("models/added.sql", "SELECT id FROM orders"),
-            Step::Delete("models/added.sql"),
-            Step::Delete("models/slow.sql"),
+            Step::Save("code/models/orders.sql", "SELECT 10 AS id"),
+            // A model and its declaration, saved one after the other, and gone.
+            Step::Save("code/models/added.model.yaml", ADDED),
+            Step::Save("code/models/added.sql", "SELECT id FROM orders"),
+            Step::Delete("code/models/added.model.yaml"),
+            Step::Delete("code/models/added.sql"),
             Step::Interrupt,
         ],
     );
-    assert_eq!(asked, ["orders", "added"], "{stdout}{stderr}");
+    assert_eq!(
+        asked,
+        ["intermediate.orders", "intermediate.added"],
+        "{stdout}{stderr}"
+    );
     assert_eq!(
         stdout,
-        "2 models: no errors\n2 models: no errors\n2 models: no errors\npreview of orders\n\
-         3 models: no errors\npreview of added\n2 models: no errors\n\
-          1 model: no errors\n"
+        "2 models: no errors\n2 models: no errors\n2 models: no errors\npreview of \
+         intermediate.orders\n3 models: no errors\npreview of intermediate.added\n2 models: no errors\n"
     );
-    assert_eq!(stderr.matches("error[").count(), 1, "{stderr}");
-    assert!(stderr.contains("models/orders.sql"), "{stderr}");
+    // The declaration came before its code, and went before it.
+    let codes = ["error[MG-0658]", "error[MG-0662]"];
+    let told = codes.map(|code| stderr.matches(code).count());
+    assert_eq!(
+        (stderr.matches("error[").count(), told),
+        (3, [1, 1]),
+        "{stderr}"
+    );
+    assert!(stderr.contains("code/models/orders.sql"), "{stderr}");
     // It never publishes, loads nothing and leaves nothing.
     let mut left = Vec::new();
     everything(&files, Path::new(ROOT), &mut left);
@@ -265,9 +295,12 @@ fn mg_req_1308_dev_revalidates_and_never_publishes() {
     assert_eq!(
         names,
         [
-            "/work/sales/models/orders.sql",
+            "/work/sales/code/models/orders.model.yaml",
+            "/work/sales/code/models/orders.sql",
+            "/work/sales/code/models/slow.model.yaml",
+            "/work/sales/code/models/slow.sql",
+            "/work/sales/code/project.toml",
             "/work/sales/notes.txt",
-            "/work/sales/project.toml",
         ]
     );
 }
@@ -279,11 +312,15 @@ fn mg_req_1308_2_ctrl_c_cancels_the_preview() {
     let (asked, stdout, stderr) = dev_while(
         &files,
         &[
-            Step::Save("models/slow.sql", "SELECT 20 AS id"),
+            Step::Save("code/models/slow.sql", "SELECT 20 AS id"),
             Step::Interrupt,
         ],
     );
-    assert_eq!(asked, ["slow", "cancelled"], "{stdout}{stderr}");
+    assert_eq!(
+        asked,
+        ["intermediate.slow", "cancelled"],
+        "{stdout}{stderr}"
+    );
     assert_eq!(stderr, "");
 }
 
@@ -295,14 +332,20 @@ fn mg_req_1308_a_save_during_a_preview_is_checked_at_once() {
     let (asked, stdout, stderr) = dev_while(
         &files,
         &[
-            Step::Save("models/slow.sql", "SELECT 20 AS id"),
-            Step::Save("models/orders.sql", "SELECT 10 AS id"),
+            Step::Save("code/models/slow.sql", "SELECT 20 AS id"),
+            Step::Save("code/models/orders.sql", "SELECT 10 AS id"),
             Step::Interrupt,
         ],
     );
     assert_eq!(
         asked,
-        ["slow", "cancelled", "orders", "slow", "cancelled"],
+        [
+            "intermediate.slow",
+            "cancelled",
+            "intermediate.orders",
+            "intermediate.slow",
+            "cancelled"
+        ],
         "{stdout}{stderr}"
     );
 }
@@ -310,10 +353,10 @@ fn mg_req_1308_a_save_during_a_preview_is_checked_at_once() {
 /// An environment the project no longer declares is an error like any other.
 #[test]
 fn mg_req_1308_an_error_keeps_the_command_watching() {
-    let files = project(&[("project.toml", "name = 1\n")]);
+    let files = project(&[("code/project.toml", "name = 1\n")]);
     let (asked, stdout, stderr) = dev_while(
         &files,
-        &[Step::Save("project.toml", PROJECT), Step::Interrupt],
+        &[Step::Save("code/project.toml", PROJECT), Step::Interrupt],
     );
     assert!(asked.is_empty());
     assert_eq!(stdout, "0 models: no errors\n");
@@ -331,7 +374,10 @@ fn mg_req_1541_2_dev_checks_the_state_version() {
 /// The file an editor keeps beside an open one is no save.
 #[test]
 fn mg_req_1308_a_hidden_file_is_no_save() {
-    let steps = [Step::Save("models/.orders.swp", "open"), Step::Interrupt];
+    let steps = [
+        Step::Save("code/models/.orders.swp", "open"),
+        Step::Interrupt,
+    ];
     let (_, stdout, stderr) = dev_while(&two_models(), &steps);
     assert_eq!(
         (stdout.as_str(), stderr.as_str()),
@@ -342,17 +388,27 @@ fn mg_req_1308_a_hidden_file_is_no_save() {
 /// MG-REQ-1308: stage 4 is checked too: a gate that blocks a run blocks here.
 #[test]
 fn mg_req_1308_a_blocking_gate_is_shown() {
-    let model = "models/gold/sales/orders.sql";
+    let model = "code/models/gold/sales/orders.sql";
     let files = project(&[
-        ("project.toml", PROJECT),
+        ("code/project.toml", PROJECT),
         (
-            "sources/erp.toml",
+            "code/sources/erp.toml",
             "kind = \"database\"\nconnection = { secret = \"erp\" }\n[tables.orders]\n\
              [pii]\n\"orders.email\" = { allow = true, reason = \"seen\" }\n",
         ),
-        (model, "SELECT 1 AS id"),
+        (
+            "code/sources/orders.model.yaml",
+            "pauta: 1\nname: raw.orders\nexternal: true\n\
+             columns: {id: int64, email: {type: string, personal_data: true}}\n",
+        ),
+        (
+            "code/models/gold/sales/orders.model.yaml",
+            "pauta: 1\nname: gold.sales.orders\ninputs: {orders: raw.orders}\n\
+             code: {duckdb: orders.sql}\ncolumns: {mail: string}\n",
+        ),
+        (model, "SELECT 'x' AS mail FROM orders"),
     ]);
-    let saved = Step::Save(model, "SELECT email FROM raw.erp__orders");
+    let saved = Step::Save(model, "SELECT email AS mail FROM orders");
     let (asked, stdout, stderr) = dev_while(&files, &[saved, Step::Interrupt]);
     assert!(asked.is_empty(), "{asked:?}");
     assert_eq!(stdout, "1 model: no errors\n");
@@ -362,14 +418,12 @@ fn mg_req_1308_a_blocking_gate_is_shown() {
 /// The last step of each saved model is shown, or why it cannot be.
 #[test]
 fn mg_req_1308_the_last_step_of_a_saved_model_is_shown() {
-    let invocation = args::parse(&["dev".to_owned()]).unwrap();
     let steps = [
-        Step::Save("models/orders.sql", "SELECT 10 AS id"),
-        Step::Save("models/orders.sql", "SELECT error('no orders') AS id"),
+        Step::Save("code/models/orders.sql", "SELECT 10 AS id"),
+        Step::Save("code/models/orders.sql", "SELECT error('no orders') AS id"),
         Step::Interrupt,
     ];
-    let preview = LastStep::new(&invocation);
-    let (stdout, stderr) = dev_showing(&two_models(), &steps, &preview, &AtomicBool::default());
+    let (stdout, stderr) = dev_showing(&two_models(), &steps, None, &AtomicBool::default());
     assert_eq!(stdout.matches("rows: ").count(), 1, "{stdout}");
     assert!(stdout.contains("10"), "{stdout}");
     assert_eq!(stderr.matches("error[").count(), 1, "{stderr}");

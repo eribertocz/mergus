@@ -24,7 +24,7 @@ thiserror = "2.0.21"
 [lints]
 workspace = true
 
-# The tests write a real `ops.duckdb` in a temporary directory.
+# The tests write real operations in a temporary directory.
 # Dev-dependencies are not linked into other crates (MG-REQ-0126.5).
 [dev-dependencies]
 mergus-ports = { path = "../mergus-ports", features = ["real"] }

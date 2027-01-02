@@ -24,8 +24,10 @@ fn redacted_text(catalogs: Vec<SqlCatalog>, in_place: InPlace, message: &Text) -
         database: &database,
         files: &files,
         sql: SqlText::default(),
-        params: Vec::new(),
-        macros: Vec::new(),
+        shaped: None,
+        path: None,
+        personal: false,
+        reads: Vec::new(),
         inputs: Vec::new(),
         catalogs,
         in_place,
@@ -59,42 +61,48 @@ fn a_query_over_a_postgres_source_does_not_show_its_connection() {
 }
 
 #[test]
-fn the_raw_catalog_alias_is_shown_as_raw() {
+fn the_schema_raw_of_the_store_is_shown_as_raw() {
     let catalog = SqlCatalog {
         catalog: DuckLakeCatalog {
-            alias: "mergus_raw".to_owned(),
-            metadata: "raw.ducklake".to_owned(),
-            data_path: "raw.files".to_owned(),
+            alias: "mergus_store".to_owned(),
+            metadata: "warehouse/catalog.sqlite".to_owned(),
+            data_path: "data".to_owned(),
+            encrypted: false,
+            writer: None,
         },
-        name: "raw.ducklake".to_owned(),
+        name: "warehouse/catalog.sqlite".to_owned(),
+        snapshot: None,
     };
-    let message = "Catalog Error: Table with name t does not exist in mergus_raw.main";
+    let message = "Catalog Error: Table with name t does not exist in mergus_store.raw";
     assert_eq!(
         redacted(vec![catalog], InPlace::default(), message),
-        "Catalog Error: Table with name t does not exist in raw.main"
+        "Catalog Error: Table with name t does not exist in raw"
     );
 }
 
 #[test]
-fn mg_req_0515_2_only_a_catalog_not_attached_is_named_by_its_name() {
+fn mg_req_0532_only_a_catalog_not_attached_is_named_by_its_name() {
     let catalog = || SqlCatalog {
         catalog: DuckLakeCatalog {
-            alias: "mergus_raw".to_owned(),
-            metadata: "raw.metadata".to_owned(),
-            data_path: "raw.files".to_owned(),
+            alias: "mergus_store".to_owned(),
+            metadata: "sqlite:/p/catalog.sqlite".to_owned(),
+            data_path: "data".to_owned(),
+            encrypted: false,
+            writer: None,
         },
-        name: "raw.ducklake".to_owned(),
+        name: "warehouse/catalog.sqlite".to_owned(),
+        snapshot: None,
     };
     let shown = |name: &'static str| {
         let message = Text::new("command-hint-use")
             .with("closest", "x")
-            .with(name, "mergus_raw");
+            .with(name, "mergus_store.raw");
         redacted_text(vec![catalog()], InPlace::default(), &message)
     };
     assert_eq!(shown("closest"), "Use `raw`.");
-    let message = Text::new("engine-duckdb-the-catalog").with(super::CATALOG, "mergus_raw");
+    let message = Text::new("engine-duckdb-the-catalog").with(super::CATALOG, "mergus_store");
     let shown = redacted_text(vec![catalog()], InPlace::default(), &message);
-    assert!(shown.contains("raw.ducklake"), "{shown}");
+    assert!(shown.contains("warehouse/catalog.sqlite"), "{shown}");
 }
 
 #[test]

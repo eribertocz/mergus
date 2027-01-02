@@ -5,28 +5,32 @@
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
-use mergus_adapter_ducklake::{Catalog, Zone, ZoneStorage, zone_storage};
+use mergus_adapter_ducklake::{STORE, qualified_table, store_catalog};
 use mergus_contracts::generated::mergus_manifest_v1::{MergusManifest, PinKind, Table};
 use mergus_contracts::{Diagnostic, Text, text};
 use mergus_ports::{
-    Database, DatabaseConnection, DatabaseLocation, Extension, FileSystem, PortError, SqlValue,
-    message, quote_qualified, sql,
+    Database, DatabaseConnection, DatabaseLocation, DuckLakeAccess, DuckLakeCatalog, Extension,
+    FileSystem, PortError, SqlValue, message, quote_literal, sql,
 };
-use mergus_project::Configuration;
+use mergus_project::{Catalog, Warehouse};
 
 use crate::UpkeepPorts;
 
 /// The code of a table version that cannot be read (MG-REQ-1551.4).
 const UNREADABLE: &str = "MG-1503";
 
-/// The name the gold catalog is attached as.
-const GOLD: &str = "gold";
-
 /// Why the catalog of a copy cannot be read.
-struct Unread {
-    reason: Text,
+pub(crate) struct Unread {
+    pub(crate) reason: Text,
     /// Whether it is the cache that lacks something, and not the copy.
     cache: bool,
+}
+
+impl Unread {
+    /// What to do: some command reads the gold, and fetches the extension.
+    pub(crate) fn hint(&self) -> Option<Text> {
+        self.cache.then(|| text!("upkeep-fetch-extension"))
+    }
 }
 
 impl From<Text> for Unread {
@@ -38,14 +42,15 @@ impl From<Text> for Unread {
     }
 }
 
-/// The files DuckDB or SQLite keep beside a database, with changes that belong to it.
-const BESIDE: [&str; 2] = [".wal", "-wal"];
+/// The end of the name of the file that SQLite keeps beside a database, with changes that belong to
+/// it.
+const BESIDE: &str = "-wal";
 
 /// The finding of each table that `manifest`, the current one of an environment whose
-/// configuration is `seen`, pins at a version the copy cannot read.
+/// store is `warehouse`, pins at a version the copy cannot read.
 pub(crate) fn unreadable(
     ports: UpkeepPorts<'_>,
-    seen: &Configuration,
+    warehouse: &Warehouse,
     manifest: &MergusManifest,
     scratch: &Path,
 ) -> Vec<Diagnostic> {
@@ -69,8 +74,7 @@ pub(crate) fn unreadable(
             ),
         )
     };
-    let encrypted = pinned.iter().any(|(table, _)| table.encrypted);
-    match attached(ports, seen, encrypted, &scratch.join(&manifest.manifest_id)) {
+    match attached(ports, warehouse, &scratch.join(&manifest.manifest_id)) {
         Ok(mut connection) => pinned
             .iter()
             .filter_map(|(table, snapshot)| {
@@ -82,10 +86,7 @@ pub(crate) fn unreadable(
             .iter()
             .map(|(table, _)| {
                 let mut found = finding(table, unread.reason.clone());
-                if unread.cache {
-                    // Some command reads the gold: it fetches the extension.
-                    found.hint = Some(text!("upkeep-fetch-extension"));
-                }
+                found.hint = unread.hint().or(found.hint);
                 found
             })
             .collect(),
@@ -101,25 +102,23 @@ fn rows(
     let version: i64 = snapshot
         .parse()
         .map_err(|_| text!("upkeep-not-a-snapshot", snapshot))?;
-    let table = quote_qualified(&[GOLD, physical]);
+    let table = qualified_table(STORE, physical);
     let sql = sql!("SELECT * FROM {table} AT (VERSION => ?)", table);
     connection
         .query_arrow_each(&sql, &[SqlValue::Integer(version)], &mut |_| Ok(()))
         .map_err(|error| error.text())
 }
 
-/// A connection where the gold catalog of `seen` is attached, from a copy of its file in
+/// A connection where the store of `warehouse` is attached, from a copy of its file in
 /// `scratch`: attaching a DuckLake catalog may write to it.
 fn attached(
     ports: UpkeepPorts<'_>,
-    seen: &Configuration,
-    encrypted: bool,
+    warehouse: &Warehouse,
     scratch: &Path,
 ) -> Result<Box<dyn DatabaseConnection>, Unread> {
-    let gold = zone_storage(seen)
-        .into_iter()
-        .find(|storage| storage.zone == Zone::Gold)
-        .ok_or_else(|| text!("upkeep-no-gold"))?;
+    let Catalog::Sqlite { file } = &warehouse.catalog else {
+        return Err(text!("upkeep-no-catalog").into());
+    };
     let database = ports.database.ok_or_else(|| Unread {
         reason: text!("upkeep-no-cache"),
         cache: true,
@@ -131,55 +130,60 @@ fn attached(
         .connect(&DatabaseLocation::InMemory)
         .map_err(said)?;
     // The files of an encrypted catalog are read with the crypto module of `httpfs`.
-    let mut extensions = vec![Extension::DuckLake];
-    if encrypted {
+    let mut extensions = vec![Extension::Sqlite, Extension::DuckLake];
+    if warehouse.encrypted {
         extensions.push(Extension::Httpfs);
     }
     for extension in extensions {
         load_cached(connection.as_mut(), extension)?;
     }
-    let (file, metadata): (_, fn(PathBuf) -> Catalog) = match &gold.catalog {
-        Catalog::DuckDb { file } => (file, |path| Catalog::DuckDb { file: shown(&path) }),
-        Catalog::Sqlite { file } => (file, |path| Catalog::Sqlite { file: shown(&path) }),
-        Catalog::Postgres { .. } => {
-            return Err(text!("upkeep-no-catalog").into());
-        }
+    let copied = duplicate(ports.files, file, scratch).map_err(said)?;
+    let copied = Warehouse {
+        catalog: Catalog::Sqlite { file: copied },
+        ..warehouse.clone()
     };
-    let copied = duplicate(ports.files, Path::new(file), scratch).map_err(said)?;
-    let metadata = metadata(copied)
-        .attach(None)
-        .ok_or_else(|| text!("upkeep-no-attach-string"))?;
-    attach(connection.as_mut(), metadata, &gold).map_err(said)?;
+    let catalog = store_catalog(&copied, None).ok_or_else(|| text!("upkeep-no-catalog"))?;
+    placed_here(connection.as_mut(), &catalog).map_err(said)?;
+    let access = DuckLakeAccess {
+        read_only: true,
+        snapshot: None,
+    };
+    connection
+        .attach_ducklake(&catalog, &access)
+        .map_err(said)?;
     Ok(connection)
 }
 
-/// Attaches the catalog `metadata` with the data path of `gold` in the copy: the catalog
-/// keeps the one the data had where it was copied from.
-fn attach(
+/// Writes in `catalog`, a copy of the file of a store, where the data of that store is today: it
+/// remembers the place the data had where it was copied from.
+fn placed_here(
     connection: &mut dyn DatabaseConnection,
-    metadata: String,
-    gold: &ZoneStorage,
+    catalog: &DuckLakeCatalog,
 ) -> Result<(), PortError> {
-    let mut data_path = gold.data_path.clone();
-    if !data_path.ends_with('/') {
-        data_path.push('/');
-    }
-    // The alias is `GOLD`.
-    let sql = sql!("ATTACH ? AS gold (DATA_PATH ?, OVERRIDE_DATA_PATH true)");
-    let params = [SqlValue::Text(metadata), SqlValue::Text(data_path)];
-    connection.execute(&sql, &params).map(|_| ())
+    let file = quote_literal(catalog.sqlite().unwrap_or_default());
+    connection.execute(&sql!("ATTACH {file} AS copied (TYPE sqlite)", file), &[])?;
+    let place = [SqlValue::Text(catalog.written_data_path())];
+    connection.execute(
+        &sql!("UPDATE copied.ducklake_metadata SET value = ? WHERE key = 'data_path'"),
+        &place,
+    )?;
+    connection.execute(&sql!("DETACH copied"), &[]).map(|_| ())
 }
 
 /// Loads `extension` when the cache holds it; nothing is ever downloaded (MG-REQ-1551.7).
-fn load_cached(
+pub(crate) fn load_cached(
     connection: &mut dyn DatabaseConnection,
     extension: Extension,
 ) -> Result<(), Unread> {
     let name = extension.name();
     let installed = connection
         .query_arrow(
-            &sql!("SELECT 1 FROM duckdb_extensions() WHERE extension_name = ? AND installed"),
-            &[SqlValue::Text(name.to_owned())],
+            // DuckDB lists `sqlite` as `sqlite_scanner`, with that name among its aliases.
+            &sql!(
+                "SELECT 1 FROM duckdb_extensions() \
+                 WHERE (extension_name = ? OR list_contains(aliases, ?)) AND installed"
+            ),
+            &[name, name].map(|name| SqlValue::Text(name.to_owned())),
         )
         .map_err(|error| error.text::<Text, _>())?;
     if installed.iter().all(|batch| batch.num_rows() == 0) {
@@ -207,11 +211,9 @@ pub(crate) fn duplicate(
     files.create_dir_all(directory)?;
     let copy = directory.join(path.file_name().unwrap_or_default());
     copy_file(files, path, &copy)?;
-    for suffix in BESIDE {
-        let beside = with_suffix(path, suffix);
-        if files.exists(&beside)? {
-            copy_file(files, &beside, &with_suffix(&copy, suffix))?;
-        }
+    let beside = with_suffix(path, BESIDE);
+    if files.exists(&beside)? {
+        copy_file(files, &beside, &with_suffix(&copy, BESIDE))?;
     }
     Ok(copy)
 }
@@ -231,8 +233,4 @@ fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
     let mut name = path.as_os_str().to_owned();
     name.push(suffix);
     PathBuf::from(name)
-}
-
-fn shown(path: &Path) -> String {
-    path.display().to_string()
 }

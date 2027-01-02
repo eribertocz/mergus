@@ -1,0 +1,32 @@
+{
+  "contract": "mergus_events",
+  "contract_version": 1,
+  "run_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+  "timestamp": "2026-11-22T23:15:14.123Z",
+  "type": "run_finished",
+  "sequence": 3,
+  "status": "succeeded",
+  "exit_code": 0,
+  "retryable": false,
+  "duration_ms": 12,
+  "result": {
+    "table_renamed": {
+      "from": "raw.sales",
+      "to": "raw.tickets",
+      "rows": 1200,
+      "changes": 4100,
+      "readers": [
+        "gold.daily"
+      ],
+      "lines": [
+        {
+          "file": "code/models/daily.model.yaml",
+          "line": 3,
+          "before": "inputs: {s: raw.sales}",
+          "after": "inputs: {s: raw.tickets}"
+        }
+      ],
+      "renamed": true
+    }
+  }
+}

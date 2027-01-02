@@ -28,17 +28,20 @@ Stage 6: judge the candidates and publish gold, catalog and manifest.
   omitted from the results `catalog_state` lists and reported as an `MG-0210` warning (exit
   code 0) naming the check, its relation and the cause; the rest still run (MG-REQ-0235).
   With `Stage6::strict_integrity`, from `strict_integrity` of `project.toml`, a check that
-  returned rows stops `publish` after step 3 with `MG-0805` (exit code 2), naming each
+  returned rows stops `publish` before the transaction with `MG-0805` (exit code 2), naming each
   failed check, its relation and its row count; an omitted check never blocks (MG-REQ-0805).
 - Asserts INV-01 before the manifest is written: the manifest has one entry per table of the
-  plan, and every table and catalog read at a version is read at the version committed in
-  step 2. A violation stops `publish` with `PublishError::Invariant`, `MG-1304`, an internal
+  plan, and every table and catalog read at a version is read at the version of the
+  transaction. A violation stops `publish` with `PublishError::Invariant`, `MG-1304`, an internal
   error, and nothing is published (MG-REQ-0140). The invariants of publication run under the
   simulator in `tests/invariants/` (MG-REQ-0140, MG-REQ-0706, MG-REQ-0147, MG-REQ-0144,
   MG-REQ-0525).
 - Publishes a run with `publish_run` (MG-REQ-0719), or its documents and tables with `publish`:
-  the eight steps of MG-REQ-0901 in order, the pointer last, so a run publishes every table
-  or none (MG-REQ-0902).
+  the tests, the summaries and the checks on the candidates, one transaction that only copies, then
+  the documents, the manifest and the pointer, so a run publishes every table or none
+  (MG-REQ-0901, MG-REQ-0906).
+- Ends with `finish_left` a publication that stopped between its commit and its pointer: the
+  version of the store holds its documents (MG-REQ-0906.4).
 - Holds the publisher lease of an environment with `acquire`: renewed while the run lives,
   checked at the pointer, and taken over only when its holder is dead (MG-REQ-0734).
 - Judges the freshness of each gold table with `judge` (MG-REQ-0731) and stores it in the

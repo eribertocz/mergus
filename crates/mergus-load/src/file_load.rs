@@ -1,13 +1,13 @@
-//! A load of one file table: each file read is one commit to `__changes`, the last commit
-//! changes the current table by file, and only then are the load's `ops.loads` row and its
-//! `ops.load_files` rows written (MG-REQ-0453 to MG-REQ-0459).
+//! A load of one file table: each file read is a part in the work folder, and one commit adds
+//! them all to `__changes`, changes the current table by file and writes the load's
+//! `mergus.loads` row and its `mergus.load_files` rows (MG-REQ-0453 to MG-REQ-0459, MG-REQ-0469).
 
 use mergus_contracts::Text;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use arrow::array::RecordBatch;
-use mergus_adapter::{StorageAdapter, VersionRef};
+use mergus_adapter::VersionRef;
 use mergus_ports::{Database, FileSystem};
 use mergus_project::Source;
 use mergus_security::PiiKey;
@@ -23,13 +23,13 @@ use crate::file_plan::{Action, plan};
 use crate::file_read::{Ctx, finish, read_files};
 use crate::file_registry::{FileRecord, PathState, recorded_files};
 use crate::file_rows::{FILE_COLUMNS, RawTypes, held_types};
-use crate::file_step::{FileStep, fail, unfinished};
+use crate::file_step::{FileStep, fail};
 use crate::held::{HeldColumn, PassedColumn};
 use crate::mask::read_whole;
-use crate::raw_reads::{after_load, columns_at, rows_at};
+use crate::raw_reads::columns_at;
 use crate::raw_rows::METADATA;
-use crate::registry_read::{TableLoads, table_loads};
-use crate::{LoadMode, RAW_ALIAS, RawError, Stores};
+use crate::registry_read::{TableLoads, loads_of};
+use crate::{LoadMode, RawError, Stores};
 
 /// One file table to load.
 #[derive(Clone, Debug)]
@@ -46,9 +46,7 @@ pub struct FileLoad<'a> {
     /// read with fewer columns, the key always among them (MG-REQ-0454.3, MG-REQ-0404).
     pub projection: Option<&'a [String]>,
     /// The latest version of raw; `None` before its first commit.
-    pub raw_version: Option<VersionRef>,
-    /// The latest version of the ops store; `None` before its first commit.
-    pub ops_version: Option<VersionRef>,
+    pub version: Option<VersionRef>,
     /// The key of the pseudonyms, resolved once per run; `None` when the run resolved none
     /// (MG-REQ-1033.1).
     pub pii_key: Option<&'a PiiKey>,
@@ -67,19 +65,17 @@ pub struct FilePorts<'a> {
 /// What a file load did.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FileOutcome {
-    /// The load id, that of the unfinished load it resumed if any (MG-REQ-0453.4).
+    /// The load id, that of the unfinished load it went on from if any (MG-REQ-0453.4).
     pub load_id: String,
-    /// Whether it resumed an unfinished load.
+    /// Whether it went on from the files an unfinished load read.
     pub resumed: bool,
     /// Its `mode`: `full` for the table's first load, `incremental` after (MG-REQ-0453.6).
     pub mode: LoadMode,
-    /// The latest version of raw after the load.
-    pub raw_version: Option<VersionRef>,
-    /// The version of the commit of its registry rows.
-    pub ops_version: VersionRef,
+    /// The version of the store after the load.
+    pub version: VersionRef,
     /// The rows read.
     pub rows: i64,
-    /// Its rows of `ops.load_files`, in the order of their paths (MG-REQ-0458).
+    /// Its rows of `mergus.load_files`, in the order of their paths (MG-REQ-0458).
     pub files: Vec<FileRecord>,
     /// Each duplicate, with the path it duplicates, for the report (MG-REQ-0453.3).
     pub duplicates: Vec<(String, String)>,
@@ -103,33 +99,34 @@ pub struct FileOutcome {
     pub unread_sheets: Vec<(String, String)>,
 }
 
-/// Loads the file table `load.table` into raw and records it in `ops.loads` and
-/// `ops.load_files`.
+/// Loads the file table `load.table` into raw and records it in `mergus.loads` and
+/// `mergus.load_files`.
 ///
 /// - A listed file whose path, size and modification time equal its latest recorded row is
 ///   not opened; any other is hashed, and read only when its content is not loaded: a hash
 ///   recorded for its path is a touched file, one of another current file a duplicate
 ///   (MG-REQ-0453.1 to .3).
-/// - Each file read is one commit to `__changes`; an interrupted load resumes with the same
-///   load id and skips the files it committed (MG-REQ-0453.4). A file that changed while it
-///   was read fails the table with `MG-0416` before its rows are committed (MG-REQ-0453.5).
+/// - Each file read is a part in `stores.parts`; an interrupted load goes on with the same load
+///   id and does not read again the files it kept whose bytes are the same (MG-REQ-0453.4). A
+///   file that changed while it was read fails the table with `MG-0416` before its rows are kept
+///   (MG-REQ-0453.5).
 /// - Files are read by DuckDB, strictly, through a connection limited to the location
 ///   (MG-REQ-0454); types are inferred on the first load and held after (MG-REQ-0456).
-/// - The last commit changes the current table by file (MG-REQ-0457): only the rows of the
-///   files the load read or that left, or of their keys (MG-REQ-0460.4).
+/// - One commit adds the rows of the files to `__changes` and changes the current table by file
+///   (MG-REQ-0469, MG-REQ-0457): only the rows of the files the load read or that left, or of
+///   their keys (MG-REQ-0460.4).
 /// - The `[pii]` decisions of the table apply from the first load (MG-REQ-1031): a blocked
 ///   column is not read and is absent from raw, a pseudonymized one is read as `VARCHAR` and
 ///   replaced by its pseudonyms with `load.pii_key` (MG-REQ-1033) before raw is written. A
 ///   decided column a file lacks stops the table with `MG-1005`.
 /// - A raw column the load adds, with no decision, passes through the PII detector
 ///   (MG-REQ-0406.5): one its name flags is not read; one the first 100 non-null values of
-///   the files read flag, read ahead before any file is committed, is left out of raw. Each
+///   the files read flag, read ahead before any file is kept, is left out of raw. Each
 ///   column held is an `MG-1008` warning of the outcome; each that passes a report line, but
 ///   at the table's first load.
 ///
-/// A load that fails before any commit is recorded as `failed` with its code; one that fails
-/// later is left unfinished for the next load to resume, except a repeated key, recorded
-/// `failed` with `MG-0504`.
+/// A load that fails is recorded as `failed` with its code, in a commit of its own, and changes
+/// nothing else in the store. A repeated key, `MG-0504`, makes the next load begin again.
 ///
 /// # Errors
 ///
@@ -149,23 +146,21 @@ pub fn load_files(
             source_name: load.source.name.clone(),
             table: load.table.name.clone(),
         })?;
-    let names = load.table.raw(&load.source.name);
-    let changes = in_catalog(&names.changes);
-    let ops = load.ops_version.as_ref();
+    let names = load.table.raw();
+    let changes = names.changes;
+    let ops = load.version.as_ref();
     let loads = ops.map_or(Ok(TableLoads::default()), |version| {
-        registry(stores.ops, version, load)
+        loads_of(stores.store, version, &load.source.name, load.table)
     })?;
     let (states, recorded) = recorded(stores, load, &loads)?;
     // Its columns only: the rows are read by load and by file (MG-REQ-0460).
-    let version = load.raw_version.as_ref();
-    let history = columns_at(stores.raw, &changes, version)?;
-    let last = loads.recorded.last().cloned().unwrap_or_default();
-    let resume = rows_at(stores.raw, &changes, version, Some(&after_load(&last)))?
-        .map_or(Ok(None), |rows| unfinished(rows, &loads.recorded))?;
-    let step = FileStep::new(stores, load, mode_after(&loads), (resume, &last));
+    let version = load.version.as_ref();
+    let history = columns_at(stores.store, &changes, version)?;
+    let step = FileStep::new(stores, stores.parts, load, (mode_after(&loads), &loads));
+    let step = step.map_err(FileLoadError::Parts)?;
     let pii = match FilePii::of(load) {
         Ok(pii) => pii.with_existing(history.as_ref().map(raw_columns)),
-        Err(error) => return Err(fail(stores, &step, false, error)),
+        Err(error) => return Err(fail(stores, &step, error)),
     };
     let mut ctx = Ctx {
         options: &options,
@@ -173,14 +168,12 @@ pub fn load_files(
         step: &step,
         pii: &pii,
         changes,
-        current: in_catalog(&names.current),
-        raw_version: load.raw_version.clone(),
-        committed: false,
+        current: names.current,
         names: RawNames::default(),
     };
     match run(stores, ports, &mut ctx, (&states, &recorded), history) {
         Ok(outcome) => Ok(outcome),
-        Err(error) => Err(fail(stores, &step, ctx.committed, error)),
+        Err(error) => Err(fail(stores, &step, error)),
     }
 }
 
@@ -209,16 +202,16 @@ pub(crate) fn raw_columns(history: &RecordBatch) -> BTreeSet<String> {
 pub(crate) type Held = BTreeMap<String, String>;
 
 /// What `ops` records of the table of `load` in its loads `ok`: the state of each path in
-/// `ops.load_files`, and the name each raw column holds in `ops.raw_columns`.
+/// `mergus.load_files`, and the name each raw column holds in `mergus.raw_columns`.
 pub(crate) fn recorded(
     stores: &Stores<'_>,
     load: &FileLoad<'_>,
     loads: &TableLoads,
 ) -> Result<(BTreeMap<String, PathState>, Held), RawError> {
     let table = [load.source.name.as_str(), &load.table.name];
-    let version = load.ops_version.as_ref();
-    let states = recorded_files(&*stores.ops, version, table, &loads.ok_order)?;
-    let names = recorded_names(&*stores.ops, version, table, &loads.ok)?;
+    let version = load.version.as_ref();
+    let states = recorded_files(&*stores.store, version, table, &loads.ok_order)?;
+    let names = recorded_names(&*stores.store, version, table, &loads.ok)?;
     Ok((states, names))
 }
 
@@ -269,7 +262,7 @@ fn run(
     Ok(outcome)
 }
 
-/// The raw columns `held` of the table, each with the name `recorded` in `ops.raw_columns`,
+/// The raw columns `held` of the table, each with the name `recorded` in `mergus.raw_columns`,
 /// else its own name, and the columns Mergus adds (MG-REQ-0455.3, MG-REQ-0455.4).
 pub(crate) fn raw_names(
     options: &FileOptions,
@@ -293,33 +286,10 @@ pub(crate) fn raw_names(
     RawNames::new(existing, &reserved)
 }
 
-/// The loads of the table recorded at `version` of the ops store; none when `ops.loads` does
-/// not exist yet.
-pub(crate) fn registry(
-    ops: &dyn StorageAdapter,
-    version: &VersionRef,
-    load: &FileLoad<'_>,
-) -> Result<TableLoads, RawError> {
-    match table_loads(ops, version, &load.source.name, &load.table.name) {
-        Err(RawError::Registry(mergus_adapter::AdapterError::VersionUnavailable { .. })) => {
-            Ok(TableLoads::default())
-        }
-        other => other,
-    }
-}
-
 /// An Arrow failure on the rows of `load`.
 pub(crate) fn rows_error(load: &FileLoad<'_>, error: arrow::error::ArrowError) -> RawError {
     RawError::Rows {
         table: load.table.name.clone(),
         error,
     }
-}
-
-/// The name of the raw table `name`, `raw.<table>`, inside the raw catalog.
-pub(crate) fn in_catalog(name: &str) -> String {
-    name.strip_prefix(RAW_ALIAS)
-        .and_then(|rest| rest.strip_prefix('.'))
-        .unwrap_or(name)
-        .to_owned()
 }

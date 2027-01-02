@@ -1,9 +1,9 @@
 ---
 source: crates/mergus-cycle/tests/cycle/project/shown.rs
 ---
-$ StepRequest { model: "orders", step: None, offset: 0, limit: 10 }
+$ StepRequest { model: "intermediate.orders", step: None, offset: 0, limit: 10, at: None }
 PreviewedStep {
-    step: "_step1",
+    step: "intermediate.orders",
     page: Page {
         columns: [
             ResultColumn {
@@ -30,17 +30,16 @@ PreviewedStep {
         ],
         row_count: 3,
     },
-    parameters: [],
     warnings: [],
 }
-$ StepRequest { model: "large", step: None, offset: 0, limit: 10 }
+$ StepRequest { model: "intermediate.large", step: None, offset: 0, limit: 10, at: None }
 PreviewedStep {
-    step: "_step3",
+    step: "intermediate.large",
     page: Page {
         columns: [
             ResultColumn {
                 name: "total",
-                data_type: "DECIMAL(38,0)",
+                data_type: "BIGINT",
             },
         ],
         rows: [
@@ -52,16 +51,9 @@ PreviewedStep {
         ],
         row_count: 1,
     },
-    parameters: [
-        UsedParameter {
-            name: "least",
-            value: "2",
-            origin: "project.toml",
-        },
-    ],
     warnings: [],
 }
-$ StepRequest { model: "large", step: Some("big"), offset: 0, limit: 10 }
+$ StepRequest { model: "intermediate.large", step: Some("big"), offset: 0, limit: 10, at: None }
 PreviewedStep {
     step: "big",
     page: Page {
@@ -85,16 +77,9 @@ PreviewedStep {
         ],
         row_count: 2,
     },
-    parameters: [
-        UsedParameter {
-            name: "least",
-            value: "2",
-            origin: "project.toml",
-        },
-    ],
     warnings: [],
 }
-$ StepRequest { model: "large", step: Some("twice"), offset: 0, limit: 10 }
+$ StepRequest { model: "intermediate.large", step: Some("twice"), offset: 0, limit: 10, at: None }
 PreviewedStep {
     step: "twice",
     page: Page {
@@ -128,18 +113,11 @@ PreviewedStep {
         ],
         row_count: 2,
     },
-    parameters: [
-        UsedParameter {
-            name: "least",
-            value: "2",
-            origin: "project.toml",
-        },
-    ],
     warnings: [],
 }
-$ StepRequest { model: "orders", step: None, offset: 1, limit: 1 }
+$ StepRequest { model: "intermediate.orders", step: None, offset: 1, limit: 1, at: None }
 PreviewedStep {
-    step: "_step1",
+    step: "intermediate.orders",
     page: Page {
         columns: [
             ResultColumn {
@@ -156,39 +134,38 @@ PreviewedStep {
         ],
         row_count: 3,
     },
-    parameters: [],
     warnings: [],
 }
+loaded []
 planned
-  Step { model: "orders", model_id: "mdl_76ws4jngudanb3dn", fingerprint: "<hash 0>", inputs: [], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "intermediate.orders", model_id: "mdl_znawwfua7ehkiyhy", fingerprint: "<hash 0>", inputs: [], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["intermediate.orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
 gated 8
 executing 1
-started orders
-finished orders true
+started intermediate.orders
+finished intermediate.orders true
 executed
-loaded []
-$ run ["orders"]
-  Step { model: "orders", model_id: "mdl_76ws4jngudanb3dn", fingerprint: "<hash 0>", inputs: [], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+$ run ["intermediate.orders"]
+  Step { model: "intermediate.orders", model_id: "mdl_znawwfua7ehkiyhy", fingerprint: "<hash 0>", inputs: [], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["intermediate.orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
 named {}
 withheld None
 RunReport {
     outcome: Ok(
         Finished {
             rows: {
-                "orders": 3,
+                "intermediate.orders": 3,
             },
         },
     ),
     warnings: [],
 }
-$ StepRequest { model: "large", step: None, offset: 0, limit: 10 }
+$ StepRequest { model: "intermediate.large", step: None, offset: 0, limit: 10, at: None }
 PreviewedStep {
-    step: "_step3",
+    step: "intermediate.large",
     page: Page {
         columns: [
             ResultColumn {
                 name: "total",
-                data_type: "DECIMAL(38,0)",
+                data_type: "BIGINT",
             },
         ],
         rows: [
@@ -200,12 +177,5 @@ PreviewedStep {
         ],
         row_count: 1,
     },
-    parameters: [
-        UsedParameter {
-            name: "least",
-            value: "2",
-            origin: "project.toml",
-        },
-    ],
     warnings: [],
 }

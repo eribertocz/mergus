@@ -7,7 +7,7 @@ pub(super) mod scratch;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use mergus_catalog::{CatalogStore, DocumentId, DocumentKind};
+use mergus_catalog::{DocumentId, DocumentKind};
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
 use mergus_contracts::names::MENURA_VERSION;
 use mergus_ports::real::{RealDatabase, RealEnvironment, RealFileSystem};
@@ -15,10 +15,10 @@ use mergus_ports::{
     Database, DatabaseLocation, DuckLakeCatalog, Environment, FileSystem, Operation, Place,
     PortError, PortName, Process, ProcessCommand, ProcessOutput,
 };
-use mergus_sim::{SimFileSystem, SimKeychain, SimRandom};
+use mergus_sim::{SimFileSystem, SimKeychain, SimRandom, WrittenModel};
 use serde_json::{Value, json};
 
-use super::{NoInput, Outcome, ROOT, Setup, project};
+use super::{NoInput, Outcome, ROOT, Setup, declare, project};
 
 /// The `model_hash` the fake Menura prints.
 pub(crate) const MODEL_HASH: &str =
@@ -117,41 +117,62 @@ fn validation(args: &[String]) -> Value {
     })
 }
 
-/// A source (raw), intermediate models and gold models; the source is not read, so the run
-/// extracts nothing.
-const MODELS: [(&str, &str); 6] = [
+/// Intermediate models and gold models that read no raw: a run loads nothing.
+const MODELS: [(&str, &str); 9] = [
     (
-        "sources/shop.toml",
-        "kind = \"database\"\nengine = \"postgresql\"\nconnection = { secret = \"shop\" }\n[tables.orders]\n",
+        "code/models/stg_orders.model.yaml",
+        "pauta: 1\nname: intermediate.stg_orders\ncode: {duckdb: stg_orders.sql}\n\
+         columns: {id: int32}\n",
     ),
     (
-        "models/stg_orders.sql",
+        "code/models/stg_orders.sql",
         "SELECT 1 AS id UNION ALL SELECT 2 AS id UNION ALL SELECT 3 AS id",
     ),
     (
-        "models/marts/gold/not_gold.sql",
+        "code/models/marts/gold/not_gold.model.yaml",
+        "pauta: 1\nname: intermediate.not_gold\ninputs: {stg_orders: intermediate.stg_orders}\n\
+         code: {duckdb: not_gold.sql}\ncolumns: {id: int32}\n",
+    ),
+    (
+        "code/models/marts/gold/not_gold.sql",
         "SELECT id FROM stg_orders",
     ),
-    ("models/gold/sales/orders.sql", "SELECT id FROM stg_orders"),
     (
-        "models/gold/finance/revenue.sql",
+        "code/models/gold/sales/orders.model.yaml",
+        "pauta: 1\nname: gold.sales.orders\ninputs: {stg_orders: intermediate.stg_orders}\n\
+         code: {duckdb: orders.sql}\ncolumns: {id: int32}\n",
+    ),
+    (
+        "code/models/gold/sales/orders.sql",
+        "SELECT id FROM stg_orders",
+    ),
+    (
+        "code/models/gold/finance/revenue.model.yaml",
+        "pauta: 1\nname: gold.finance.revenue\ninputs: {stg_orders: intermediate.stg_orders}\n\
+         code: {duckdb: revenue.sql}\ncolumns: {\"n\": int64}\n",
+    ),
+    (
+        "code/models/gold/finance/revenue.sql",
         "SELECT count(*) AS n FROM stg_orders",
     ),
-    ("ossie/latest", "sales.yaml\n"),
+    ("code/ossie/latest", "sales.yaml\n"),
 ];
 
 /// The project of [`MODELS`] with its Ossie model, publishing to a `local` gold at `gold`.
 pub(super) fn publishing(gold: &Path) -> SimFileSystem {
     let toml = format!(
-        "name = \"sales\"\n[gold]\nprofile = \"local\"\nlocation = \"{}\"\n",
+        "name = \"sales\"\n[warehouse]\nlocation = \"{}\"\n",
         gold.display().to_string().replace('\\', "/")
     );
     let files = project(&MODELS);
     files
-        .write(&Path::new(ROOT).join("project.toml"), toml.as_bytes())
+        .write(&Path::new(ROOT).join("code/project.toml"), toml.as_bytes())
         .unwrap();
     files
-        .write(&Path::new(ROOT).join("ossie/sales.yaml"), b"model: sales\n")
+        .write(
+            &Path::new(ROOT).join("code/ossie/sales.yaml"),
+            b"model: sales\n",
+        )
         .unwrap();
     files
 }
@@ -171,10 +192,12 @@ pub(super) fn lake(test: &str) -> Option<(PathBuf, RealDatabase)> {
     let mut connection = database.connect(&DatabaseLocation::InMemory).unwrap();
     let probe = DuckLakeCatalog {
         alias: "probe".to_owned(),
-        metadata: gold.join("probe.ducklake").display().to_string(),
+        metadata: format!("sqlite:{}", gold.join("probe.sqlite").display()),
         data_path: format!("{}/", gold.join("data").display()),
+        encrypted: false,
+        writer: None,
     };
-    match connection.attach_ducklake(&probe) {
+    match connection.attach_ducklake(&probe, &mergus_ports::DuckLakeAccess::default()) {
         Ok(()) => Some((gold, database)),
         Err(error @ PortError::ExtensionUnavailable { .. }) => {
             assert!(!in_ci, "an extension is unavailable in CI: {error}");
@@ -206,24 +229,20 @@ pub(super) fn run_on(
     .run_all(None, &SimKeychain::new(), &NoInput, Some(database))
 }
 
-/// The manifest the pointer of `prod` names in the gold at `gold`.
-pub(super) fn published(files: &SimFileSystem, gold: &Path) -> Option<MergusManifest> {
-    let catalog = CatalogStore::local(files, gold);
+/// The manifest the pointer of `prod` names.
+pub(super) fn published(files: &SimFileSystem) -> Option<MergusManifest> {
+    let catalog = crate::tests::store_of(files);
     let id = catalog.latest("prod").unwrap()?;
     Some(serde_json::from_slice(&catalog.read_manifest(&id).unwrap()).unwrap())
 }
 
 /// The `source` of every relation of the `catalog_schema` `manifest` names.
-fn schema_sources(
-    files: &SimFileSystem,
-    gold: &Path,
-    manifest: &MergusManifest,
-) -> BTreeSet<String> {
+fn schema_sources(files: &SimFileSystem, manifest: &MergusManifest) -> BTreeSet<String> {
     let id = DocumentId {
         origin: manifest.schema_document_id.origin.clone(),
         snapshot: manifest.schema_document_id.snapshot.clone(),
     };
-    let catalog = CatalogStore::local(files, gold);
+    let catalog = crate::tests::store_of(files);
     let bytes = catalog.read_document(DocumentKind::Schema, &id).unwrap();
     let document: Value = serde_json::from_slice(&bytes).unwrap();
     document["relations"]
@@ -250,7 +269,7 @@ fn mg_req_0719_run_publishes_gold() {
     let files = publishing(&gold);
     let outcome = run_on(&files, &database, 7, &["run", "--json"]);
     assert_eq!(outcome.exit, 0, "{outcome:?}");
-    let manifest = published(&files, &gold).expect("a manifest is published");
+    let manifest = published(&files).expect("a manifest is published");
     assert_eq!(
         outcome.of("published")[0]["manifest_id"],
         manifest.manifest_id.as_str(),
@@ -265,14 +284,12 @@ fn mg_req_0719_run_publishes_gold() {
         .find(|t| t.name == "gold.sales.orders");
     assert_eq!(orders.and_then(|t| t.row_count), Some(3));
 
-    // A second run computes nothing and publishes again, keeping every gold table.
+    // A second run finds nothing changed: it publishes nothing (MG-REQ-0757.4).
     let again = run_on(&files, &database, 8, &["run", "--json"]);
     assert_eq!(again.exit, 0, "{again:?}");
     assert!(again.of("step_started").is_empty(), "{again:?}");
-    let second = published(&files, &gold).unwrap();
-    assert_ne!(second.manifest_id, manifest.manifest_id);
-    let kept: BTreeSet<String> = second.tables.iter().map(|t| t.name.clone()).collect();
-    assert_eq!(kept, gold_names());
+    assert!(again.of("published").is_empty(), "{again:?}");
+    assert_eq!(published(&files).unwrap(), manifest);
 }
 
 #[test]
@@ -283,8 +300,8 @@ fn mg_req_0103_only_gold_in_catalog() {
     let files = publishing(&gold);
     let outcome = run_on(&files, &database, 7, &["run", "--json"]);
     assert_eq!(outcome.exit, 0, "{outcome:?}");
-    let manifest = published(&files, &gold).unwrap();
-    assert_eq!(schema_sources(&files, &gold, &manifest), gold_names());
+    let manifest = published(&files).unwrap();
+    assert_eq!(schema_sources(&files, &manifest), gold_names());
 }
 
 #[test]
@@ -293,53 +310,51 @@ fn mg_req_0719_failed_stage6_publishes_nothing() {
         return;
     };
     let files = publishing(&gold);
-    let checks = "[orders.checks]\naccepted_values = { id = [1, 2] }\n";
-    files
-        .write(
-            &Path::new(ROOT).join("models/gold/sales/mergus.toml"),
-            checks.as_bytes(),
-        )
-        .unwrap();
+    // Each `id` comes twice.
+    let sql = "SELECT id FROM stg_orders UNION ALL SELECT id FROM stg_orders";
+    let stg = ["intermediate.stg_orders"];
+    let orders = WrittenModel::sql("gold.sales.orders", &stg, &["id: int32"], sql);
+    let orders = orders.with("key: [id]").at("code/models/gold/sales");
+    declare(&files, &[orders]);
     let outcome = run_on(&files, &database, 7, &["run", "--json"]);
     assert_ne!(outcome.exit, 0, "{outcome:?}");
     let diagnostics = outcome.of("diagnostic");
     assert_eq!(diagnostics.len(), 1, "{outcome:?}");
-    assert_eq!(diagnostics[0]["code"], "MG-0804", "{outcome:?}");
+    assert_eq!(diagnostics[0]["code"], "MG-0660", "{outcome:?}");
     assert_eq!(outcome.exit, 2, "{outcome:?}");
     let finished = outcome.of("run_finished");
     assert_eq!(finished[0]["exit_code"], outcome.exit);
     assert_eq!(finished[0]["status"], "failed", "{outcome:?}");
-    assert!(published(&files, &gold).is_none());
+    assert!(published(&files).is_none());
 }
 
-/// MG-REQ-0719.4, .6: a run that would publish without an Ossie model, or to a `cloud` gold,
-/// executes nothing. No DuckLake is needed: the run stops before stage 5.
+/// MG-REQ-0719.4, .6: a run that would publish without an Ossie model, or whose data is in an
+/// object store, executes nothing. No DuckLake is needed: the run stops before stage 5.
 #[test]
 fn mg_req_0719_run_that_cannot_publish_executes_nothing() {
     let gold = Path::new("/srv/gold");
     let missing = publishing(gold);
     missing
-        .remove_file(&Path::new(ROOT).join("ossie/latest"))
+        .remove_file(&Path::new(ROOT).join("code/ossie/latest"))
         .unwrap();
     let cloud = publishing(gold);
-    let toml = "name = \"sales\"\n[gold]\nprofile = \"cloud\"\nlocation = \"s3://lake/gold\"\n\
-                catalog = { secret = \"gold\" }\n";
+    let toml = "name = \"sales\"\n[warehouse]\ndata = \"s3://lake/gold\"\n";
     cloud
-        .write(&Path::new(ROOT).join("project.toml"), toml.as_bytes())
+        .write(&Path::new(ROOT).join("code/project.toml"), toml.as_bytes())
         .unwrap();
     let dangling = publishing(gold);
     dangling
-        .write(&Path::new(ROOT).join("ossie/latest"), b"gone.yaml\n")
+        .write(&Path::new(ROOT).join("code/ossie/latest"), b"gone.yaml\n")
         .unwrap();
     let database = RealDatabase::new(Path::new("/nonexistent"));
     let cases = [
-        (&missing, "MG-0710", "`ossie/latest` does not exist"),
+        (&missing, "MG-0710", "`code/ossie/latest` does not exist"),
         (
             &dangling,
             "MG-0710",
-            "names `ossie/gone.yaml`, which does not exist",
+            "names `code/ossie/gone.yaml`, which does not exist",
         ),
-        (&cloud, "MG-0711", "this release does not publish to it"),
+        (&cloud, "MG-0711", "not available yet"),
     ];
     for (files, code, said) in cases {
         let outcome = run_on(files, &database, 7, &["run", "--json"]);
@@ -350,11 +365,11 @@ fn mg_req_0719_run_that_cannot_publish_executes_nothing() {
         let message = diagnostics[0]["message"].as_str().unwrap();
         assert!(message.contains(said), "{code}: {message}");
         assert!(outcome.of("plan_ready").is_empty(), "{outcome:?}");
-        assert!(!files.exists(&Path::new(ROOT).join(".mergus/work")).unwrap());
+        super::nothing_executed(files);
     }
 }
 
-/// MG-REQ-0719.4: `ossie/latest` is trimmed text; whitespace around the file name is ignored.
+/// MG-REQ-0719.4: `code/ossie/latest` is trimmed text; whitespace around the file name is ignored.
 #[test]
 fn mg_req_0719_ossie_latest_is_trimmed() {
     let Some((gold, database)) = lake("trimmed") else {
@@ -362,30 +377,12 @@ fn mg_req_0719_ossie_latest_is_trimmed() {
     };
     let files = publishing(&gold);
     files
-        .write(&Path::new(ROOT).join("ossie/latest"), b"  sales.yaml \n\n")
+        .write(
+            &Path::new(ROOT).join("code/ossie/latest"),
+            b"  sales.yaml \n\n",
+        )
         .unwrap();
     let outcome = run_on(&files, &database, 7, &["run", "--json"]);
     assert_eq!(outcome.exit, 0, "{outcome:?}");
-    assert!(published(&files, &gold).is_some(), "{outcome:?}");
-}
-
-/// MG-REQ-0719.5: gold models without `[gold]` skip stage 6, and no Ossie model is needed.
-#[test]
-fn mg_req_0719_no_gold_zone_skips_stage6() {
-    let files = project(&MODELS);
-    files
-        .remove_file(&Path::new(ROOT).join("ossie/latest"))
-        .unwrap();
-    files
-        .write(&Path::new(ROOT).join("project.toml"), b"name = \"sales\"\n")
-        .unwrap();
-    let database = RealDatabase::new(Path::new("/nonexistent"));
-    let outcome = run_on(&files, &database, 7, &["run"]);
-    assert_eq!(outcome.exit, 0, "{outcome:?}");
-    assert_eq!(outcome.stderr, "", "{outcome:?}");
-    assert!(outcome.stdout.contains("4 computed"), "{outcome:?}");
-    assert!(
-        outcome.stdout.contains("nothing was published"),
-        "{outcome:?}"
-    );
+    assert!(published(&files).is_some(), "{outcome:?}");
 }

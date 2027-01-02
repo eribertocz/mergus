@@ -13,12 +13,18 @@ ports-stopped = `{ $target }` did not finish within { $after } and was stopped: 
 ports-conflict = `{ $target }` already exists or changed since it was read
 ports-refused = { $detail }
 ports-unsupported-type = `{ $name }` is not a DuckDB column type Mergus can create
+ports-store-not-connected = PostgreSQL did not open the store with the connection of its secret{ $place ->
+    [none] { "" }
+   *[other] {" "}(`{ $place }`)
+  }
 ports-extension-unavailable = the DuckDB extension `{ $extension }` is not in `{ $directory }` and cannot be downloaded from `{ $host }`
 ports-extension-rejected = the DuckDB extension `{ $extension }` in `{ $directory }` failed DuckDB's signature check: { $detail }; delete its cached file so that it is downloaded again
 ports-unverified-tls = the PostgreSQL connection `{ $connection }` sets `sslmode={ $sslmode }`, which does not verify the server's certificate and host name; only a local connection may, so use `sslmode=verify-full`
-ports-unencrypted-catalog = the DuckLake catalog `{ $catalog }` is not encrypted
+ports-unencrypted-catalog = the data of the store `{ $catalog }` is not encrypted, and the project says that it is
+ports-contended = other programs were writing to the same place each time that Mergus tried, and nothing was written: { $detail }
+ports-encrypted-catalog = the data of the store `{ $catalog }` is encrypted, and the project says that it is not
 ports-moved-without-data = the store was moved without all its data: `{ $file }` is not in the folder `{ $folder }`, and nothing was changed; copy the whole folder of the store again
-ports-other-data-path = the DuckLake catalog remembers its data in `{ $remembered }`, and the project gives `{ $given }`; set `catalog` and `data_path` of the zone to the store that holds the data
+ports-other-data-path = the store's catalog remembers its data in `{ $remembered }`, and the project gives `{ $given }`; set `data` of `[warehouse]` to the folder that holds the data
 ports-session-parameter-set = the connection value of source `{ $source_name }` already sets `{ $parameter }`, which Mergus sets for every source session
 ports-python-not-found = no Python interpreter was found; tried { $searched }
 ports-python-syntax = { $detail }
@@ -149,14 +155,9 @@ ports-why-unreadable-output = its output cannot be read
 ports-why-none = this port has none
 ports-why-not-detached = these processes cannot outlive this one
 ports-why-archive-lacks = the archive has no `{ $program }`
-ports-change-list = `to_json({ $column }) AS { $column }` to keep it whole, as text, or `unnest({ $column }) AS { $column }` for one row per element
-ports-change-nested = `to_json({ $column }) AS { $column }` to keep it whole, as text
-ports-change-other = `CAST({ $column } AS VARCHAR) AS { $column }` to keep it as text
 ports-no-limit = cannot limit a connection to `{ $shown }`
-ports-no-macro-files = this database cannot run macro files
 ports-no-second-connection = this connection cannot open another to its database
 ports-no-describe-query = this connection cannot describe `{ $sql }`
-ports-no-encrypted-attach = this connection cannot attach the DuckLake catalog `{ $catalog }` encrypted
 ports-duckdb-path-not-unicode = the DuckDB file `{ $path }` is not valid Unicode
 ports-why-answered = it answered { $status }
 ports-why-redirects = too many redirects

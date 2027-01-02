@@ -23,13 +23,11 @@ use mergus_ports::{
 fn segment(sql: &str, data_type: DataType) -> Segment {
     Segment {
         sql: SqlText::external(sql),
-        params: Vec::new(),
-        macros: Vec::new(),
         catalogs: Vec::new(),
         snapshot: None,
         duckdb_files: Vec::new(),
         postgres: Vec::new(),
-        in_place: Vec::new(),
+        views: Vec::new(),
         inputs: Vec::new(),
         output: Table {
             name: "ids".to_owned(),
@@ -118,8 +116,12 @@ impl DatabaseConnection for Session {
         self.inner.append_arrow(table, batch)
     }
 
-    fn attach_ducklake(&mut self, catalog: &DuckLakeCatalog) -> Result<(), PortError> {
-        self.inner.attach_ducklake(catalog)
+    fn attach_ducklake(
+        &mut self,
+        catalog: &DuckLakeCatalog,
+        access: &mergus_ports::DuckLakeAccess,
+    ) -> Result<(), PortError> {
+        self.inner.attach_ducklake(catalog, access)
     }
 
     fn load_extension(&mut self, extension: Extension) -> Result<(), PortError> {

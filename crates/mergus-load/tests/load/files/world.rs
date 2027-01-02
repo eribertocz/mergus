@@ -1,19 +1,19 @@
-//! A project folder on disk, its file source, and the stores of raw and ops in memory.
+//! A project folder on disk, its file source, and the store of one world in memory.
 
 #![cfg(test)]
 
 use std::path::PathBuf;
-use std::sync::Arc;
-use std::sync::atomic::AtomicUsize;
 use std::time::Duration;
 
 use arrow::array::{Array, AsArray, RecordBatch};
 use arrow::compute::cast;
 use arrow::datatypes::DataType;
 use mergus_adapter::VersionRef;
-use mergus_load::{FileLoad, FileLoadError, FileOutcome, FilePorts, Stores, load_files};
+use mergus_load::{FileLoad, FileLoadError, FileOutcome, FilePorts, LOADS, Stores, load_files};
 use mergus_ports::real::{RealClock, RealDatabase, RealFileSystem};
-use mergus_ports::{Clock, Database, DatabaseLocation, FileSystem, SqlText, SqlValue, Timestamp};
+use mergus_ports::{
+    CancelToken, Clock, Database, DatabaseLocation, FileSystem, SqlText, SqlValue, Timestamp,
+};
 use mergus_project::{ConfigFile, Source};
 use mergus_security::PiiKey;
 use mergus_sim::{ClockFaults, SimClock, SimRandom};
@@ -21,6 +21,7 @@ use mergus_source::DeclaredTable;
 use serde_json::{Value, json};
 
 use crate::files::memory::Memory;
+use crate::work::{Dies, Work};
 
 /// 2026-01-01T12:00:00Z, in seconds since the epoch: the start of the simulated clock.
 pub const NOON: u64 = 1_767_268_800;
@@ -28,16 +29,18 @@ pub const NOON: u64 = 1_767_268_800;
 /// The location of the source, relative to the project root.
 pub const LOCATION: &str = "data";
 
-/// A project folder holding the files of the source `exports`, and the stores of one world.
+/// A project folder holding the files of the source `exports`, and the store of one world.
 pub struct World {
     pub root: PathBuf,
-    pub raw: Memory,
-    pub ops: Memory,
+    pub store: Memory,
+    pub work: Work,
     pub clock: SimClock,
     pub random: SimRandom,
     pub database: RealDatabase,
     /// The key of the pseudonyms of the loads; `None` resolves none.
     pub pii_key: Option<PiiKey>,
+    /// Whether its loads are cancelled before they read a file.
+    pub is_cancelled: bool,
 }
 
 #[cfg(test)]
@@ -51,8 +54,8 @@ impl World {
         Self {
             database: RealDatabase::new(&root.join("cache")),
             root,
-            raw: Memory::default(),
-            ops: Memory::default(),
+            store: Memory::default(),
+            work: Work::default(),
             clock: SimClock::new(
                 1,
                 Timestamp::from_unix_nanos(i128::from(NOON) * 1_000_000_000),
@@ -60,6 +63,7 @@ impl World {
             ),
             random: SimRandom::new(7),
             pii_key: None,
+            is_cancelled: false,
         }
     }
 
@@ -110,7 +114,7 @@ impl World {
     }
 
     /// Loads `table` of `source` through `fs`, in a process that crashes after `crash`
-    /// commits, raw and ops together; `None` never crashes.
+    /// files are kept; `None` never crashes.
     pub fn load_with(
         &mut self,
         fs: &dyn FileSystem,
@@ -129,9 +133,7 @@ impl World {
         projection: Option<&[String]>,
     ) -> Result<FileOutcome, FileLoadError> {
         let table = declared(source);
-        let left = crash.map(|left| Arc::new(AtomicUsize::new(left)));
-        self.raw.crash = left.clone();
-        self.ops.crash = left;
+        self.store.crash = self.work.start(crash.map(Dies::AfterParts));
         let directory = self.location();
         let load = FileLoad {
             source,
@@ -139,25 +141,27 @@ impl World {
             location: LOCATION,
             directory: &directory,
             projection,
-            raw_version: version(self.raw.commits()),
-            ops_version: version(self.ops.commits()),
+            version: version(self.store.commits()),
             pii_key: self.pii_key.as_ref(),
         };
+        let cancel = CancelToken::new();
+        if self.is_cancelled {
+            cancel.cancel();
+        }
         let mut stores = Stores {
-            raw: &mut self.raw,
-            ops: &mut self.ops,
+            store: &mut self.store,
             clock: &self.clock,
             random: &self.random,
-            cancel: None,
+            cancel: Some(&cancel),
             witness: None,
+            parts: self.work.parts(),
         };
         let ports = FilePorts {
             fs,
             database: &self.database,
         };
         let outcome = load_files(&mut stores, ports, &load);
-        self.raw.crash = None;
-        self.ops.crash = None;
+        self.store.crash = None;
         self.clock.advance(Duration::from_secs(60));
         outcome
     }
@@ -169,22 +173,22 @@ impl World {
 
     /// The current table of `orders`.
     pub fn current(&self) -> RecordBatch {
-        self.raw.latest("exports__orders")
+        self.store.latest("raw.orders")
     }
 
     /// Every row of `__changes` of `orders`.
     pub fn changes(&self) -> RecordBatch {
-        self.raw.latest("exports__orders__changes")
+        self.store.latest("raw.orders__changes")
     }
 
-    /// Every row of `ops.load_files`.
+    /// Every row of `mergus.load_files`.
     pub fn load_files(&self) -> RecordBatch {
-        self.ops.latest("load_files")
+        self.store.latest("mergus.load_files")
     }
 
-    /// Every row of `ops.loads`.
+    /// Every row of `mergus.loads`.
     pub fn loads(&self) -> RecordBatch {
-        self.ops.latest("loads")
+        self.store.latest(LOADS)
     }
 }
 
@@ -194,7 +198,7 @@ pub fn source(table: Value) -> Source {
     Source {
         name: "exports".to_owned(),
         file: ConfigFile {
-            path: "sources/exports.toml".to_owned(),
+            path: "code/sources/exports.toml".to_owned(),
             canonical: value.to_string(),
             value,
         },
@@ -233,7 +237,7 @@ pub fn sorted(batch: &RecordBatch, name: &str) -> Vec<String> {
     values
 }
 
-/// The rows of `ops.load_files` of the load `load_id`, as `path status rows`, by path.
+/// The rows of `mergus.load_files` of the load `load_id`, as `path status rows`, by path.
 pub fn statuses(world: &World, load_id: &str) -> Vec<String> {
     let files = world.load_files();
     let ids = column(&files, "load_id");

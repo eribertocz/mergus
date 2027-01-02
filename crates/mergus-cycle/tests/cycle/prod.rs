@@ -13,14 +13,14 @@ use mergus_cycle::{
 use mergus_ports::real::{RealClock, RealFileSystem, RealRandom};
 use mergus_ports::{PortError, Process, ProcessCommand, ProcessOutput};
 use mergus_project::{PROD, read_configuration};
-use mergus_publish::{Previous, gold_lake, prod_gold};
+use mergus_publish::Previous;
 use mergus_sim::SimEnvironment;
 
-use crate::diff::{PROD_MANIFEST, project, publish_both};
+use crate::diff::{PROD_MANIFEST, project, publish_both, store};
 
-/// The current manifest of `prod` in the gold of the project at `root`.
+/// The current manifest of `prod` of the project at `root`.
 fn prod_manifest(root: &Path) -> MergusManifest {
-    let catalog = CatalogStore::local(&RealFileSystem, &root.join("gold"));
+    let catalog = CatalogStore::local(&RealFileSystem, &root.join("mergus").join("published"));
     let current = Previous::read(&catalog, PROD).unwrap().unwrap();
     current.manifest().clone()
 }
@@ -37,9 +37,8 @@ fn mg_req_1222_an_environment_of_the_prod_store_is_promoted_into_it() {
     let never = source("staging").unwrap_err();
     assert!(matches!(never, PromoteError::NeverPublished { .. }));
 
-    // The place gold has today: one that moved needs a DuckDB (MG-REQ-0530.3).
-    let lake = gold_lake(&root, &prod_gold(&configuration).unwrap()).unwrap();
-    let here = format!("ducklake:{}", lake.metadata);
+    // The place the store has today: one that moved needs a DuckDB (MG-REQ-0530.3).
+    let (catalog, here) = store(&root);
     publish_both(&root, &here, "1");
     let staging = source("staging").unwrap();
     assert_eq!(staging.prod_id(), Some(PROD_MANIFEST));
@@ -50,6 +49,7 @@ fn mg_req_1222_an_environment_of_the_prod_store_is_promoted_into_it() {
         clock: &clock,
         random: &RealRandom::new(),
         database: None,
+        store: &catalog,
     };
     let promotion = Promotion {
         run_id: "2cf7651916cd43dd8448eb211c80319c",
@@ -75,15 +75,21 @@ fn mg_req_0530_5_a_manifest_that_names_another_place_is_found() {
     for moved in [false, true] {
         let root = project();
         let configuration = read_configuration(&RealFileSystem, &root).unwrap();
-        let lake = gold_lake(&root, &prod_gold(&configuration).unwrap()).unwrap();
-        let here = format!("ducklake:{}", lake.metadata);
-        let named = if moved { "ducklake:/old/gold" } else { &here };
+        let (catalog, here) = store(&root);
+        let named = if moved {
+            "ducklake:sqlite:/old/catalog.sqlite"
+        } else {
+            &here
+        };
         publish_both(&root, named, "1");
-        let both = [&configuration, &configuration];
-        let found = named_elsewhere(&RealFileSystem, &root, both, PROD_MANIFEST);
+        let named_in = |id| {
+            let project = (root.as_path(), &configuration);
+            named_elsewhere(&RealFileSystem, project, std::slice::from_ref(&catalog), id)
+        };
+        let found = named_in(PROD_MANIFEST);
         assert_eq!(found.as_deref(), moved.then_some(named));
         let unknown = "11f067aa0ba902b7a3ce929d0e0e4737";
-        assert_eq!(named_elsewhere(&RealFileSystem, &root, both, unknown), None);
+        assert_eq!(named_in(unknown), None);
     }
 }
 

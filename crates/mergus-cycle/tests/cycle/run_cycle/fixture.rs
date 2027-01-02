@@ -7,14 +7,16 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use arrow::datatypes::{DataType, Field, Schema, SchemaRef};
-use mergus_cycle::{InPlace, ModelWork, SqlInput, SqlWork, StepContext, Work, plan_project};
+use mergus_cycle::{
+    InPlace, ModelWork, SqlInput, SqlRead, SqlWork, StepContext, Work, plan_project,
+};
 use mergus_plan::{Plan, PlanRequest, StepFailure};
 use mergus_ports::real::RealDatabase;
 use mergus_ports::{FileSystem, PortError, SeekRead, SqlText};
 use mergus_project::ReadProject;
 use mergus_sim::SimFileSystem;
 
-pub use super::small_project::{at, cleared, end, fingerprint, project, read, root};
+pub use super::small_project::{at, cleared, end, fingerprint, project, read, root, work};
 
 pub const STG: &str = "SELECT 1 AS id UNION ALL SELECT 2 AS id UNION ALL SELECT 3 AS id";
 pub const BIG: &str = "SELECT id FROM stg_orders WHERE id > 1";
@@ -34,10 +36,27 @@ deletes = \"none\"\n";
 #[cfg(test)]
 pub fn orders(count: &str) -> SimFileSystem {
     project(&[
-        ("project.toml", "name = \"sales\"\n"),
-        ("models/stg_orders.sql", STG),
-        ("models/orders_big.sql", BIG),
-        ("models/orders_count.sql", count),
+        ("code/project.toml", "name = \"sales\"\n"),
+        (
+            "code/models/stg_orders.model.yaml",
+            "pauta: 1\nname: intermediate.stg_orders\ncode: {duckdb: stg_orders.sql}\n\
+             columns: {id: int32}\n",
+        ),
+        ("code/models/stg_orders.sql", STG),
+        (
+            "code/models/orders_big.model.yaml",
+            "pauta: 1\nname: intermediate.orders_big\n\
+             inputs: {stg_orders: intermediate.stg_orders}\ncode: {duckdb: orders_big.sql}\n\
+             columns: {id: int32}\n",
+        ),
+        ("code/models/orders_big.sql", BIG),
+        (
+            "code/models/orders_count.model.yaml",
+            "pauta: 1\nname: intermediate.orders_count\n\
+             inputs: {stg_orders: intermediate.stg_orders}\ncode: {duckdb: orders_count.sql}\n\
+             columns: {\"n\": int64}\n",
+        ),
+        ("code/models/orders_count.sql", count),
     ])
 }
 
@@ -62,6 +81,7 @@ pub fn plan_of(
 ) -> Plan {
     let mut request = PlanRequest::new("0.4.0", "dev", names);
     request.max_parallel = max_parallel.try_into().unwrap();
+    // Its environment has no store of its own: the results are those of the work folder.
     // Before the first load of each raw table (MG-REQ-0711.1).
     request.versions = project
         .models
@@ -122,6 +142,7 @@ impl ModelWork for Logged<'_> {
     }
 }
 
+// size: one project, a file a line
 /// The DuckDB work of each model of the fixture, logged; the model `cancelling` cancels the
 /// run once it ran.
 #[cfg(test)]
@@ -133,7 +154,7 @@ pub fn models<'a>(
     cancelling: Option<&str>,
 ) -> Work<'a> {
     let stg = SqlInput {
-        name: "stg_orders".to_owned(),
+        name: "intermediate.stg_orders".to_owned(),
         schema: schema("id", DataType::Int32),
         boundary: None,
     };
@@ -141,16 +162,26 @@ pub fn models<'a>(
     for model in &project.models {
         let name = model.options.name.as_str();
         let (inputs, output) = match name {
-            "stg_orders" => (Vec::new(), schema("id", DataType::Int32)),
-            "orders_big" | "orders_same" => (vec![stg.clone()], schema("id", DataType::Int32)),
+            "intermediate.stg_orders" => (Vec::new(), schema("id", DataType::Int32)),
+            "intermediate.orders_big" | "intermediate.orders_same" => {
+                (vec![stg.clone()], schema("id", DataType::Int32))
+            }
             _ => (vec![stg.clone()], schema("n", DataType::Int64)),
         };
+        let reads = inputs.iter().map(|input: &SqlInput| SqlRead {
+            name: "stg_orders".to_owned(),
+            table: input.name.clone(),
+            columns: input.schema.clone(),
+        });
+        let reads = reads.collect();
         let inner = SqlWork {
             database,
             files,
             sql: SqlText::external(&model.code),
-            params: Vec::new(),
-            macros: Vec::new(),
+            shaped: None,
+            path: None,
+            personal: false,
+            reads,
             catalogs: Vec::new(),
             in_place: InPlace::default(),
             inputs,
@@ -164,7 +195,6 @@ pub fn models<'a>(
         models.insert(name.to_owned(), Box::new(logged));
     }
     Work {
-        extractions: Vec::new(),
         raw_snapshot: None,
         models,
         bytes_scanned: None,

@@ -14,6 +14,7 @@ mod gold;
 #[cfg(test)]
 mod gold_tests;
 mod integrity;
+mod intermediate;
 #[cfg(test)]
 mod options_tests;
 mod outputs;
@@ -30,7 +31,6 @@ mod tables;
 mod target;
 #[cfg(test)]
 mod tests;
-mod unchanged;
 
 use mergus_security::{PiiKey, Witness};
 use std::collections::BTreeSet;
@@ -38,24 +38,30 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use mergus_adapter_ducklake::{DuckLakeAdapter, resolve_location};
+use mergus_adapter_ducklake::{DuckLakeAdapter, SqlCatalog, manifest_location};
 use mergus_catalog::{CatalogStore, DEFAULT_ROLLBACK_WINDOW};
-use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
+use mergus_contracts::generated::mergus_manifest_v1::{MergusManifest, OlderInput};
 use mergus_contracts::generated::mergus_plan_v1::StepAction;
 use mergus_plan::{Plan, StepFailure};
 use mergus_ports::{
     CancelToken, Clock, Database, DuckLakeCatalog, Environment, FileSystem, Process, Random,
     SqlParser,
 };
-use mergus_project::{Configuration, ReadProject};
+use mergus_project::{PROD, ReadProject, Warehouse};
 
-pub use record::{ColumnProfile, MonitorHistory, NoRecorder, QualityRecord, QualityRecorder};
+pub use record::{
+    CheckEnded, ColumnProfile, MonitorHistory, NoRecorder, QualityRecord, QualityRecorder,
+};
 pub use results::{ResultPorts, StageTests, TestPlan};
-pub use target::{PublishTarget, TargetError, publication_target, semantic_model};
+pub use target::{PublishTarget, TargetError, publication_target, semantic_model, writable};
 
-pub use gold::{catalog as gold_lake, manifest_location, placed_today};
+pub use gold::placed_today;
+pub use intermediate::store_results;
 
-use crate::{Previous, PublicationStep, PublishError, Published, SchemaForce, Stage6, publish};
+use crate::published_in;
+use crate::{
+    Previous, PublicationStep, PublishError, Published, Results, SchemaForce, Stage6, publish,
+};
 use checks::ProjectChecks;
 use place::ProdGold;
 
@@ -91,14 +97,13 @@ pub struct RunPublication<'a> {
     /// Whether the gold of the environment is `prod`'s (MG-REQ-1206.2): the entries of `prod`
     /// it reuses are then pinned at its new snapshot (MG-REQ-1209.1).
     pub shares_prod: bool,
-    /// The configuration of every environment, as `project.toml` declares it, where the gold of
-    /// `prod` is found; `None` for a run that copies no entry of `prod`.
-    pub every: Option<&'a Configuration>,
     /// The commit the run was built from, as `mergus_cycle::source_commit` found it when the run
     /// planned (MG-REQ-1209.3).
     pub source_commit: Option<&'a str>,
     /// The Mergus version, as in the plan.
     pub mergus_version: &'a str,
+    /// The work folder of the project, which holds the candidates.
+    pub work: &'a Path,
     /// The run's scratch directory, where the candidate `catalog_schema` is written for
     /// Menura.
     pub scratch: &'a Path,
@@ -120,14 +125,29 @@ pub struct RunPublication<'a> {
     pub lease: Option<&'a dyn crate::PointerLease>,
     /// The reason of each table in breach at publication, by name (MG-REQ-0732.2).
     pub breaches: &'a std::collections::BTreeMap<String, String>,
+    /// The tables of raw whose rows are of an earlier load than the others that each table comes
+    /// from, by name (MG-REQ-0755.3).
+    pub older: &'a std::collections::BTreeMap<String, Vec<OlderInput>>,
     /// The `_extracted_at` of the newest load the run made of each raw table, which the
     /// `data_as_of` of the tables it writes comes from (MG-REQ-0259.1).
     pub extracted: &'a std::collections::BTreeMap<mergus_ops::RawTable, mergus_ports::Timestamp>,
-    /// The result file of each model that the tests name, by model (MG-REQ-0803.4).
+    /// The result file of each model that the tests name (MG-REQ-0803.4), or that is written from
+    /// the store and not from work, by model.
     pub named: &'a std::collections::BTreeMap<String, PathBuf>,
     /// Records what the blocking tests said of the results in work (MG-REQ-0803.3), or says why
     /// it cannot.
     pub judge: &'a dyn Fn(&JudgedResults<'_>) -> Result<(), Text>,
+}
+
+/// The stores a run of an environment uses (MG-REQ-0532).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Stores {
+    /// The one it publishes in.
+    pub own: SqlCatalog,
+    /// The one of `prod`, when it is another.
+    pub prod: Option<SqlCatalog>,
+    /// Where the store of `prod` is.
+    pub prod_warehouse: Warehouse,
 }
 
 /// The results in work of a run, by what the blocking tests of its stage 6 said of them
@@ -143,7 +163,7 @@ pub struct JudgedResults<'a> {
 /// into `target` (MG-REQ-0719). Each gold model it writes goes to the physical table of its
 /// definition, which no earlier manifest of the environment maps to another definition
 /// (MG-REQ-1201). The published manifest is read once, before step 1
-/// (MG-REQ-0905.5); the gold catalog is attached once, and its connection, like every other
+/// (MG-REQ-0905.5); the store is attached once, and its connection, like every other
 /// one of stage 6, is interrupted by the run's cancel token (MG-REQ-0905.4).
 ///
 /// Returns `None` when the run was cancelled: nothing is published then.
@@ -157,13 +177,12 @@ pub fn publish_run(
     plan: &Plan,
     target: &PublishTarget,
 ) -> Result<Option<Published>, PublishError> {
-    let (gold_dir, location) = gold_place(&read.root, target);
-    let catalog = CatalogStore::local(ports.files, &gold_dir);
-    let lake = gold::catalog(&read.root, &target.gold)
-        .map_err(|message| failed(PublicationStep::Commit, "gold", INTERNAL, message))?;
-    let of_prod = ProdGold::of((ports.every, ports.prod), &read.root, &lake);
+    let location = target.warehouse.location.display().to_string();
+    let catalog = published_in(ports.files, &target.warehouse);
+    let own = &target.stores.own.catalog;
+    let of_prod = ProdGold::of(ports.prod, &target.stores);
     let previous = Previous::read(&catalog, ports.environment)?
-        .map(|previous| placed(previous, ports.prod, (of_prod.as_ref(), &lake)));
+        .map(|previous| placed(previous, ports.prod, (of_prod.as_ref(), own)));
     let manifest = previous.as_ref().map(Previous::manifest);
     let prod = prod_placed(ports.prod, of_prod.as_ref());
     let manifests = (
@@ -171,25 +190,31 @@ pub fn publish_run(
         ports.shares_prod,
         of_prod.as_ref(),
     );
-    let tables = tables::tables(ports.files, read, plan, manifests)
-        .map_err(|error| unusable(error.text()))?;
+    let results = (ports.files, ports.work, ports.named);
+    let tables =
+        tables::tables(results, read, plan, manifests).map_err(|error| unusable(error.text()))?;
     definitions::check_definitions(&catalog, ports.environment, &tables)?;
-    let labels = pii::labels(ports.files, ports.parser, read, plan)?;
-    let gold = gold::open(ports, &location, lake, (target, &tables, of_prod.as_ref()))?;
+    let gold = gold::open(
+        ports,
+        (&location, &target.stores.own.catalog),
+        (&tables, of_prod.as_ref()),
+    )?;
+    let labels = pii::labels(ports, read, plan, &gold)?;
     let mut adapter = DuckLakeAdapter::on(gold.session.clone(), Arc::clone(&ports.adapter_clock));
     let place = (&catalog, location.as_str(), previous.as_ref());
     let stage = stage(ports, read, place, (&tables, &gold));
-    let (model, at) = (
-        target.model.as_deref(),
-        gold::manifest_location(&gold.catalog),
-    );
-    let mut checks = ProjectChecks::new(ports, read, &tables, &gold, model, &catalog, manifest);
+    let at = manifest_location(&gold.catalog);
+    let mut checks = ProjectChecks::new(ports, read, &tables, &gold, target, &catalog, manifest);
     checks.labels = Some(&labels);
-    checks.menura = &target.menura;
     let fresh = freshness::members(read, ports.extracted, ports.clock.now())?;
-    let mut gold_tables = tables.gold(&at, target.encrypted, &fresh);
+    let of_store = (at.as_str(), target.warehouse.encrypted);
+    let mut gold_tables = tables.gold(ports.files, of_store, &fresh);
     pii::label_tables(&labels, &mut gold_tables, &tables.columns());
-    publish(&stage, &mut adapter, gold_tables, &mut checks)
+    let results = Results {
+        gold: gold_tables,
+        intermediate: intermediate::results(ports, plan, (&location, &gold))?,
+    };
+    publish(&stage, &mut adapter, results, &mut checks)
 }
 
 /// The publication of the run of `read` that `ports` describes, of `tables` into `gold`, whose
@@ -220,15 +245,18 @@ fn stage<'a>(
         reused: tables.reused(),
         base_manifest_id: ports.prod.map(|prod| prod.manifest_id.as_str()),
         source_commit: ports.source_commit,
+        names: !ports.shares_prod,
         lease: ports.lease,
         breaches: ports.breaches,
+        older: ports.older,
+        replaces_others: ports.environment == PROD,
     }
 }
 
 /// The fingerprint of each skipped step of `plan` whose result the publication of the run of
 /// `read` into `target` reads, to test it and write it in gold: those whose table the current
-/// manifest of `environment` does not name with its definition (MG-REQ-1201.5). `prod`,
-/// `shares_prod` and `every` are those of [`RunPublication`]. Without a manifest that can be
+/// manifest of `environment` does not name with its definition (MG-REQ-1201.5). `prod` and
+/// `shares_prod` are those of [`RunPublication`]. Without a manifest that can be
 /// read, every skipped gold step: the publication reports why.
 #[must_use]
 pub fn published_results(
@@ -236,18 +264,14 @@ pub fn published_results(
     (read, plan): (&ReadProject, &Plan),
     target: &PublishTarget,
     environment: &str,
-    (prod, shares_prod, every): (Option<&MergusManifest>, bool, Option<&Configuration>),
+    (prod, shares_prod): (Option<&MergusManifest>, bool),
 ) -> BTreeSet<String> {
-    let (directory, _) = gold_place(&read.root, target);
-    let lake = gold::catalog(&read.root, &target.gold).ok();
-    let of_prod = lake
-        .as_ref()
-        .and_then(|lake| ProdGold::of((every, prod), &read.root, lake));
-    let previous = Previous::read(&CatalogStore::local(files, &directory), environment);
-    let mut previous = previous.ok().flatten();
-    if let Some(lake) = &lake {
-        previous = previous.map(|previous| placed(previous, prod, (of_prod.as_ref(), lake)));
-    }
+    let stores = &target.stores;
+    let of_prod = ProdGold::of(prod, stores);
+    let previous = Previous::read(&published_in(files, &target.warehouse), environment);
+    let previous = previous.ok().flatten();
+    let previous =
+        previous.map(|previous| placed(previous, prod, (of_prod.as_ref(), &stores.own.catalog)));
     let prod = prod_placed(prod, of_prod.as_ref());
     let manifests = (previous.as_ref().map(Previous::manifest), prod.as_ref());
     written_results(read, plan, (manifests, shares_prod, of_prod.as_ref()))
@@ -268,13 +292,6 @@ fn written_results(read: &ReadProject, plan: &Plan, start: tables::Start<'_>) ->
         .collect()
 }
 
-/// The directory of the gold of `target`, for the project at `root`, and its name in a message.
-fn gold_place(root: &Path, target: &PublishTarget) -> (PathBuf, String) {
-    let directory = resolve_location(root, &target.gold.location);
-    let location = directory.display().to_string();
-    (directory, location)
-}
-
 /// `previous`, the current manifest of the environment that publishes to `own`, whose copies of
 /// the manifest `prod` are in the gold `beside`, with the place each gold has today
 /// (MG-REQ-0530.2).
@@ -286,9 +303,7 @@ fn placed(
     let Some(beside) = beside else {
         return previous;
     };
-    previous
-        .with_places(|manifest| beside.place_both(manifest, prod, own))
-        .beside(Some(beside.at()))
+    previous.with_places(|manifest| beside.place_both(manifest, prod, own))
 }
 
 /// The manifest `prod` with the place that `gold`, when it is another gold than the one
@@ -328,6 +343,7 @@ fn failed(step: PublicationStep, name: &str, code: &'static str, message: Text) 
 /// A failure of a step of stage 6, naming `name`, with `code`.
 fn failure(name: &str, code: &'static str, message: Text) -> StepFailure {
     StepFailure {
+        rule: None,
         name: name.to_owned(),
         code: Some(code),
         message,

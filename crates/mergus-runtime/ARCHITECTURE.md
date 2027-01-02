@@ -24,7 +24,7 @@
 
 1. An edge makes the request of a command. A wrong option is a `CommandError`, `MG-1301`.
 2. The function gives its words to `commands::cycle::perform`, the only way in. It finds the
-   project (`--project-file`, or the current directory upwards) and, with an idempotency key,
+   project (`--project`, or the current directory upwards) and, with an idempotency key,
    claims it or answers with the kept result.
 3. It stops when the state of the project is of another version (MG-REQ-1541), opens the
    journal of a command that has one, and says `run_started`. `Output::started` is the only
@@ -42,9 +42,10 @@ locks, the lease and the scratch directory are freed. What was published stays p
 
 `mergus ui` is a command that lasts. The thread of the command says the address, waits for Enter
 or Ctrl-C and writes the log lines of the requests. Another looks ten times a second at the
-journals and at `ops.duckdb`, and twice a second at the files of the project, and tells the pages.
+journals and at operations, and twice a second at the files of the project, and tells the pages.
 A third starts the runs that pages ask for, answers with their `run_id` and closes the way in once
-its token is used or a minute old. The private files of all this are in `.mergus/work/ui/`.
+its token is used or a minute old. The private files of all this are in `ui/` of the
+work folder.
 
 ## Dependencies
 
@@ -57,6 +58,6 @@ its token is used or a minute old. The private files of all this are in `.mergus
   project.
 - `mergus-ops`: the journal, the log, the health of the tables and the alerts.
 - `mergus-security`: the secrets, the witness of the values read and the audit chain.
-- `mergus-catalog`, `mergus-adapter-ducklake`: the manifests and the storage of each zone.
+- `mergus-catalog`, `mergus-adapter-ducklake`: the manifests and the store.
 - `mergus-engine-polars`: the environment of the Python of a project.
 - `serde_json`, `thiserror`: the documents, and `CommandError`.

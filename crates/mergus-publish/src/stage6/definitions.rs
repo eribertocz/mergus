@@ -108,16 +108,13 @@ fn conflict(
 mod tests {
     use std::collections::{BTreeMap, BTreeSet};
     use std::path::Path;
-    use std::sync::Arc;
 
-    use arrow::datatypes::Schema;
     use mergus_catalog::{CatalogStore, ManifestId};
     use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
     use mergus_ports::FileSystem;
     use mergus_sim::SimFileSystem;
 
     use super::{check_definitions, conflict};
-    use crate::stage6::candidate::Rows;
     use crate::stage6::tables::{PlanTable, Tables};
 
     /// A manifest whose one table `gold.orders`, stored as `physical`, has `definition`.
@@ -169,10 +166,7 @@ mod tests {
                 physical: physical.to_owned(),
                 definition: "aaaaaaaa1".to_owned(),
                 fingerprint: "f1".to_owned(),
-                rows: Some(Rows {
-                    schema: Arc::new(Schema::empty()),
-                    batches: Vec::new(),
-                }),
+                rows: Some(super::super::duckdb_tests::rows()),
                 previous: None,
                 copied: false,
                 reused: false,

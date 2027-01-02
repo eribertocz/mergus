@@ -1,4 +1,4 @@
-//! Tests of the schema of `sources/*.toml` (MG-REQ-0376).
+//! Tests of the schema of `code/sources/*.toml` (MG-REQ-0376).
 
 use mergus_contracts::Text;
 use std::path::Path;
@@ -16,9 +16,9 @@ fn problems(source: &str) -> Vec<ProjectError> {
     let fs = SimFileSystem::new();
     let root = Path::new(ROOT);
     let read = fs
-        .create_dir_all(&root.join("sources"))
-        .and_then(|()| fs.write(&root.join("project.toml"), b"name = \"sales\"\n"))
-        .and_then(|()| fs.write(&root.join("sources/crm.toml"), source.as_bytes()))
+        .create_dir_all(&root.join("code/sources"))
+        .and_then(|()| fs.write(&root.join("code/project.toml"), b"name = \"sales\"\n"))
+        .and_then(|()| fs.write(&root.join("code/sources/crm.toml"), source.as_bytes()))
         .map_err(LayoutError::from)
         .and_then(|()| read_configuration(&fs, root));
     match read {
@@ -202,8 +202,9 @@ fn table_options() {
         let source = format!("{DATABASE}[tables.orders]\n{line}");
         assert_eq!(one(&source), invalid(key), "{line}");
     }
-    let bad_name = format!("{DATABASE}[tables.Orders]\n");
-    assert_eq!(one(&bad_name), unknown("tables.Orders"));
+    let bad_name = format!("{DATABASE}[tables.\"two words\"]\n");
+    assert_eq!(one(&bad_name), unknown("tables.two words"));
+    assert_eq!(found(&format!("{DATABASE}[tables.\"Año\"]\n")), []);
     let extra = format!("{DATABASE}[tables.orders]\nfilter = \"x\"\n");
     assert_eq!(one(&extra), unknown("tables.orders.filter"));
     let files_only = format!("{DATABASE}[tables.orders]\nformat = \"csv\"\n");

@@ -6,9 +6,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use mergus_cycle::{
-    Executed, MIXED_RUN, Reuse, RunError, judge_results, publication_diagnostics, shares_prod_gold,
-    source_commit,
+    Executed, MIXED_RUN, ProjectView, Reuse, RunError, judge_results, publication_diagnostics,
+    shares_prod_gold, source_commit, stores,
 };
+use mergus_load::store_of;
 use mergus_ops::RawTable;
 use mergus_plan::Plan;
 use mergus_ports::real::RealClock;
@@ -16,7 +17,7 @@ use mergus_ports::{Database, Timestamp};
 use mergus_project::{Configuration, ReadProject};
 use mergus_publish::{
     PointerLease, PublishTarget, Published, RunPublication, TargetError, publication_target,
-    publish_run,
+    publish_run, store_results, writable,
 };
 
 use super::quality::Recorder;
@@ -25,6 +26,7 @@ use crate::commands::halt::Halt;
 use crate::commands::name::VERSION;
 use crate::commands::output::Output;
 use crate::commands::ports::Ports;
+use mergus_contracts::generated::mergus_manifest_v1::OlderInput;
 use mergus_contracts::{Diagnostic, Told};
 
 /// How stage 6 ended.
@@ -35,6 +37,9 @@ pub(super) enum Stage6 {
         manifest_id: String,
         warnings: Vec<Diagnostic>,
     },
+    /// The environment has everything of the run already: nothing was written (MG-REQ-0757.4).
+    /// `warnings` are the checks that could not run.
+    Unchanged { warnings: Vec<Diagnostic> },
     /// Stage 6 failed with these diagnostics; nothing was published.
     Failed(Vec<Diagnostic>),
     /// The run's cancel token stopped stage 6; nothing was published (MG-REQ-0905.4).
@@ -45,34 +50,45 @@ pub(super) enum Stage6 {
     Withheld(Box<Diagnostic>),
 }
 
-/// Where the run of `read` publishes: `None` when stage 6 is skipped (MG-REQ-0719.5).
+/// Where the run of `view` publishes: `None` when stage 6 is skipped (MG-REQ-0719.5).
 ///
 /// # Errors
 ///
 /// Halts with the diagnostic of a run that cannot publish, which executes nothing
 /// (MG-REQ-0719.4, MG-REQ-0719.6), and when the Ossie model cannot be read.
-pub(super) fn target(ports: &Ports<'_>, read: &ReadProject) -> Result<Option<PublishTarget>, Halt> {
-    publication_target(ports.files, read).map_err(|error| match error {
-        TargetError::NoOssieModel { .. } | TargetError::CloudGold => {
+pub(super) fn target(ports: &Ports<'_>, view: &ProjectView) -> Result<Option<PublishTarget>, Halt> {
+    let read = &view.read;
+    // MG-REQ-0538.5: refused before its catalog is looked for.
+    let stores = match writable(&read.configuration, &read.root) {
+        Ok(_) => stores(&ports.cycle(), view)?,
+        Err(error) => return Err(refused(&error)),
+    };
+    publication_target(ports.files, read, stores).map_err(|error| refused(&error))
+}
+
+/// The halt of a run that cannot publish because of `error`.
+fn refused(error: &TargetError) -> Halt {
+    match error {
+        TargetError::NoOssieModel { .. } | TargetError::ObjectStore { .. } => {
             let code = error.code().unwrap_or_default();
             Diagnostic::of_code(code, error.text()).into()
         }
-        error => CommandError::Unreadable(error.text()).into(),
-    })
+        TargetError::Port(_) => CommandError::Unreadable(error.text()).into(),
+    }
 }
 
 /// What a run gives stage 6 besides its ports.
 pub(super) struct RunContext<'a> {
     /// The run.
     pub(super) run_id: &'a str,
+    /// The work folder of the project.
+    pub(super) work: &'a Path,
     /// The run's scratch directory.
     pub(super) scratch: &'a Path,
     /// The DuckDB of the run, which spills to its scratch directory (MG-REQ-1053.2).
     pub(super) database: &'a dyn Database,
     /// What the run reuses from `prod`, for an environment other than `prod` (MG-REQ-1202.1).
     pub(super) reuse: Option<&'a Reuse<'a>>,
-    /// The configuration of every environment, where the gold of `prod` is found.
-    pub(super) every: Option<&'a Configuration>,
     /// The reason the run forces the schema gate with; `None` when it does not
     /// (MG-REQ-0233).
     pub(super) force_reason: Option<&'a str>,
@@ -82,6 +98,9 @@ pub(super) struct RunContext<'a> {
     pub(super) lease: Option<&'a dyn PointerLease>,
     /// The reason of each table in breach at publication (MG-REQ-0732.2); `None` for none.
     pub(super) breaches: Option<&'a BTreeMap<String, String>>,
+    /// The tables of raw whose rows are of an earlier load than the others, by published model
+    /// (MG-REQ-0755.3).
+    pub(super) older: BTreeMap<String, Vec<OlderInput>>,
     /// The `_extracted_at` of the newest load of each raw table, by this run or an earlier one
     /// of its environment (MG-REQ-0259.1).
     pub(super) extracted: BTreeMap<RawTable, Timestamp>,
@@ -110,24 +129,25 @@ impl Origin {
 }
 
 impl<'a> RunContext<'a> {
-    /// The context of the run `run_id`, with its `scratch` directory, its `database` and,
+    /// The context of the run `run_id`, with the work folder and its `scratch` directory, its `database` and,
     /// for an environment other than `prod`, what it reuses from `prod`.
     pub(super) fn new(
         run_id: &'a str,
-        scratch: &'a Path,
+        (work, scratch): (&'a Path, &'a Path),
         database: &'a dyn Database,
         reuse: Option<&'a Reuse<'a>>,
     ) -> Self {
         Self {
             run_id,
+            work,
             scratch,
             database,
             reuse,
-            every: None,
             force_reason: None,
             origin: Origin::default(),
             lease: None,
             breaches: None,
+            older: BTreeMap::new(),
             extracted: BTreeMap::new(),
             named: BTreeMap::new(),
         }
@@ -136,7 +156,7 @@ impl<'a> RunContext<'a> {
 
 /// Stage 6 of the run of `read`, after stage 5 ended with `outcome`: run when every step
 /// succeeded or was skipped and the run publishes (MG-REQ-0710.3, MG-REQ-0719), `None`
-/// otherwise. A run of an environment other than `prod` whose gold is not `prod`'s and that
+/// otherwise. A run that publishes nothing stores its intermediates all the same (MG-REQ-0531.1). A run of an environment other than `prod` whose gold is not `prod`'s and that
 /// both reuses `prod` entries and computes gold models is [`Stage6::Withheld`] instead
 /// (MG-REQ-1203.5); one whose gold is `prod`'s publishes (MG-REQ-1209). Any failure is a
 /// [`Stage6::Failed`] with its diagnostics, so that the caller still
@@ -153,27 +173,29 @@ pub(super) fn after_stage5(
     match (outcome, target) {
         (Ok(Executed::Finished { .. }), target) => {
             let withheld = run.reuse.and_then(|reuse| reuse.withheld(ports.env, plan));
-            if let Some(mixed) = withheld {
+            let withheld = withheld.map(|mixed| {
                 let warning = Diagnostic::warning_of_code(MIXED_RUN, mixed.message());
-                return Some(Stage6::Withheld(Box::new(warning)));
-            }
-            target.map(|target| publish(ports, run, (read, plan), target, output))
+                Stage6::Withheld(Box::new(warning))
+            });
+            let target = target.filter(|_| withheld.is_none());
+            stage6(ports, run, (read, plan), target, output).or(withheld)
         }
         _ => None,
     }
 }
 
-/// Runs stage 6 of `read`, whose stage 5 executed `plan` with no failed step, into `target`
-/// on the run's DuckDB, reporting its quality outputs on `output` as they end (MG-REQ-0813).
+// size: one literal of what a publication works with
+/// Runs stage 6 of `read`, whose stage 5 executed `plan` with no failed step, into `target`, or
+/// stores its intermediates alone without one, on the run's DuckDB, reporting its quality outputs on `output` as they end (MG-REQ-0813).
 /// Every failure of stage 6 is a [`Stage6::Failed`] diagnostic with its own code
-/// (MG-REQ-0905).
-fn publish(
+/// (MG-REQ-0905), and `None` when there was only something to store.
+fn stage6(
     ports: &Ports<'_>,
     run: &RunContext<'_>,
     (read, plan): (&ReadProject, &Plan),
-    target: &PublishTarget,
+    target: Option<&PublishTarget>,
     output: &mut Output<'_>,
-) -> Stage6 {
+) -> Option<Stage6> {
     let no_breach = BTreeMap::new();
     let recorder = Recorder::new(&mut *output, run.force_reason);
     let pii_key = ports.cycle().pii_key(read);
@@ -192,9 +214,9 @@ fn publish(
         environment: ports.env,
         prod: run.reuse.map(Reuse::prod),
         shares_prod: run.origin.shares_prod,
-        every: run.every,
         source_commit: run.origin.source_commit.as_deref(),
         mergus_version: VERSION,
+        work: run.work,
         scratch: run.scratch,
         witness: ports.witness,
         quality: &recorder,
@@ -202,33 +224,64 @@ fn publish(
         force_schema: recorder.force_schema(),
         lease: run.lease,
         breaches: run.breaches.unwrap_or(&no_breach),
+        older: &run.older,
         extracted: &run.extracted,
         named: &run.named,
         judge: &|judged| {
-            judge_results(ports.files, &read.root, (run.run_id, run.scratch), judged)
+            judge_results(ports.files, run.work, (run.run_id, run.scratch), judged)
                 .map_err(|error| error.text())
         },
     };
-    match publish_run(&publication, read, plan, target) {
+    let Some(target) = target else {
+        return stored(ports, &publication, (read, plan));
+    };
+    Some(match publish_run(&publication, read, plan, target) {
         Ok(Some(published)) => moved(&published, output),
         Ok(None) => Stage6::Cancelled,
         Err(error) => Stage6::Failed(publication_diagnostics(&error)),
-    }
+    })
 }
 
-/// Stage 6 once the pointer moved to the manifest of `published`: `published` follows every
-/// `quality_result` (MG-REQ-0813.3).
+/// Stores the intermediates of `plan`, that the run of `read` computed and does not publish.
+fn stored(
+    ports: &Ports<'_>,
+    publication: &RunPublication<'_>,
+    (read, plan): (&ReadProject, &Plan),
+) -> Option<Stage6> {
+    let cycle = ports.cycle();
+    let secrets = cycle.catalog_secrets();
+    let store = match store_of(&read.configuration, &read.root, &secrets, ports.files) {
+        Ok(store) => store,
+        Err(error) => {
+            return Some(Stage6::Failed(vec![Diagnostic::from(
+                &CommandError::Unreadable(error.text()),
+            )]));
+        }
+    };
+    let location = read.configuration.warehouse(&read.root).location;
+    let location = location.display().to_string();
+    let stored = store_results(publication, plan, (&location, &store.catalog));
+    let error = stored.err()?;
+    Some(Stage6::Failed(publication_diagnostics(&error)))
+}
+
+/// Stage 6 once the pointer moved to the manifest of `published`, or named it already: `published`
+/// follows every `quality_result` (MG-REQ-0813.3).
 fn moved(published: &Published, output: &mut Output<'_>) -> Stage6 {
     let manifest_id = published.manifest_id.as_str().to_owned();
+    let warnings = published
+        .omitted
+        .iter()
+        .map(|omitted| Diagnostic::warning_of_code(omitted.code(), omitted.message()))
+        .collect();
+    if published.version.is_none() {
+        return Stage6::Unchanged { warnings };
+    }
     if let Err(error) = output.published(&manifest_id) {
         return Stage6::Failed(vec![Diagnostic::from(&error)]);
     }
     Stage6::Published {
         manifest_id,
-        warnings: published
-            .omitted
-            .iter()
-            .map(|omitted| Diagnostic::warning_of_code(omitted.code(), omitted.message()))
-            .collect(),
+        warnings,
     }
 }

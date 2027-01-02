@@ -14,7 +14,7 @@ pub(super) fn proven_dead(files: &dyn FileSystem, taker: &Taker, lease: &Lease) 
     if lease.host != taker.host || Path::new(&lease.project) != taker.project {
         return false;
     }
-    let lock = scratch_dir(&taker.project, &lease.run_id).with_extension("lock");
+    let lock = scratch_dir(&taker.work, &lease.run_id).with_extension("lock");
     matches!(files.lock_existing(&lock), Ok(Some(_)))
 }
 

@@ -1,11 +1,9 @@
-//! Tests of `describe` and `create_empty_table` of the real `Database` (MG-REQ-0604). The
-//! schemas are those recorded in `crates/mergus-project/tests/models/schema.rs`.
+//! Tests of `describe` and `create_empty_table` of the real `Database` (MG-REQ-0604).
 
 use super::RealDatabase;
 use crate::types::is_type;
 use crate::{
-    Database, DatabaseConnection, DatabaseLocation, PortError, ResultColumn, SessionLock, SqlText,
-    SqlValue, sql,
+    Database, DatabaseConnection, DatabaseLocation, PortError, ResultColumn, SqlText, SqlValue, sql,
 };
 
 /// A column named `name` of DuckDB type `data_type`.
@@ -99,9 +97,7 @@ fn mg_req_0604_schema_without_data() {
             column("run_date", "DATE"),
         ]
     );
-    let typed = SqlText::external(include_str!(
-        "../../../../mergus-project/tests/sql/typed.sql"
-    ));
+    let typed = sql!("SELECT 1 AS order_id, CAST(2.5 AS DECIMAL(18,3)) AS amount, 'x' AS note");
     assert_eq!(
         connection.describe(&typed, &[]).unwrap(),
         [
@@ -159,18 +155,19 @@ fn mg_req_0604_period_parameters_are_timestamptz() {
 fn mg_req_0604_refusal_is_not_a_failure() {
     let mut connection = connection();
     let refused = connection.describe(&sql!("SELECT nope FROM raw.erp__orders"), &[]);
-    let Err(PortError::Refused(message)) = refused else {
+    let Err(PortError::Refused { said, line }) = refused else {
         panic!("a binder error is a refusal: {refused:?}");
     };
-    assert!(message.starts_with("Binder Error: "), "{message}");
-    assert!(!message.contains("DESCRIBE"), "{message}");
+    assert!(said.starts_with("Binder Error: "), "{said}");
+    assert!(!said.contains("DESCRIBE"), "{said}");
+    assert_eq!(line, Some(1));
     for (sql, kind) in [
         (sql!("SELEC 1"), "Parser Error: "),
         (sql!("SELECT * FROM missing"), "Catalog Error: "),
     ] {
         let refused = connection.describe(&sql, &[]);
         assert!(
-            matches!(&refused, Err(PortError::Refused(message)) if message.starts_with(kind)),
+            matches!(&refused, Err(PortError::Refused { said, .. }) if said.starts_with(kind)),
             "{refused:?}"
         );
     }
@@ -251,11 +248,11 @@ const INSTANTS: (&str, &str) = (
 );
 
 #[test]
-// size: one table: each type of parameter as DuckDB binds it
-fn mg_req_0694_each_type_of_parameter_is_bound() {
+// size: one table: each type of value as DuckDB binds it
+fn mg_req_0194_each_type_of_value_is_bound() {
     let text = |text: &str| SqlValue::Text(text.to_owned());
     let list = SqlValue::List;
-    // The statement `mergus-project` makes of each type, and the type DuckDB gives it.
+    // A statement that reads each type, and the type DuckDB gives it.
     let bound = [
         (PLAIN, text("PE"), "VARCHAR", "PE"),
         (PLAIN, SqlValue::Integer(1000), "BIGINT", "1000"),
@@ -319,28 +316,4 @@ fn mg_req_0694_each_type_of_parameter_is_bound() {
     let batches = connection.query_arrow(&query, &countries).unwrap();
     let found = arrow::array::cast::as_string_array(batches[0].column(0));
     assert_eq!(found.value(0), "1");
-}
-
-#[test]
-fn mg_req_0643_macros_run_in_a_locked_session() {
-    let mut connection = connection();
-    connection.lock(&SessionLock::default()).unwrap();
-    let macros = sql!(
-        "CREATE MACRO half(a) AS a / 2;\n\
-                  CREATE MACRO halves(n) AS TABLE SELECT half(i) AS h FROM range(n) AS t(i);\n"
-    );
-    connection.execute(&macros, &[]).unwrap();
-    let ran = connection.describe(&sql!("SELECT h FROM halves($n)"), &[SqlValue::Integer(4)]);
-    assert_eq!(ran, Ok(vec![column("h", "DOUBLE")]));
-    // The body of a macro reads no file: the session refuses it, whatever the file holds.
-    let reads = sql!("CREATE MACRO rows_of(f) AS TABLE SELECT * FROM read_csv(f);\n");
-    connection.execute(&reads, &[]).unwrap();
-    let refused = connection.describe(&sql!("SELECT * FROM rows_of('/etc/passwd')"), &[]);
-    assert!(
-        matches!(
-            refused,
-            Err(PortError::LockRefused { .. } | PortError::Refused(_))
-        ),
-        "{refused:?}"
-    );
 }

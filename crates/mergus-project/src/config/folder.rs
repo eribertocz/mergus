@@ -1,13 +1,14 @@
 //! Reading the folder `mergus.toml` files under `models/`: each section names a model of its
-//! folder (MG-REQ-0331) and holds the options of the folder schema (MG-REQ-0366).
+//! folder (MG-REQ-0331) and holds the options of the folder schema (MG-REQ-0391).
 
+use std::collections::BTreeSet;
 use std::path::Path;
 
 use mergus_ports::FileSystem;
 
 use super::convert::{self, Converted, Segment};
 use super::{ConfigKind, duration, schema, sort_problems, utf8};
-use crate::sql::PARTITION_BY;
+use crate::pauta::comparable;
 use crate::{Layout, LayoutError, ProjectError, closest_name};
 
 /// The name of a folder configuration file.
@@ -18,7 +19,7 @@ pub(crate) const ALL: &str = "all";
 
 /// A valid folder `mergus.toml`.
 pub(crate) struct FolderFile {
-    /// The folder, relative to the project root, separated by `/`: `models/gold/sales`.
+    /// The folder, relative to the project root, separated by `/`: `code/models/gold/sales`.
     pub(crate) folder: String,
     /// The path of the file, relative to the project root.
     pub(crate) path: String,
@@ -41,7 +42,7 @@ pub(crate) fn read_folders(
     problems: &mut Vec<ProjectError>,
 ) -> Result<Vec<FolderFile>, LayoutError> {
     let mut read = Vec::new();
-    let models = root.join("models");
+    let models = root.join("code/models");
     if files.exists(&models)? {
         let mut walk = Walk {
             files,
@@ -50,7 +51,7 @@ pub(crate) fn read_folders(
             read: &mut read,
             problems,
         };
-        walk.folder(&models, "models")?;
+        walk.folder(&models, "code/models")?;
     }
     Ok(read)
 }
@@ -99,7 +100,6 @@ impl Walk<'_> {
             let models = self.models_of(folder);
             check_sections(&path, &mut converted, &models, &mut found);
             schema::validate(ConfigKind::Folder, &path, &converted, &mut found)?;
-            found.iter_mut().for_each(partitioned);
             duration::check(ConfigKind::Folder, &path, text, &converted, &mut found);
             if found.is_empty() {
                 self.read.push(FolderFile {
@@ -114,30 +114,14 @@ impl Walk<'_> {
         Ok(())
     }
 
-    /// The names of the models whose file is directly in `folder`.
+    /// The tables of the models whose declaration is directly in `folder`.
     fn models_of(&self, folder: &str) -> Vec<&str> {
         self.layout
             .models
             .iter()
-            .filter(|model| parent(&model.path) == folder)
-            .map(|model| model.name.as_str())
+            .filter(|model| parent(&model.declaration.path) == folder)
+            .map(|model| model.declaration.table())
             .collect()
-    }
-}
-
-/// Reports a wrong value of `partition_by` with its own code, which shows the accepted form
-/// (MG-REQ-0658.1).
-fn partitioned(problem: &mut ProjectError) {
-    if let ProjectError::InvalidValue {
-        path, line, key, ..
-    } = problem
-        && key.ends_with(&format!(".{PARTITION_BY}"))
-    {
-        *problem = ProjectError::InvalidPartition {
-            path: std::mem::take(path),
-            line: *line,
-            key: std::mem::take(key),
-        };
     }
 }
 
@@ -153,11 +137,11 @@ fn check_sections(
     let Some(sections) = converted.value.as_object_mut() else {
         return;
     };
-    let unknown: Vec<String> = sections
+    let known: BTreeSet<String> = models.iter().map(|model| comparable(model)).collect();
+    let unknown = sections
         .keys()
-        .filter(|section| *section != ALL && !models.contains(&section.as_str()))
-        .cloned()
-        .collect();
+        .filter(|section| *section != ALL && !known.contains(&comparable(section)));
+    let unknown: Vec<String> = unknown.cloned().collect();
     for section in unknown {
         sections.remove(&section);
         let line = converted

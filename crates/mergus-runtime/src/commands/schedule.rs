@@ -3,6 +3,7 @@
 //! its state with or without a scheduler running.
 
 mod sources;
+pub(crate) mod states;
 pub(crate) mod world;
 
 use mergus_ops::OpsSettings;
@@ -14,14 +15,16 @@ use mergus_schedule::{
     Scheduler, SchedulerPorts, Signals, StatusFacts, schedule_status,
 };
 
-pub(crate) use world::breach_findings;
+use states::OpsSchedule;
 use world::{Turn, World};
 
 use crate::Outcome;
 use crate::commands::args::Invocation;
+use crate::commands::confirm::refused;
 use crate::commands::error::CommandError;
 use crate::commands::exit;
 use crate::commands::ops::alerts::Alerts;
+use crate::commands::ops::settings;
 use crate::commands::output::Output;
 use crate::commands::ports::Ports;
 use crate::commands::project;
@@ -46,10 +49,7 @@ pub(crate) fn command(
     // MG-REQ-0748.1 and MG-REQ-1227: only `prod` and `staging` are scheduled.
     if !SCHEDULED.contains(&ports.env) {
         let message = text!("runtime-not-scheduled", environment = ports.env);
-        return Ok((
-            exit::SUCCESS,
-            vec![Diagnostic::of_code(NOT_SCHEDULED, message)],
-        ));
+        return Ok(refused(Diagnostic::of_code(NOT_SCHEDULED, message)));
     }
     // MG-REQ-1355.1: a turn of the scheduler reads and parses each file of the project once.
     let files = ReadOnce::new(ports.files, project::is_project_file);
@@ -62,8 +62,12 @@ pub(crate) fn command(
     else {
         return Ok((exit::SUCCESS, diagnostics));
     };
-    let settings = OpsSettings::of_project(&root, Some(&configuration.project.value));
-    let files = ScheduleFiles::new(&settings.dir, ports.env);
+    let settings = settings(ports, &root)?;
+    let states = OpsSchedule {
+        ports,
+        settings: &settings,
+    };
+    let files = ScheduleFiles::new(&settings.work, ports.env, &states);
     let world = World {
         ports,
         turn,
@@ -104,11 +108,11 @@ fn python(
 fn status(
     ports: &Ports<'_>,
     world: &World<'_, '_>,
-    files: &ScheduleFiles,
+    files: &ScheduleFiles<'_>,
     output: &mut Output<'_>,
 ) -> Result<Ended, CommandError> {
     let state = files
-        .read(ports.files)
+        .read()
         .map_err(|error| CommandError::Unreadable(error.text()))?;
     let schedule = world.schedule().map_err(CommandError::Unreadable)?;
     let now = ports.clock.now();
@@ -133,12 +137,13 @@ fn status(
 /// (MG-REQ-0750.2).
 fn change(
     ports: &Ports<'_>,
-    files: &ScheduleFiles,
+    files: &ScheduleFiles<'_>,
     paused: bool,
     output: &mut Output<'_>,
 ) -> Result<(), CommandError> {
-    let changed = files.update(ports.files, ports.clock, |state| {
+    let changed = files.update(|state| {
         state.paused = paused;
+        state.loads_paused = paused;
         if paused {
             state.paused_reason = Some(text!("schedule-paused").to_string());
         } else {
@@ -161,7 +166,7 @@ fn resume(
     ports: &Ports<'_>,
     configuration: &Configuration,
     settings: &OpsSettings,
-    files: &ScheduleFiles,
+    files: &ScheduleFiles<'_>,
     output: &mut Output<'_>,
 ) -> Result<Ended, CommandError> {
     change(ports, files, false, output)?;
@@ -225,7 +230,7 @@ fn signals(ports: &Ports<'_>) -> Signals {
 fn run(
     ports: &Ports<'_>,
     world: World<'_, '_>,
-    (files, run_options): (ScheduleFiles, Vec<String>),
+    (files, run_options): (ScheduleFiles<'_>, Vec<String>),
     output: &mut Output<'_>,
 ) -> Result<Ended, CommandError> {
     let signals = signals(ports);
@@ -257,7 +262,7 @@ fn run(
         }
         Err(error @ ScheduleError::Running { .. }) => {
             let code = error.code().unwrap_or_default();
-            Ok((exit::SUCCESS, vec![Diagnostic::of_code(code, error.text())]))
+            Ok(refused(Diagnostic::of_code(code, error.text())))
         }
         Err(error) => Err(CommandError::Unreadable(error.text())),
     }

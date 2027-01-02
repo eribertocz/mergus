@@ -1,6 +1,6 @@
-//! The last commit of a load by chunks (MG-REQ-0418.1): the deletes a due `compare` found and
-//! the current rows whose keys the load touched, both read back from raw as they are written
-//! (MG-REQ-0460.4).
+//! The commit of a load by chunks (MG-REQ-0469): the rows of its parts, the deletes a due
+//! `compare` found and the current rows whose keys the load touched, read back from the parts as
+//! they are written (MG-REQ-0460.4).
 
 use std::sync::Arc;
 
@@ -8,56 +8,56 @@ use arrow::array::{BooleanArray, RecordBatch, RecordBatchReader};
 use arrow::compute::{concat_batches, filter_record_batch};
 use arrow::datatypes::{Field, Schema, SchemaRef};
 use arrow::error::ArrowError;
-use mergus_adapter::{BatchStream, RowFilter, VersionRef, WriteMode};
+use mergus_adapter::{BatchStream, RowFilter, WriteMode};
 use mergus_ports::ResultColumn;
 use mergus_source::{Comparison, Found, IncrementalReader, LateRows};
 
+use crate::RawError;
 use crate::chunk_load::{Stores, rows_error};
-use crate::chunk_rows::{deleted_flags, load_ids, stamped};
+use crate::chunk_rows::{deleted_flags, stamped};
 use crate::chunk_step::Step;
 use crate::file_rows::duckdb_type;
 use crate::load_error::LoadError;
-use crate::raw_reads::{of_load, read, rows_at};
+use crate::raw_reads::{read, rows_at};
 use crate::raw_rows::{Keys, conform, conform_added};
-use crate::{RawError, chunk_bound};
 
 /// The deletes read and written at a time, for a load without a chunk size.
 const PAGE: i64 = 10_000;
 
 /// The two raw tables of a load and what it writes to them.
 pub(crate) struct Target<'t> {
-    /// `__changes` inside the raw catalog.
+    /// `__changes` inside the store.
     pub(crate) changes: &'t str,
-    /// The current table inside the raw catalog.
+    /// The current table inside the store.
     pub(crate) current: &'t str,
-    /// The version of raw that holds every chunk of the load.
-    pub(crate) version: Option<VersionRef>,
     /// The schema of the source's rows.
     pub(crate) source: SchemaRef,
     /// The schema of the raw tables.
     pub(crate) schema: SchemaRef,
-    /// Whether raw is as the load found it: it holds every column of the load's rows, and no
-    /// chunk of the load changed a row.
+    /// Whether the load changes nothing by itself: raw holds every column of its rows, and no
+    /// chunk of it changed a row.
     pub(crate) unchanged: bool,
 }
 
-/// Writes the last commit of the load of `step` and returns its version with the very late
-/// rows its `compare`, when `compare` is set, found. A table without `key` is replaced by the
-/// load's rows; of a keyed one only the rows of the keys the load touched change
-/// (MG-REQ-0460.4), and nothing is written nor committed when there is none
-/// (MG-REQ-1355.2).
-pub(crate) fn last_commit(
+/// Writes the rows of the load of `step`, which its row of `mergus.loads`
+/// completes (MG-REQ-0542.1), and returns the very late rows its `compare`, when `compare` is
+/// set, found. Its rows are added to `__changes`. A table without `key` is replaced by them; of a
+/// keyed one only the rows of the keys the load touched change
+/// (MG-REQ-0460.4), and nothing is written when there is none (MG-REQ-1355.2).
+pub(crate) fn last_rows(
     stores: &mut Stores<'_>,
     reader: &mut IncrementalReader<'_>,
     step: &Step<'_>,
     target: &Target<'_>,
     compare: bool,
-) -> Result<(VersionRef, Option<LateRows>), LoadError> {
+) -> Result<Option<LateRows>, LoadError> {
     let key = &step.load.table.key;
+    let version = step.load.version.as_ref();
     let mut late = None;
     if key.is_empty() {
-        let live = loaded(stores, step, target, None)?;
-        let written = stores.raw.write(target.current, WriteMode::Replace, live);
+        append(stores, step, target)?;
+        let live = loaded(step, target, None)?;
+        let written = stores.store.write(target.current, WriteMode::Replace, live);
         written.map_err(RawError::Storage)?;
     } else {
         let mut found = match compare {
@@ -68,51 +68,48 @@ pub(crate) fn last_commit(
             late.clone_from(&found.late);
         }
         let deleted = found.as_ref().map_or(0, |found| found.deleted);
-        if let (true, 0, Some(version)) = (target.unchanged, deleted, &target.version) {
+        if target.unchanged && deleted == 0 && version.is_some() {
             if let Some(found) = found {
                 found.close()?;
             }
-            return Ok((version.clone(), late));
+            return Ok(late);
         }
+        append(stores, step, target)?;
         if let Some(found) = &mut found {
             append_deletes(stores, step, target, found)?;
-            // The deletes are the first rows of a load whose chunks changed none.
-            if deleted > 0 && target.version == step.load.raw_version {
-                chunk_bound::write(stores.raw, target.version.as_ref(), step)?;
-            }
         }
         let again = |found: &mut Option<Found>| found.as_mut().map(Found::again).transpose();
-        let replaced = touched(stores, step, target, again(&mut found)?)?;
-        let live = loaded(stores, step, target, again(&mut found)?)?;
-        let version = target.version.as_ref();
+        let replaced = touched(step, target, again(&mut found)?)?;
+        let live = loaded(step, target, again(&mut found)?)?;
         let written = stores
-            .raw
+            .store
             .write_rows(target.current, version, key, replaced, live);
         written.map_err(RawError::Storage)?;
         if let Some(found) = found {
             found.close()?;
         }
     }
-    let version = stores.raw.commit().map_err(RawError::Storage)?;
-    Ok((version, late))
+    Ok(late)
 }
 
-/// The rows of the load of `step` in `__changes`, as they are read.
-pub(crate) fn load_rows(
-    stores: &Stores<'_>,
-    step: &Step<'_>,
-    target: &Target<'_>,
-) -> Result<Option<BatchStream>, RawError> {
-    rows_at(
-        stores.raw,
-        target.changes,
-        target.version.as_ref(),
-        Some(&of_load(&step.load_id)),
-    )
+/// Adds the rows of the parts of the load of `step` to `__changes`, when it has any.
+fn append(stores: &mut Stores<'_>, step: &Step<'_>, target: &Target<'_>) -> Result<(), LoadError> {
+    if step.parts.borrow().is_empty() {
+        return Ok(());
+    }
+    let rows = load_rows(step, target)?;
+    let written = stores.store.write(target.changes, WriteMode::Append, rows);
+    Ok(written.map_err(RawError::Storage)?)
+}
+
+/// The rows of the parts of the load of `step`, as they are read.
+fn load_rows(step: &Step<'_>, target: &Target<'_>) -> Result<BatchStream, LoadError> {
+    let parts = step.parts.borrow();
+    parts.rows(&target.schema).map_err(LoadError::Parts)
 }
 
 /// The rows of `rows` that are not deletes.
-pub(crate) fn live_rows(rows: &RecordBatch) -> Result<RecordBatch, ArrowError> {
+fn live_rows(rows: &RecordBatch) -> Result<RecordBatch, ArrowError> {
     let mask: BooleanArray = deleted_flags(rows)?
         .iter()
         .map(|deleted| Some(!deleted))
@@ -145,16 +142,15 @@ fn external(error: mergus_source::ExtractError) -> ArrowError {
     ArrowError::ExternalError(Box::new(error))
 }
 
-/// The rows the load of `step` leaves current: those it committed that are not deletes, less
+/// The rows the load of `step` leaves current: those of its parts that are not deletes, less
 /// those whose key `found` holds as deleted since.
 fn loaded(
-    stores: &Stores<'_>,
     step: &Step<'_>,
     target: &Target<'_>,
     mut found: Option<Found>,
 ) -> Result<BatchStream, LoadError> {
     let schema = Arc::clone(&target.schema);
-    let rows = load_rows(stores, step, target)?.into_iter().flatten();
+    let rows = load_rows(step, target)?;
     let live = rows.map(move |batch| {
         let batch = conform(&live_rows(&batch?)?, &schema)?;
         match &mut found {
@@ -171,7 +167,6 @@ fn loaded(
 /// The keys whose current rows the load of `step` replaces: those of its rows, then those
 /// `found` holds as deleted.
 fn touched(
-    stores: &Stores<'_>,
     step: &Step<'_>,
     target: &Target<'_>,
     found: Option<Found>,
@@ -181,7 +176,7 @@ fn touched(
     let keys = keys.map_err(|error| rows_error(load, error))?;
     let schema = keys.schema();
     let of_schema = Arc::clone(&schema);
-    let rows = load_rows(stores, step, target)?.into_iter().flatten();
+    let rows = load_rows(step, target)?;
     let rows = rows.map(move |batch| keys.batch([&batch?]));
     let deleted = found.into_iter().flat_map(move |mut found| {
         let schema = Arc::clone(&of_schema);
@@ -244,13 +239,14 @@ fn compared(
         .collect();
     let narrow: SchemaRef = Arc::new(Schema::new(fields));
     let mut comparison: Comparison = reader.comparison(&columns, step.extracted_at)?;
-    let current = rows_at(stores.raw, target.current, target.version.as_ref(), None)?;
+    let version = load.version.as_ref();
+    let current = rows_at(stores.store, target.current, version, None)?;
     for batch in current.into_iter().flatten() {
         let batch = conform_added(&read(batch)?, &narrow).map_err(arrow)?;
         comparison.current(&batch)?;
     }
-    for batch in load_rows(stores, step, target)?.into_iter().flatten() {
-        let batch = read(batch)?;
+    for batch in load_rows(step, target)? {
+        let batch = batch.map_err(arrow)?;
         let deleted = BooleanArray::from(deleted_flags(&batch).map_err(arrow)?);
         let batch = conform_added(&batch, &narrow).map_err(arrow)?;
         comparison.loaded(&batch, deleted)?;
@@ -271,25 +267,17 @@ fn append_deletes(
     let arrow = |error| LoadError::Raw(rows_error(load, error));
     let keys = Keys::new(&target.schema, &load.table.key).map_err(arrow)?;
     let rows = load.chunk_rows.map_or(PAGE, |rows| i64::from(rows.get()));
-    let version = target.version.as_ref();
     for first in pages(found.deleted, rows) {
-        for (table, of_load) in [(target.current, false), (target.changes, true)] {
+        for of_load in [false, true] {
             let page = found.page(first, rows, Some(of_load))?;
             let page = joined(&page, &keys.schema()).map_err(arrow)?;
             if page.num_rows() == 0 {
                 continue;
             }
-            let mut last_known = Vec::new();
-            let selected = RowFilter::Keys(page);
-            let read_back = rows_at(stores.raw, table, version, Some(&selected))?;
-            for batch in read_back.into_iter().flatten() {
-                let batch = read(batch)?;
-                let batch = match of_load {
-                    true => own_live(&batch, &step.load_id).map_err(arrow)?,
-                    false => batch,
-                };
-                last_known.push(conform_added(&batch, &target.schema).map_err(arrow)?);
-            }
+            let last_known = match of_load {
+                true => own_rows(step, target, &keys, &page)?,
+                false => current_rows(stores, step, target, page)?,
+            };
             let metadata = step.metadata();
             let deletes = stamped(&last_known, &target.source, &target.schema, &metadata, true);
             let deletes = deletes.map_err(arrow)?;
@@ -298,7 +286,7 @@ fn append_deletes(
                 batches: std::iter::once(Ok(deletes)),
             };
             let appended = stores
-                .raw
+                .store
                 .write(target.changes, WriteMode::Append, Box::new(stream));
             appended.map_err(RawError::Storage)?;
         }
@@ -306,13 +294,45 @@ fn append_deletes(
     Ok(())
 }
 
-/// The rows of `rows` of the load `load_id` that are not deletes.
-fn own_live(rows: &RecordBatch, load_id: &str) -> Result<RecordBatch, ArrowError> {
-    let mask: BooleanArray = load_ids(rows)?
-        .iter()
-        .map(|id| Some(id == load_id))
-        .collect();
-    live_rows(&filter_record_batch(rows, &mask)?)
+/// The rows of the current table whose key is one of `page`.
+fn current_rows(
+    stores: &Stores<'_>,
+    step: &Step<'_>,
+    target: &Target<'_>,
+    page: RecordBatch,
+) -> Result<Vec<RecordBatch>, RawError> {
+    let version = step.load.version.as_ref();
+    let selected = RowFilter::Keys(page);
+    let rows = rows_at(stores.store, target.current, version, Some(&selected))?;
+    let rows = rows.into_iter().flatten();
+    rows.map(|batch| {
+        let batch = conform_added(&read(batch)?, &target.schema);
+        batch.map_err(|error| rows_error(step.load, error))
+    })
+    .collect()
+}
+
+/// The rows of the load of `step` that are not deletes and whose key is one of `page`.
+fn own_rows(
+    step: &Step<'_>,
+    target: &Target<'_>,
+    keys: &Keys,
+    page: &RecordBatch,
+) -> Result<Vec<RecordBatch>, LoadError> {
+    let arrow = |error| LoadError::Raw(rows_error(step.load, error));
+    let wanted = keys.set(std::slice::from_ref(page)).map_err(arrow)?;
+    let of_page = |batch: Result<RecordBatch, ArrowError>| {
+        let batch = live_rows(&batch?)?;
+        let kept: BooleanArray = keys
+            .of(&batch)?
+            .iter()
+            .map(|key| Some(wanted.contains(key)))
+            .collect();
+        filter_record_batch(&batch, &kept)
+    };
+    load_rows(step, target)?
+        .map(|batch| of_page(batch).map_err(arrow))
+        .collect()
 }
 
 #[cfg(test)]

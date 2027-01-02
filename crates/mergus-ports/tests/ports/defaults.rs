@@ -119,7 +119,11 @@ impl DatabaseConnection for Recorder {
         self.asked(table.to_owned())
     }
 
-    fn attach_ducklake(&mut self, catalog: &DuckLakeCatalog) -> Result<(), PortError> {
+    fn attach_ducklake(
+        &mut self,
+        catalog: &DuckLakeCatalog,
+        _: &DuckLakeAccess,
+    ) -> Result<(), PortError> {
         self.asked(catalog.metadata.clone())
     }
 
@@ -195,8 +199,6 @@ fn mg_req_0454_a_database_without_limits_opens_no_limited_session() {
         error.contains("cannot limit a connection to `landing`"),
         "{error}"
     );
-    let error = failure(Bare.run_macros(&sql!("SELECT 1")));
-    assert!(error.contains("cannot run macro files"), "{error}");
     let limit = SessionLimit {
         memory: 1,
         threads: NonZeroU32::MIN,
@@ -254,11 +256,6 @@ fn mg_req_0196_2_the_secret_of_a_source_that_is_not_attached_is_dropped() {
 
 #[test]
 fn mg_req_0604_a_connection_that_cannot_do_a_part_says_so() {
-    let catalog = DuckLakeCatalog {
-        alias: "raw".to_owned(),
-        metadata: "raw.ducklake".to_owned(),
-        data_path: "raw".to_owned(),
-    };
     let mut connection = Recorder {
         asked: Arc::default(),
         refused: "nothing",
@@ -268,10 +265,6 @@ fn mg_req_0604_a_connection_that_cannot_do_a_part_says_so() {
         (
             failure(connection.describe(&sql!("SELECT 1"), &[])),
             "cannot describe `SELECT 1`",
-        ),
-        (
-            failure(connection.attach_ducklake_encrypted(&catalog, &DuckLakeAccess::default())),
-            "cannot attach the DuckLake catalog `raw.ducklake` encrypted",
         ),
     ] {
         assert!(error.contains(says), "{error}");
@@ -315,4 +308,32 @@ fn mg_req_1431_1_a_secret_is_never_guessed() {
     let mut bytes = [0; 4];
     assert!(Guessed.fill_secret(&mut bytes).is_err());
     assert_eq!(bytes, [0; 4]);
+}
+
+/// Draws always the same number.
+struct Same(u64);
+
+impl Random for Same {
+    fn next_u64(&self) -> u64 {
+        self.0
+    }
+
+    fn fill(&self, _: &mut [u8]) {}
+}
+
+/// 1, 2 and 4 minutes, and never more, times a factor from 0.8 to 1.2.
+#[test]
+fn mg_req_0736_1_the_wait_before_a_retry_doubles() {
+    for (attempt, drawn, seconds) in [
+        (0, 0, 48),
+        (0, 200, 60),
+        (0, 400, 72),
+        (0, 401, 48),
+        (1, 200, 120),
+        (2, 200, 240),
+        (3, 200, 240),
+    ] {
+        let wait = mergus_ports::retry_wait(attempt, &Same(drawn));
+        assert_eq!(wait, Duration::from_secs(seconds), "{attempt} {drawn}");
+    }
 }

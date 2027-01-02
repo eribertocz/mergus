@@ -1,3 +1,4 @@
+// size: one port: the real store of a world and the adapter that takes its turns and faults
 //! Gold on the real database (MG-REQ-0128): the DuckLake adapter on DuckDB and its DuckLake
 //! extension, in a scratch directory of the world.
 //!
@@ -22,9 +23,10 @@ use mergus_adapter::{
     AdapterError, BatchStream, Capabilities, PinRecipe, Retention, StorageAdapter, VersionRef,
     WriteMode,
 };
-use mergus_adapter_ducklake::{DuckLakeAdapter, latest_snapshot};
+use mergus_adapter_ducklake::{Beside, DuckLakeAdapter, Left, latest_snapshot};
 use mergus_contracts::canonical_json;
 use mergus_ports::{Clock, DuckLakeCatalog};
+use mergus_publish::PublicationStore;
 use mergus_sim::{CrashingDatabase, DuckLakeFaults, Rate, SimCrash, SimDuckLake};
 use serde_json::json;
 
@@ -143,9 +145,13 @@ impl Lake {
             alias: format!("gold_lake_{number}"),
             metadata: dir.join("metadata.ducklake").display().to_string(),
             data_path: dir.join("data").display().to_string(),
+            encrypted: false,
+            writer: None,
         };
         let shared = take();
-        locked(&shared).attach_ducklake(&catalog).unwrap();
+        locked(&shared)
+            .attach_ducklake(&catalog, &mergus_ports::DuckLakeAccess::default())
+            .unwrap();
         let inner = Inner {
             shared,
             catalog,
@@ -335,6 +341,10 @@ impl StorageAdapter for Gold {
         Ok(version)
     }
 
+    fn discard(&mut self) -> Result<(), AdapterError> {
+        self.adapter_mut().discard()
+    }
+
     fn pin_recipe(&self, table: &str, version: &VersionRef) -> Result<PinRecipe, AdapterError> {
         let _turn = self.turn(&format!("pin {table}"));
         if !self.stale_pin {
@@ -358,6 +368,37 @@ impl StorageAdapter for Gold {
     fn expire(&mut self, retention: &Retention) -> Result<(), AdapterError> {
         let _turn = self.turn("expire");
         self.adapter_mut().expire(retention)
+    }
+}
+
+impl PublicationStore for Gold {
+    fn beside(&mut self, beside: Beside) {
+        PublicationStore::beside(self.adapter_mut(), beside);
+    }
+
+    fn left(&self, environment: &str) -> Result<Option<Left>, AdapterError> {
+        let _turn = self.turn("left");
+        PublicationStore::left(self.adapter(), environment)
+    }
+
+    fn stored(&self) -> Result<BTreeMap<String, String>, AdapterError> {
+        let _turn = self.turn("stored");
+        PublicationStore::stored(self.adapter())
+    }
+
+    fn withdraw(&mut self, environment: &str, manifest_id: &str) -> Result<(), AdapterError> {
+        let _turn = self.turn("withdraw");
+        PublicationStore::withdraw(self.adapter_mut(), environment, manifest_id)
+    }
+
+    fn unchanged_since(
+        &self,
+        physical: &str,
+        since: &VersionRef,
+        version: &VersionRef,
+    ) -> Result<bool, AdapterError> {
+        let _turn = self.turn(&format!("unchanged {physical}"));
+        PublicationStore::unchanged_since(self.adapter(), physical, since, version)
     }
 }
 

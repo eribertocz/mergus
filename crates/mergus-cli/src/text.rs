@@ -10,10 +10,11 @@ mod preview;
 mod recorded;
 mod schedule;
 mod status;
+mod versions;
 mod why;
 
 use mergus_contracts::generated::mergus_events_v1::{
-    CommandResult, PythonEnvironment, SecretReference,
+    CommandResult, Loaded, PythonEnvironment, SecretReference, StoreOpen,
 };
 use serde_json::Value;
 
@@ -94,6 +95,7 @@ fn of(command: Option<Command>, outcome: &Outcome) -> Vec<Text> {
             skipped,
             manifest_id,
         } => vec![ran((*computed, *skipped), manifest_id.as_deref())],
+        Outcome::Loaded(Loaded { tables, dry_run }) => vec![loaded(tables, *dry_run)],
         Outcome::Promoted {
             environment,
             source_manifest_id,
@@ -108,6 +110,7 @@ fn of(command: Option<Command>, outcome: &Outcome) -> Vec<Text> {
     }
 }
 
+// size: one sentence per kind of change, in one table
 /// What a person reads of `outcome`, the files or the state `command` changed.
 fn of_change(command: Option<Command>, outcome: &Outcome) -> Vec<Text> {
     match outcome {
@@ -124,6 +127,36 @@ fn of_change(command: Option<Command>, outcome: &Outcome) -> Vec<Text> {
         } => chains(*entries, environment, *manifests),
         Outcome::BackupWhole { directory } => {
             vec![text!("cli-copy-whole", directory = directory.display())]
+        }
+        Outcome::CatalogStays => vec![text!("cli-catalog-stays")],
+        Outcome::CatalogMoved { lines, kept } => {
+            let mut lines = lines.clone();
+            if let Some(kept) = kept {
+                lines.extend(kept.iter().map(|place| text!("cli-former-catalog", place)));
+                lines.push(text!("cli-catalog-moved"));
+            }
+            lines
+        }
+        Outcome::TableRenamed { lines, renamed } => {
+            let mut lines = lines.clone();
+            if let Some((from, to)) = renamed {
+                lines.push(text!("cli-table-renamed", from, to));
+            }
+            lines
+        }
+        Outcome::StoreOpens(StoreOpen {
+            duckdb,
+            python,
+            server,
+        }) => {
+            let mut lines = vec![Text::verbatim("-- DuckDB")];
+            lines.extend(verbatim(duckdb));
+            lines.push(Text::verbatim("\n# Python"));
+            lines.extend(verbatim(python));
+            if *server {
+                lines.push(text!("cli-store-of-a-server"));
+            }
+            lines
         }
         Outcome::ScheduleChanged {
             environment,
@@ -143,7 +176,18 @@ fn verbatim(items: &[String]) -> Vec<Text> {
 fn ran((computed, skipped): (usize, usize), manifest: Option<&str>) -> Text {
     match manifest {
         Some(manifest) => text!("cli-ran-published", computed, skipped, manifest),
+        None if computed == 0 => text!("cli-ran-unchanged", skipped),
         None => text!("cli-ran", computed, skipped),
+    }
+}
+
+/// The tables `load` loaded, or would load (MG-REQ-0756.2).
+fn loaded(tables: &[String], dry_run: bool) -> Text {
+    let names = list(tables);
+    match (tables.is_empty(), dry_run) {
+        (true, _) => text!("cli-loaded-none"),
+        (false, true) => text!("cli-would-load", tables = names),
+        (false, false) => text!("cli-loaded", tables = names),
     }
 }
 
@@ -198,14 +242,14 @@ fn of_result(command: Option<Command>, result: &CommandResult) -> Vec<Text> {
     if let Some(models) = &result.models {
         return listing::models(models);
     }
+    if let Some(versions) = &result.versions {
+        return versions::lines(versions);
+    }
     if let Some(shown) = &result.preview {
         return preview::lines(shown);
     }
     if let Some(model) = &result.model {
         return explained::lines(model);
-    }
-    if let Some(parameters) = &result.parameters {
-        return listing::parameters(parameters);
     }
     if let Some(python) = &result.python {
         let removed = match command {

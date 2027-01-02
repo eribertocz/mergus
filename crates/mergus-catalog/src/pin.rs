@@ -3,12 +3,12 @@
 
 use std::collections::BTreeMap;
 
-use mergus_adapter::{PinRecipe, VersionRef};
+use mergus_adapter::PinRecipe;
 use mergus_contracts::generated::mergus_manifest_v1::{
     Catalog, MergusManifest, Pin, PinKind, Table, TableLevel,
 };
 use mergus_contracts::{Text, Told, canonical_json, displayed, text};
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value};
 
 /// The storage format and the `engine` of a DuckLake table and catalog.
 const DUCKLAKE: &str = "ducklake";
@@ -26,13 +26,6 @@ pub enum PinError {
         /// What is wrong with it.
         reason: Text,
     },
-    /// The table's pin has a kind that Mergus cannot read yet.
-    Unreadable {
-        /// The logical name of the table.
-        table: String,
-        /// Why.
-        reason: Text,
-    },
     /// The tables of one DuckLake catalog are not all pinned at its one snapshot, or the
     /// manifest's `catalogs[]` does not hold exactly one entry per DuckLake location
     /// (MG-REQ-0258.1, MG-REQ-0258.4).
@@ -48,7 +41,6 @@ impl Told for PinError {
     fn text(&self) -> Text {
         match self {
             Self::Recipe { recipe, reason } => text!("catalog-recipe", recipe, reason),
-            Self::Unreadable { table, reason } => text!("catalog-unreadable", table, reason),
             Self::Catalog { location, reason } => text!("catalog-catalog", location, reason),
         }
     }
@@ -76,68 +68,6 @@ pub fn pin(recipe: &PinRecipe) -> Result<Pin, PinError> {
         files: None,
         table: None,
     })
-}
-
-/// One table of a manifest and how to read it pinned, from the manifest alone
-/// (MG-REQ-0249).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct PinnedTable {
-    /// The logical name of the table.
-    pub name: String,
-    /// Where its store is: the `location` of the entry.
-    pub location: String,
-    /// The physical table the store reads.
-    pub table: String,
-    /// The version it is read at.
-    pub version: VersionRef,
-}
-
-impl PinnedTable {
-    /// The recipe of the pinned read, as its adapter describes it (MG-REQ-0298).
-    #[must_use]
-    pub fn recipe(&self) -> PinRecipe {
-        let recipe = json!({
-            "format": DUCKLAKE,
-            "table": self.table,
-            "version": self.version.as_str(),
-        });
-        PinRecipe::new(canonical_json(&recipe))
-    }
-}
-
-/// Returns how to read every table of `manifest` at its pin, from the manifest alone
-/// (MG-REQ-0249), after checking its DuckLake catalogs (MG-REQ-0258).
-///
-/// # Errors
-///
-/// Fails with [`PinError::Unreadable`] for a table whose pin is not a DuckLake snapshot,
-/// and with the errors of [`check_catalogs`].
-pub fn pinned_tables(manifest: &MergusManifest) -> Result<Vec<PinnedTable>, PinError> {
-    check_catalogs(manifest)?;
-    manifest
-        .tables
-        .iter()
-        .map(|table| {
-            let unreadable = |reason: Text| PinError::Unreadable {
-                table: table.name.clone(),
-                reason,
-            };
-            if !in_ducklake(table) {
-                return Err(unreadable(text!("catalog-only-ducklake")));
-            }
-            let version = table
-                .pin
-                .snapshot_id
-                .as_ref()
-                .ok_or_else(|| unreadable(text!("catalog-no-snapshot")))?;
-            Ok(PinnedTable {
-                name: table.name.clone(),
-                location: table.location.clone(),
-                table: table.physical.clone(),
-                version: VersionRef::new(version.clone()),
-            })
-        })
-        .collect()
 }
 
 /// Returns the `catalogs[]` of a manifest whose entries are `tables`: one entry

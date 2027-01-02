@@ -33,6 +33,8 @@ mod lake;
 #[cfg(test)]
 mod objects;
 #[cfg(test)]
+mod one_transaction;
+#[cfg(test)]
 mod pointer;
 #[cfg(test)]
 mod readers;
@@ -68,11 +70,10 @@ pub struct Campaign {
 
 /// The crash points of a publication: the writes of the catalog on the file system and the
 /// statements of gold.
-pub const PUBLICATION: [CrashPoint; 6] = [
+pub const PUBLICATION: [CrashPoint; 5] = [
     CrashPoint::FileWrite,
     CrashPoint::FileRename,
     CrashPoint::FileCreateDirectory,
-    CrashPoint::FileRemove,
     CrashPoint::DatabaseExecute,
     CrashPoint::DatabaseCommit,
 ];

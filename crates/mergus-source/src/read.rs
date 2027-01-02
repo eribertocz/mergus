@@ -58,7 +58,7 @@ pub struct ReadOptions {
 pub struct TableExtraction {
     /// The declared table name.
     pub table: String,
-    /// Where its rows land (MG-REQ-0403).
+    /// Where its rows land (MG-REQ-0387.2).
     pub raw: RawTables,
     /// Its rows, chunk after chunk.
     pub batches: Vec<RecordBatch>,
@@ -84,7 +84,7 @@ pub fn extract_source(
         let table_options = options(&table);
         let chunks = read_table(attached, &table, &table_options).collect::<Result<Vec<_>, _>>()?;
         extracted.push(TableExtraction {
-            raw: table.raw(&source.name),
+            raw: table.raw(),
             table: table.name,
             batches: chunks.concat(),
         });

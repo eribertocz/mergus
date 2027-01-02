@@ -6,14 +6,17 @@ use mergus_contracts::{Text, text};
 
 use super::recorded;
 
-/// The file written and one line per step.
-pub(super) fn steps(plan: &Planned, steps: &[Step]) -> Vec<Text> {
+/// The file written and one line per step, then that nothing changed when nothing is to compute
+/// (MG-REQ-0757.4).
+pub(super) fn steps(plan: &Planned, steps_of: &[Step]) -> Vec<Text> {
     let file = text!("cli-plan", id = &plan.plan_id, file = &plan.file);
-    let steps = steps.iter().map(|step| {
+    let steps = steps_of.iter().map(|step| {
         let (action, model, reason) = (&step.action, &step.model, &step.reason);
         Text::verbatim(format!("{action} {model} ({reason})"))
     });
-    std::iter::once(file).chain(steps).collect()
+    let nothing = !steps_of.is_empty() && steps_of.iter().all(|step| step.action == "skip");
+    let nothing = nothing.then(|| text!("cli-plan-unchanged"));
+    std::iter::once(file).chain(steps).chain(nothing).collect()
 }
 
 /// One line per step whose sources a run extracts first (MG-REQ-0711.2), then each stale model

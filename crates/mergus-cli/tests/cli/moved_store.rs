@@ -13,10 +13,11 @@ use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
 use mergus_ports::real::{RealDatabase, RealEnvironment, RealFileSystem, RealProcess};
 use mergus_ports::{
     Database, DatabaseLocation, EntryKind, Environment, Extension, FileSystem, Process,
-    ProcessCommand, quote_identifier, quote_literal, sql,
+    ProcessCommand, quote_identifier, quote_literal, quote_qualified, sql,
 };
 
-use crate::support::{has_extensions, mergus, new_project, write};
+use crate::support::{declare, has_extensions, mergus, new_project, published_in, write};
+use mergus_sim::WrittenModel;
 
 /// The ids of the table `kept`: more than DuckLake keeps in the catalog itself, so that they are in
 /// a data file.
@@ -44,6 +45,12 @@ fn files(folder: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
     found
 }
 
+/// Whether `name` is one of the files that SQLite keeps beside a database that is open.
+fn of_sqlite(name: &Path) -> bool {
+    let name = name.to_string_lossy();
+    name.ends_with(".sqlite-wal") || name.ends_with(".sqlite-shm")
+}
+
 /// Copies every file under `from` to the same place under `to`.
 fn copy(from: &Path, to: &Path) {
     for (name, bytes) in files(from) {
@@ -55,24 +62,23 @@ fn copy(from: &Path, to: &Path) {
     }
 }
 
-/// The folder that holds a new project `shop`, its raw and its ops, published once: the raw and
-/// the ops are beside the project, and gold is in it.
+/// The folder that holds a new project `shop`, published once, with its store in it.
 fn home(name: &str) -> PathBuf {
     let home = new_project(name).parent().unwrap().join("here");
     let root = home.join("shop");
     write(
-        &root.join("project.toml"),
-        "name = \"shop\"\n\n[raw]\nprofile = \"local\"\nlocation = \"../shop-raw\"\n\n[ops]\nprofile = \"local\"\nlocation = \"../shop-ops\"\n\
-         \n[gold]\nprofile = \"local\"\nlocation = \"gold\"\n\n[environments.staging]\ngold = { profile = \"local\", location = \"gold\" }\n\n[seeds.codes]\ncolumns = { id = \"BIGINT\" }\n\n[seeds.kept]\ncolumns = { id = \"BIGINT\" }\n",
+        &root.join("code/project.toml"),
+        "name = \"shop\"\n\n\n\n[environments.staging]\n\n[seeds.codes]\ncolumns = { id = \"BIGINT\" }\n\n[seeds.kept]\ncolumns = { id = \"BIGINT\" }\n",
     );
-    write(&root.join("seeds").join("codes.csv"), "id\n1\n2\n");
-    write(&root.join("seeds").join("kept.csv"), &many());
-    let models = root.join("models").join("gold").join("sales");
-    write(
-        &models.join("codes.sql"),
-        "SELECT id FROM raw.seed__codes\n",
-    );
-    write(&models.join("kept.sql"), "SELECT id FROM raw.seed__kept\n");
+    write(&root.join("code/seeds").join("codes.csv"), "id\n1\n2\n");
+    write(&root.join("code/seeds").join("kept.csv"), &many());
+    for table in ["codes", "kept"] {
+        let (seed, id) = (format!("raw.seed__{table}"), ["id: int64"]);
+        let local = quote_identifier(seed.trim_start_matches("raw."));
+        let sql = sql!("SELECT id FROM {local}\n", local);
+        let gold = WrittenModel::sql(&format!("gold.sales.{table}"), &[&seed], &id, sql.as_str());
+        declare(&root, &[WrittenModel::external(&seed, &id), gold]);
+    }
     ran(&root, &["run"]);
     home
 }
@@ -100,25 +106,27 @@ fn stopped(root: &Path, args: &[&str]) -> (String, String) {
 
 /// The current manifest of `environment` in the gold of `root`.
 fn manifest(root: &Path, environment: &str) -> MergusManifest {
-    let catalog = CatalogStore::local(&RealFileSystem, &root.join("gold"));
+    let catalog = CatalogStore::local(&RealFileSystem, &published_in(root));
     let id = catalog.latest(environment).unwrap().unwrap();
     serde_json::from_slice(&catalog.read_manifest(&id).unwrap()).unwrap()
 }
 
-/// The ids of the table `name` of the catalog file `catalog`, opened as a reader outside Mergus
+/// The ids of the gold table `name` of the catalog file `catalog`, opened as a reader outside Mergus
 /// opens it: by the catalog alone, which says where the data is (MG-REQ-0254.8).
 fn read_alone(catalog: &Path, name: &str) -> Vec<i64> {
     let database = RealDatabase::new(&RealEnvironment.cache_dir().unwrap());
     let mut session = database.connect(&DatabaseLocation::InMemory).unwrap();
-    session.load_extension(Extension::DuckLake).unwrap();
+    for extension in [Extension::DuckLake, Extension::Sqlite] {
+        session.load_extension(extension).unwrap();
+    }
     let attach = sql!(
         "ATTACH {at} AS lake (READ_ONLY)",
-        at = quote_literal(&format!("ducklake:{}", catalog.display()))
+        at = quote_literal(&format!("ducklake:sqlite:{}", catalog.display()))
     );
     session.execute(&attach, &[]).unwrap();
     let query = sql!(
         "SELECT id::BIGINT FROM lake.{table} ORDER BY 1",
-        table = quote_identifier(name)
+        table = quote_qualified(&name.splitn(2, '.').collect::<Vec<_>>())
     );
     let batches = session.query_arrow(&query, &[]).unwrap();
     let ids = batches.iter().flat_map(|batch| {
@@ -129,24 +137,26 @@ fn read_alone(catalog: &Path, name: &str) -> Vec<i64> {
 }
 
 /// The ids of the gold table of the model `model` that `prod` serves in `root`, read by its
-/// catalog alone, once every table of the manifest names the gold of `root`.
+/// catalog alone, once every table of the manifest names the store of `root`.
 fn served(root: &Path, model: &str) -> Vec<i64> {
     let manifest = manifest(root, "prod");
-    let gold = RealFileSystem.canonicalize(&root.join("gold")).unwrap();
+    let store = RealFileSystem
+        .canonicalize(&root.join("warehouse"))
+        .unwrap();
     for table in &manifest.tables {
-        let place = Path::new(table.location.trim_start_matches("ducklake:"));
+        let place = Path::new(table.location.trim_start_matches("ducklake:sqlite:"));
         let place = RealFileSystem.canonicalize(place).unwrap();
-        assert!(place.starts_with(&gold), "{place:?} is not in {gold:?}");
+        assert!(place.starts_with(&store), "{place:?} is not in {store:?}");
     }
     let name = format!("gold.sales.{model}");
     let table = manifest.tables.iter().find(|table| table.name == name);
-    read_alone(&gold.join("catalog.ducklake"), &table.unwrap().physical)
+    read_alone(&store.join("catalog.sqlite"), &table.unwrap().physical)
 }
 
 /// Commits the files of the project `root` to a new repository, on the branch `main`, which a
 /// promotion asks for.
-fn committed(root: &Path) {
-    write(&root.join(".gitignore"), ".mergus/\ngold/\n");
+pub fn committed(root: &Path) {
+    write(&root.join(".gitignore"), "mergus/\nwarehouse/\n");
     for args in [
         &["init", "--quiet", "--initial-branch", "main"][..],
         &["add", "."],
@@ -177,10 +187,9 @@ fn committed(root: &Path) {
 
 /// Changes what the model `codes` of `root` gives, to ids from 11.
 fn change(root: &Path) {
-    let models = root.join("models").join("gold").join("sales");
     write(
-        &models.join("codes.sql"),
-        "SELECT id + 10 AS id FROM raw.seed__codes\n",
+        &root.join("code/models").join("codes.sql"),
+        "SELECT id + 10 AS id FROM seed__codes\n",
     );
 }
 
@@ -212,7 +221,7 @@ fn mg_req_0530_moved_store_works_in_its_new_place() {
     let gone = home.with_file_name("gone");
     RealFileSystem.rename_dir(&home, &gone).unwrap();
     change(&moved.join("shop"));
-    write(&moved.join("shop/seeds/codes.csv"), "id\n1\n2\n3\n");
+    write(&moved.join("shop/code/seeds/codes.csv"), "id\n1\n2\n3\n");
     ran(&moved.join("shop"), &["run"]);
     assert_eq!(served(&moved.join("shop"), "codes"), [11, 12, 13]);
     assert_eq!(
@@ -242,7 +251,7 @@ fn mg_req_0530_every_command_and_environment_reads_the_new_place() {
     let root = moved.join("shop");
     for args in [
         &["plan"][..],
-        &["preview", "codes"],
+        &["preview", "gold.sales.codes"],
         &["status"],
         &["audit", "gold.sales.codes", "--at", "2999-01-01T00:00:00Z"],
     ] {
@@ -257,28 +266,6 @@ fn mg_req_0530_every_command_and_environment_reads_the_new_place() {
     assert_eq!(served(&root, "kept"), KEPT.collect::<Vec<_>>());
 }
 
-/// `[raw]` in another folder than the one it was written to, the project in its place.
-#[test]
-fn mg_req_0530_raw_moves_alone() {
-    if !has_extensions() {
-        return;
-    }
-    let home = home("moved-raw");
-    let root = home.join("shop");
-    let raw = home.with_file_name("other-raw");
-    copy(&home.join("shop-raw"), &raw);
-    let old = files(&home.join("shop-raw"));
-    let toml = String::from_utf8(RealFileSystem.read(&root.join("project.toml")).unwrap()).unwrap();
-    write(
-        &root.join("project.toml"),
-        &toml.replace("../shop-raw", "../../other-raw"),
-    );
-    write(&root.join("seeds").join("codes.csv"), "id\n3\n");
-    ran(&root, &["run"]);
-    assert_eq!(served(&root, "codes"), [3]);
-    assert_eq!(files(&home.join("shop-raw")), old);
-}
-
 /// A store without all its data files changes nothing, and names the file and the folder
 /// (MG-REQ-0530.3).
 #[test]
@@ -287,13 +274,14 @@ fn mg_req_0530_a_store_without_its_data_is_refused() {
         return;
     }
     let home = home("moved-missing");
-    for (store, zone) in [("shop-raw", "raw"), ("shop/gold", "gold")] {
-        let moved = home.with_file_name(format!("lost-{zone}"));
+    let store = "shop/warehouse";
+    for schema in ["raw", "gold"] {
+        let moved = home.with_file_name(format!("lost-{schema}"));
         copy(&home, &moved);
         let data = files(&moved.join(store));
         let mut data = data.keys().filter(|name| {
-            name.extension()
-                .is_some_and(|extension| extension == "parquet")
+            let parquet = name.extension().is_some_and(|found| found == "parquet");
+            parquet && name.starts_with(Path::new("data").join(schema))
         });
         let lost = moved.join(store).join(data.next().unwrap());
         RealFileSystem.remove_file(&lost).unwrap();
@@ -302,11 +290,14 @@ fn mg_req_0530_a_store_without_its_data_is_refused() {
         assert_eq!(code, "MG-0108", "{message}");
         let name = lost.file_name().unwrap().to_str().unwrap();
         assert!(message.contains(name), "{message}");
-        assert_eq!(files(&moved.join(store)), before);
+        // Reading a catalog leaves files of SQLite beside it, which hold nothing.
+        let after = files(&moved.join(store)).into_iter();
+        let after: BTreeMap<_, _> = after.filter(|(name, _)| !of_sqlite(name)).collect();
+        assert!(after == before, "{schema}: the run changed the store");
     }
 }
 
-/// A `data_path` the project sets keeps its check: both places are named, and no other process
+/// A `data` the project sets keeps its check: both places are named, and no other process
 /// is blamed (MG-REQ-0530.6).
 #[test]
 fn mg_req_0530_a_place_the_project_sets_is_checked() {
@@ -315,16 +306,17 @@ fn mg_req_0530_a_place_the_project_sets_is_checked() {
     }
     let home = home("moved-set");
     let root = home.join("shop");
-    let toml = String::from_utf8(RealFileSystem.read(&root.join("project.toml")).unwrap()).unwrap();
-    let elsewhere = toml.replace(
-        "[gold]\nprofile = \"local\"\nlocation = \"gold\"\n",
-        "[gold]\nprofile = \"local\"\nlocation = \"gold\"\ndata_path = \"gold/other/\"\n",
-    );
-    assert_ne!(elsewhere, toml);
-    write(&root.join("project.toml"), &elsewhere);
+    let toml = String::from_utf8(
+        RealFileSystem
+            .read(&root.join("code/project.toml"))
+            .unwrap(),
+    )
+    .unwrap();
+    let elsewhere = [&toml, "\n[warehouse]\ndata = \"other\"\n"].concat();
+    write(&root.join("code/project.toml"), &elsewhere);
     let (code, message) = stopped(&root, &["run"]);
-    assert_eq!(code, "MG-0902", "{message}");
-    assert!(message.contains("gold/data"), "{message}");
-    assert!(message.contains("gold/other"), "{message}");
+    assert_eq!(code, "MG-0506", "{message}");
+    assert!(message.contains("warehouse/data"), "{message}");
+    assert!(message.contains("shop/other"), "{message}");
     assert!(!message.contains("process"), "{message}");
 }

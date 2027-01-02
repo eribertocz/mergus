@@ -35,16 +35,20 @@
 //! [`sign`] gives the `X-Mergus-Signature` of an alert, the HMAC-SHA256 of its exact bytes
 //! keyed by the secret `signing_key` of `[alerts]` (MG-REQ-1124.3).
 //!
+//! [`arguments`] shows the arguments of a command without their secrets, and [`Hidden`] takes them
+//! out of any other text (MG-REQ-1002).
+//!
 //! [`Witness`] asserts INV-06 at runtime (MG-REQ-0145): it remembers every secret value read
 //! through the environment and the keychain it wraps, and its [`Witness::writer`] refuses to
 //! write one to an output.
 //!
 //! [`verify_audit`] walks the hash chain of the audit log: each line names, in `previous`, the
 //! SHA-256 of the line before it ([`line_hash`]) and counts itself in `sequence`
-//! (MG-REQ-1054.2); [`next_link`] gives both for the line the log appends next.
+//! (MG-REQ-1054.2); [`link_after`] gives both for the line that follows another one.
 
 #![forbid(unsafe_code)]
 
+mod arguments;
 mod audit;
 mod decision;
 mod detect;
@@ -60,9 +64,10 @@ mod signature;
 mod store;
 mod witness;
 
+pub use arguments::{Hidden, argument, arguments};
 pub use audit::{
-    AuditCheck, AuditFinding, FIRST_PREVIOUS, PREVIOUS, SEQUENCE, is_whole_line, last_link,
-    line_hash, next_link, verify_audit,
+    AuditCheck, AuditFinding, FIRST_PREVIOUS, PREVIOUS, SEQUENCE, line_hash, link_after,
+    verify_audit,
 };
 pub use decision::{PiiDecision, PiiDecisions, PiiLabel, run_pii_key};
 pub use detect::{PiiKind, detect, detect_name, detect_sample};

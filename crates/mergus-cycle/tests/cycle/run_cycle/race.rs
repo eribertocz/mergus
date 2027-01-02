@@ -9,7 +9,7 @@ use mergus_ports::{CancelToken, FileLock, FileSystem, PortError, SeekRead};
 use mergus_sim::SimFileSystem;
 
 use crate::run_cycle::fixture::{
-    COUNT, Log, at, cleared, database, end, models, orders, plan, read, root,
+    COUNT, Log, at, cleared, database, end, models, orders, plan, read, work as folder,
 };
 
 /// What the other run's `complete.json` holds.
@@ -22,6 +22,8 @@ const OTHER: &[u8] = b"{\"run_id\":\"other\"}\n";
 struct Overtaken<'a> {
     inner: &'a SimFileSystem,
     armed: AtomicBool,
+    /// Whether the candidate of the other run is complete.
+    is_complete: bool,
     target: std::sync::Mutex<Option<PathBuf>>,
 }
 
@@ -73,7 +75,7 @@ impl FileSystem for Overtaken<'_> {
     }
 
     fn exists(&self, path: &Path) -> Result<bool, PortError> {
-        if path.parent() == Some(at(".mergus/work/candidates").as_path()) {
+        if path.parent() == Some(at("work/candidates").as_path()) {
             self.overtake(path)?;
         }
         self.inner.exists(path)
@@ -89,12 +91,14 @@ impl Overtaken<'_> {
             return Ok(());
         }
         // The run computes one model at a time, each in a folder of its own.
-        let staged = at(".mergus/work/runs/run1/candidates");
+        let staged = at("work/runs/run1/candidates");
         let staged = self.inner.list_dir(&staged)?.remove(0);
         let rows = self.inner.read(&staged.join("result.arrow"))?;
         self.inner.create_dir_all(to)?;
         self.inner.write(&to.join("result.arrow"), &rows)?;
-        self.inner.write(&to.join("complete.json"), OTHER)?;
+        if self.is_complete {
+            self.inner.write(&to.join("complete.json"), OTHER)?;
+        }
         *self.target.lock().unwrap() = Some(to.to_path_buf());
         Ok(())
     }
@@ -106,11 +110,12 @@ fn mg_req_0503_another_runs_candidate_survives_the_move() {
     let overtaken = Overtaken {
         inner: &files,
         armed: AtomicBool::new(true),
+        is_complete: true,
         target: std::sync::Mutex::new(None),
     };
     let database = database();
     let project = read(&files);
-    let run = Run::begin(&overtaken, root(), "run1", CancelToken::new()).unwrap();
+    let run = Run::begin(&overtaken, folder(), "run1", CancelToken::new()).unwrap();
     let planned = plan(&project, run.available(), 1);
     let mut work = models(&files, &database, &project, &Log::default(), None);
     let executed = run
@@ -125,6 +130,27 @@ fn mg_req_0503_another_runs_candidate_survives_the_move() {
     end(run);
 
     let target = overtaken.target.lock().unwrap().clone().unwrap();
-    assert!(target.starts_with(at(".mergus/work/candidates")));
+    assert!(target.starts_with(at("work/candidates")));
     assert_eq!(files.read(&target.join("complete.json")).unwrap(), OTHER);
+}
+
+/// MG-REQ-0503.3: a folder in the way that no run completed is no result, and the run says it.
+#[test]
+fn mg_req_0503_an_incomplete_candidate_is_not_a_result() {
+    let files = orders(COUNT);
+    let overtaken = Overtaken {
+        inner: &files,
+        armed: AtomicBool::new(true),
+        is_complete: false,
+        target: std::sync::Mutex::new(None),
+    };
+    let database = database();
+    let project = read(&files);
+    let run = Run::begin(&overtaken, folder(), "run1", CancelToken::new()).unwrap();
+    let planned = plan(&project, run.available(), 1);
+    let mut work = models(&files, &database, &project, &Log::default(), None);
+    let executed = run.execute(&run.adopt(&planned).unwrap(), &cleared(), &mut work);
+    let error = executed.unwrap_err();
+    assert_eq!(error.code(), Some("MG-0704"), "{error}");
+    end(run);
 }

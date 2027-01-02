@@ -6,7 +6,7 @@ use mergus_catalog::Grain;
 use mergus_cycle::{ReadPorts, read_project};
 use mergus_ports::FileSystem;
 use mergus_ports::real::RealSqlParser;
-use mergus_project::ReadProject;
+use mergus_project::{Effective, Origin, ReadProject, Setting};
 use mergus_sim::SimFileSystem;
 
 use super::partitions::partition_by;
@@ -16,15 +16,20 @@ use super::quality::{checks, options};
 fn project() -> ReadProject {
     let files = SimFileSystem::new();
     for (path, text) in [
-        ("project.toml", "name = \"sales\"\n"),
-        ("models/gold/s/shops.sql", "SELECT 1 AS id"),
+        ("code/project.toml", "name = \"sales\"\n"),
         (
-            "models/gold/s/sales.sql",
-            "SELECT 1 AS id, DATE '2026-01-01' AS day",
+            "code/models/gold/s/shops.model.yaml",
+            "pauta: 1\nname: gold.s.shops\ncode: {duckdb: shops.sql}\ncolumns: {id: int32}\n",
+        ),
+        ("code/models/gold/s/shops.sql", "SELECT 1 AS id"),
+        (
+            "code/models/gold/s/sales.model.yaml",
+            "pauta: 1\nname: gold.s.sales\ncode: {duckdb: sales.sql}\n\
+             columns: {id: {type: int32, required: true}, day: date}\n",
         ),
         (
-            "models/gold/s/mergus.toml",
-            "[sales]\npartition_by = \"date_trunc('day', day)\"\nchecks = { not_null = [\"id\"] }\n",
+            "code/models/gold/s/sales.sql",
+            "SELECT 1 AS id, DATE '2026-01-01' AS day",
         ),
     ] {
         let path = Path::new("/p").join(path);
@@ -37,15 +42,25 @@ fn project() -> ReadProject {
         python: None,
         database: None,
     };
-    read_project(&ports, Path::new("/p")).unwrap()
+    let mut read = read_project(&ports, Path::new("/p")).unwrap();
+    // The period of each row, which a declaration says with `parts`.
+    let models = read.models.iter_mut();
+    for model in models.filter(|model| model.options.name == "gold.s.sales") {
+        let by = Effective::Single(Setting {
+            value: "date_trunc('day', day)".into(),
+            origin: Origin::Default,
+        });
+        model.options.options.insert("partition_by".to_owned(), by);
+    }
+    read
 }
 
 #[test]
 fn mg_req_0218_3_only_the_model_with_partition_by_has_partitions() {
     let read = project();
     let day = Some(("day".to_owned(), Grain::Day));
-    assert_eq!(partition_by(&read, "sales"), day);
-    assert_eq!(partition_by(&read, "shops"), None);
+    assert_eq!(partition_by(&read, "gold.s.sales"), day);
+    assert_eq!(partition_by(&read, "gold.s.shops"), None);
     assert_eq!(partition_by(&read, "none"), None);
 }
 
@@ -53,10 +68,13 @@ fn mg_req_0218_3_only_the_model_with_partition_by_has_partitions() {
 fn mg_req_0803_each_model_is_tested_by_its_own_checks() {
     let read = project();
     let name = |model| options(&read, model).map(|found| found.name.as_str());
-    assert_eq!(name("sales"), Some("sales"));
-    assert_eq!(name("shops"), Some("shops"));
+    assert_eq!(name("gold.s.sales"), Some("gold.s.sales"));
+    assert_eq!(name("gold.s.shops"), Some("gold.s.shops"));
     assert_eq!(name("none"), None);
     let parser = RealSqlParser::new();
     let count = |model| checks(&parser, &read, model).unwrap().len();
-    assert_eq!(["sales", "shops", "none"].map(count), [1, 0, 0]);
+    assert_eq!(
+        ["gold.s.sales", "gold.s.shops", "none"].map(count),
+        [1, 0, 0]
+    );
 }

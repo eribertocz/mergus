@@ -16,7 +16,15 @@ pub(super) fn check_value(command: Command, name: &str, value: &str) -> Result<(
             given: value.to_owned(),
         });
     }
-    if spec.name == crate::table::AT && crate::values::instant(value).is_none() {
+    if command == Command::Preview && spec.name == table::AT {
+        return match crate::values::version(value) {
+            Some(_) => Ok(()),
+            None => Err(UsageError::InvalidVersion {
+                given: value.to_owned(),
+            }),
+        };
+    }
+    if spec.name == table::AT && crate::values::instant(value).is_none() {
         return Err(UsageError::InvalidLimit {
             option: spec.name,
             given: value.to_owned(),
@@ -37,7 +45,6 @@ pub(super) fn check_value(command: Command, name: &str, value: &str) -> Result<(
 /// (MG-REQ-1122.1), or `run status` has `--timeout` without `--wait` (MG-REQ-1316.6).
 pub(super) fn exclusive(invocation: &Invocation) -> Result<(), UsageError> {
     let pairs: &[(&'static str, &'static str)] = match invocation.command {
-        Command::Ls => &table::LISTED_ALONE,
         Command::NewModel => &[("--sql", "--py")],
         Command::Lineage => &[(crate::table::UPSTREAM, crate::table::DOWNSTREAM)],
         Command::Schema => &[("--all", "command")],

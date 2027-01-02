@@ -1,6 +1,6 @@
 //! Stage 6: the publication steps in order, all or nothing, the level and the guarantee of
 //! each gold table, the rollback window and the one direction of data (MG-REQ-0901,
-//! MG-REQ-0902, MG-REQ-0904, MG-REQ-0911, MG-REQ-0522, MG-REQ-0502).
+//! MG-REQ-0906, MG-REQ-0904, MG-REQ-0911, MG-REQ-0522, MG-REQ-0502).
 
 use mergus_contracts::Text;
 
@@ -17,13 +17,13 @@ mod health;
 #[cfg(test)]
 mod integrity;
 #[cfg(test)]
+mod left;
+#[cfg(test)]
 mod levels;
 #[cfg(test)]
 mod locked;
 #[cfg(test)]
 mod omitted;
-#[cfg(test)]
-mod pending;
 #[cfg(test)]
 mod propagation;
 #[cfg(test)]
@@ -58,14 +58,14 @@ use mergus_sim::{SimClock, SimRandom};
 const IN_ORDER: [&str; 14] = [
     "tests",
     "schema",
-    "file envs/prod/pending/0af7651916cd43dd8448eb211c80319c.json",
     "write gold.a",
     "write gold.b",
-    "commit",
+    "describe",
     "integrity",
     "pin gold.a",
     "pin gold.b",
     "documents",
+    "commit",
     "file ducklake%3Aprod/schema/1.json",
     "file ducklake%3Aprod/state/1.json",
     "file manifests/",
@@ -76,12 +76,12 @@ const IN_ORDER: [&str; 14] = [
 const FAILURES: [(usize, PublicationStep); 12] = [
     (0, PublicationStep::Tests),
     (1, PublicationStep::Tests),
-    (2, PublicationStep::Commit),
-    (4, PublicationStep::Commit),
-    (5, PublicationStep::Commit),
-    (6, PublicationStep::Integrity),
-    (8, PublicationStep::Tokens),
-    (9, PublicationStep::Documents),
+    (3, PublicationStep::Commit),
+    (4, PublicationStep::Integrity),
+    (5, PublicationStep::Integrity),
+    (7, PublicationStep::Tokens),
+    (8, PublicationStep::Documents),
+    (9, PublicationStep::Commit),
     (10, PublicationStep::Documents),
     (11, PublicationStep::Documents),
     (12, PublicationStep::Manifest),
@@ -89,10 +89,10 @@ const FAILURES: [(usize, PublicationStep); 12] = [
 ];
 
 /// The signature of stage 6, the one entry of the runtime that takes the gold adapter.
-type Stage6Fn = fn(
+type Stage6Fn = for<'r> fn(
     &mergus_publish::Stage6<'_>,
-    &mut dyn mergus_adapter::StorageAdapter,
-    Vec<mergus_publish::GoldTable>,
+    &mut dyn mergus_publish::PublicationStore,
+    mergus_publish::Results<'r>,
     &mut dyn mergus_publish::PublicationChecks,
 ) -> Result<Option<Published>, PublishError>;
 
@@ -135,7 +135,7 @@ impl World {
     /// Publishes `tables` of models `a` and `b` at level A.
     fn publish(
         &mut self,
-        tables: Vec<mergus_publish::GoldTable>,
+        tables: Vec<mergus_publish::GoldTable<'_>>,
     ) -> Result<Published, PublishError> {
         let store = catalog(&self.files);
         let levels = levels(&["a", "b"]);
@@ -172,10 +172,11 @@ impl World {
     fn fail_at(&mut self, index: usize) {
         let entry = IN_ORDER[index];
         match entry {
-            "tests" | "schema" | "integrity" | "documents" => self.checks.fail = Some(entry),
+            "tests" | "schema" | "describe" | "integrity" | "documents" => {
+                self.checks.fail = Some(entry)
+            }
             _ if entry.starts_with("file ") => {
-                // By directory, so that a later publication fails at the same step; the
-                // pending record and the pointer share theirs.
+                // By directory, so that a later publication fails at the same step.
                 let file = entry.trim_start_matches("file ");
                 let part = match file.rsplit_once('/') {
                     Some((dir, _)) if !file.starts_with("envs/") => dir,
@@ -193,10 +194,10 @@ fn mg_req_0901_publication_steps_in_order() {
     let mut world = World::new();
     let published = world.publish(vec![written("a"), written("b")]).unwrap();
     assert_eq!(world.entries(), IN_ORDER);
-    assert_eq!(published.version, VersionRef::new("1"));
+    assert_eq!(published.version, Some(VersionRef::new("1")));
     assert_eq!(world.latest().as_ref(), Some(&published.manifest_id));
-    // Step 3 runs on the version committed in step 2 (MG-REQ-0234).
-    assert_eq!(world.checks.checked, ["integrity 1"]);
+    // The integrity checks run on what the commit will make (MG-REQ-0906.1).
+    assert_eq!(world.checks.checked, ["next"]);
 
     for (index, step) in FAILURES {
         let mut world = World::new();
@@ -244,18 +245,11 @@ fn mg_req_0901_manifest_written_before_the_pointer_moves() {
     assert!(manifest < pointer);
 }
 
-/// A failure before the commit commits nothing; a failure after it publishes nothing: the
-/// pointer stays where it was, and the rows it committed never reach a later publication
-/// (MG-REQ-0902.1 to .3).
+/// A failure before the commit commits nothing, and one after it leaves the pointer where it was
+/// (MG-REQ-0906.1, MG-REQ-0906.2).
 #[test]
-fn mg_req_0902_run_publishes_all_or_nothing() {
-    let mut world = World::new();
-    world.gold.fail = Some("write gold.b".to_owned());
-    world.publish(vec![written("a"), written("b")]).unwrap_err();
-    assert!(!world.log.entries().contains(&"commit".to_owned()));
-    assert_eq!(world.latest(), None);
-
-    for index in [6, 8, 9, 10, 11, 12, 13] {
+fn mg_req_0906_run_publishes_all_or_nothing() {
+    for (index, _) in FAILURES {
         let mut world = World::new();
         let first = world.publish(vec![written("a"), written("b")]).unwrap();
         world.fail_at(index);
@@ -265,19 +259,19 @@ fn mg_req_0902_run_publishes_all_or_nothing() {
             Some(&first.manifest_id),
             "failure at {index}"
         );
+        let committed = IN_ORDER[..index].contains(&"commit");
+        assert_eq!(
+            world.gold.version,
+            1 + u64::from(committed),
+            "failure at {index}"
+        );
     }
-    pending::failed_rows_never_reach_a_kept_table();
-    pending::append_lands_on_published_rows();
-    pending::record_lists_restored_tables();
-    pending::unnamed_table_is_replaced();
-    pending::locked_record_is_skipped();
-    pending::record_deleted_after_its_lock_is_not_restored();
 }
 
 /// A success publishes every table of the plan, the one this run did not write included, all
 /// in the one committed version.
 #[test]
-fn mg_req_0902_run_publishes_every_table() {
+fn mg_req_0906_run_publishes_every_table() {
     let mut world = World::new();
     let first = world.publish(vec![written("a"), written("b")]).unwrap();
     let second = world.publish(vec![kept("a"), written("b")]).unwrap();
@@ -362,15 +356,16 @@ fn mg_req_0502_data_flows_one_way() {
         .skip(before)
         .filter(|entry| {
             !entry.starts_with("file ")
-                && !["tests", "schema", "integrity", "documents"].contains(&entry.as_str())
+                && !["tests", "schema", "describe", "integrity", "documents"]
+                    .contains(&entry.as_str())
         })
         .collect();
-    // Gold is written only from the candidates handed to stage 6, then committed and pinned.
+    // Gold is written only from the candidates handed to stage 6, then pinned and committed.
     // Nothing is read back from gold or expired by the publication.
-    assert_eq!(gold, ["write gold.a", "commit", "pin gold.a", "pin gold.b"]);
+    assert_eq!(gold, ["write gold.a", "pin gold.a", "pin gold.b", "commit"]);
     let last = world.gold.written.last().cloned();
     assert_eq!(last, Some(("gold.a".to_owned(), WriteMode::Replace, 3)));
     assert_eq!(world.gold.written.len(), 3);
     // Stage 6 takes the gold adapter; no other stage of the runtime's API does.
-    let _: Stage6Fn = publish;
+    let _: Stage6Fn = |stage, gold, results, checks| publish(stage, gold, results, checks);
 }

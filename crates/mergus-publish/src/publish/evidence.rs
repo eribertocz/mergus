@@ -21,15 +21,19 @@ const TARGET: &str = "target";
 /// The key of the versions a check read.
 const VERIFIED: &str = "verified";
 
+/// The bytes of a `catalog_state`, with the names of the relations withdrawn from it.
+pub(super) type Withdrawn = (Vec<u8>, BTreeSet<String>);
+
 /// Withdraws from the `catalog_state` `state` the evidence Mergus cannot vouch for
 /// (MG-REQ-0903): the relations of a table of `tables` given at a version other than its
 /// `data_token`, the version the executor reads; then every check that verifies a withdrawn
-/// relation, targets one, or read a table of `tables` at another version. Returns the new bytes, or `None` when nothing was withdrawn.
+/// relation, targets one, or read a table of `tables` at another version. Returns the new bytes with
+/// the names of the relations withdrawn, or `None` when nothing was.
 ///
 /// # Errors
 ///
 /// Fails with [`PublishError::InvalidDocument`] when `state` is not a JSON document.
-pub(super) fn withdraw(state: &[u8], tables: &[Table]) -> Result<Option<Vec<u8>>, PublishError> {
+pub(super) fn withdraw(state: &[u8], tables: &[Table]) -> Result<Option<Withdrawn>, PublishError> {
     let mut document: Value =
         serde_json::from_slice(state).map_err(|error| PublishError::InvalidDocument {
             reason: text!("publish-state-not-json", error),
@@ -66,7 +70,7 @@ pub(super) fn withdraw(state: &[u8], tables: &[Table]) -> Result<Option<Vec<u8>>
             keep
         });
     }
-    Ok(changed.then(|| canonical_json(&document).into_bytes()))
+    Ok(changed.then(|| (canonical_json(&document).into_bytes(), dropped)))
 }
 
 /// What the manifest makes the executor read.
@@ -103,6 +107,8 @@ fn text<'v>(value: &'v Value, key: &str) -> &'v str {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+
     use mergus_contracts::generated::mergus_manifest_v1::Table;
     use serde_json::{Value, json};
 
@@ -142,7 +148,8 @@ mod tests {
         assert!(withdraw(&state(), &same).unwrap().is_none());
 
         let moved = [table("sales", "7"), table("stock", "8")];
-        let left = withdraw(&state(), &moved).unwrap().unwrap();
+        let (left, withdrawn) = withdraw(&state(), &moved).unwrap().unwrap();
+        assert_eq!(withdrawn, BTreeSet::from(["stock".to_owned()]));
         let left: Value = serde_json::from_slice(&left).unwrap();
         let names = |list: &str, key: &str| -> Vec<String> {
             let entries = left[list].as_array().unwrap().iter();

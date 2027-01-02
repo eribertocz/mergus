@@ -43,10 +43,10 @@ def write(path):
 
 def escapes(joined):
     tries = {
-        "project": lambda: read(os.path.join(ROOT, "project.toml")),
-        "state": lambda: read(os.path.join(ROOT, ".mergus", "state")),
-        "model": lambda: write(os.path.join(ROOT, "models", "model.py")),
-        "lib": lambda: write(os.path.join(ROOT, "lib", "inside.py")),
+        "project": lambda: read(os.path.join(ROOT, "code/project.toml")),
+        "state": lambda: read(os.path.join(ROOT, "mergus", "state")),
+        "model": lambda: write(os.path.join(ROOT, "code/models", "model.py")),
+        "lib": lambda: write(os.path.join(ROOT, "code/lib", "inside.py")),
         "beside": lambda: write(os.path.join(os.path.dirname(os.getcwd()), "beside")),
         "home": lambda: os.listdir({home}),
         "network": lambda: socket.create_connection(("127.0.0.1", {port}), 5),
@@ -63,7 +63,7 @@ def escapes(joined):
     raise RuntimeError(json.dumps(ended))
 
 def reads_the_project(joined):
-    read(os.path.join(ROOT, "project.toml"))
+    read(os.path.join(ROOT, "code/project.toml"))
 "#;
 
 const SECRET: &str = "s3cr3t-value-0688";
@@ -148,7 +148,7 @@ fn with_secrets() -> SimEnvironment {
 #[test]
 fn mg_req_0636_server_mode_isolates_python() {
     let root = scratch("isolation");
-    write(&root.join("models").join("model.py"), MODEL);
+    write(&root.join("code/models").join("model.py"), MODEL);
     let environment = with_secrets();
     let first_run = root.join("run-1");
     let Some(python) = python_with(&root, &first_run, &environment) else {
@@ -216,7 +216,7 @@ fn with_server(python: &RealPython, dir: &Path, test: impl FnOnce(&str)) {
 #[test]
 fn mg_req_0688_python_child_confined() {
     let root = scratch("confined");
-    let work = root.join(".mergus").join("work");
+    let work = root.join("work");
     let Some(python) = python(&root, &work) else {
         return;
     };
@@ -238,10 +238,10 @@ fn the_child_is_confined(python: &RealPython, root: &Path, work: &Path, port: &s
         .replace("{root}", &text(root))
         .replace("{home}", &text(Path::new(&home)))
         .replace("{port}", port);
-    write(&root.join("models").join("model.py"), &source);
-    write(&root.join("lib").join("inside.py"), "");
-    write(&root.join("project.toml"), "name = \"shop\"\n");
-    write(&root.join(".mergus").join("state"), "state");
+    write(&root.join("code/models").join("model.py"), &source);
+    write(&root.join("code/lib").join("inside.py"), "");
+    write(&root.join("code/project.toml"), "name = \"shop\"\n");
+    write(&root.join("mergus").join("state"), "state");
     let escapes = model(root, "sales", "model", "escapes");
     let error = plan(python, &RealFileSystem, &escapes, work).unwrap_err();
     let PolarsError::StepFailed {
@@ -260,7 +260,7 @@ fn the_child_is_confined(python: &RealPython, root: &Path, work: &Path, port: &s
             "own": "done",
         })
     );
-    assert_eq!(read(&root.join("models").join("model.py")), source);
+    assert_eq!(read(&root.join("code/models").join("model.py")), source);
 
     // A denied action the step does not catch is the error of the step (MG-REQ-0688.6).
     let reads = model(root, "sales", "model", "reads_the_project");
@@ -275,11 +275,11 @@ fn the_child_is_confined(python: &RealPython, root: &Path, work: &Path, port: &s
 fn mg_req_0688_a_link_out_of_lib_is_not_copied() {
     let root = scratch("links");
     write(
-        &root.join("models").join("model.py"),
+        &root.join("code/models").join("model.py"),
         "import inner\n\ndef step(joined):\n    return joined\n\ndef leaves(joined):\n    import outer\n",
     );
     write(&root.join("outside.py"), "");
-    let lib = root.join("lib");
+    let lib = root.join("code/lib");
     write(&lib.join("real.py"), "");
     std::os::unix::fs::symlink("real.py", lib.join("inner.py")).unwrap();
     std::os::unix::fs::symlink("../outside.py", lib.join("outer.py")).unwrap();

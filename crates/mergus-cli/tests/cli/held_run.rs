@@ -5,30 +5,11 @@
 
 #![cfg(test)]
 
+use crate::new_rows_run::can_publish;
 use std::path::Path;
 
-use mergus_ports::real::{RealDatabase, RealEnvironment, RealFileSystem, RealProcess};
-use mergus_ports::{
-    Database, DatabaseLocation, Environment, Extension, FileSystem, PortError, Process,
-    ProcessCommand, SqlText,
-};
-
-/// Whether the DuckDB extensions a run loads are cached or can be downloaded. `false` skips
-/// the test, unless `CI` is set: then it fails.
-fn ready() -> bool {
-    let ci = RealEnvironment.var("CI").is_some();
-    let Some(cache_dir) = RealEnvironment.cache_dir() else {
-        assert!(!ci, "no user cache directory in CI");
-        return false;
-    };
-    let database = RealDatabase::new(&cache_dir);
-    let mut session = database.connect(&DatabaseLocation::InMemory).unwrap();
-    match session.load_extension(Extension::DuckLake) {
-        Ok(()) => true,
-        Err(PortError::ExtensionUnavailable { .. }) if !ci => false,
-        Err(error) => panic!("the DuckDB extension `ducklake`: {error}"),
-    }
-}
+use mergus_ports::real::{RealDatabase, RealFileSystem, RealProcess};
+use mergus_ports::{Database, DatabaseLocation, FileSystem, Process, ProcessCommand, SqlText};
 
 /// Runs the real binary with `args` in `root`: its exit code, standard output and error.
 fn mergus(root: &Path, args: &[&str]) -> (Option<i32>, String, String) {
@@ -49,22 +30,14 @@ fn mergus(root: &Path, args: &[&str]) -> (Option<i32>, String, String) {
 
 #[test]
 fn mg_req_0406_run_reports_held_columns() {
-    if !ready() {
+    if !can_publish() {
         return;
     }
     let root = crate::scratch::new_in(env!("CARGO_TARGET_TMPDIR"), "mergus-cli-held").join("demo");
     RealFileSystem.create_dir_all(&root).unwrap();
     let (code, _, stderr) = mergus(&root, &["init", "--demo", "--yes"]);
     assert_eq!(code, Some(0), "{stderr}");
-    // Without a gold zone, stage 6 is skipped: the run needs no Menura.
-    let project = RealFileSystem.read(&root.join("project.toml")).unwrap();
-    let project = String::from_utf8(project)
-        .unwrap()
-        .replace("[gold]\nprofile = \"local\"\nlocation = \"gold\"\n", "");
-    RealFileSystem
-        .write(&root.join("project.toml"), project.as_bytes())
-        .unwrap();
-    let data = root.join("data").join("shop.duckdb");
+    let data = root.join("files").join("shop.duckdb");
     let database = RealDatabase::new(&root.join("cache"));
     let mut shop = database.connect(&DatabaseLocation::File(data)).unwrap();
     for sql in [
@@ -77,7 +50,7 @@ fn mg_req_0406_run_reports_held_columns() {
     let (code, stdout, stderr) = mergus(&root, &["run"]);
     assert_eq!(code, Some(0), "{stdout}\n{stderr}");
     let warning = "table shop.orders: column contact looks personal (email) and was not \
-                   loaded; add one of these lines under [pii] in sources/shop.toml:";
+                   loaded; add one of these lines under [pii] in code/sources/shop.toml:";
     assert!(stderr.contains("MG-1008"), "{stderr}");
     assert!(stderr.contains(warning), "{stderr}");
     assert!(

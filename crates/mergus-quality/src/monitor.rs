@@ -21,7 +21,7 @@ impl Monitor {
     /// Both monitors, in the order they run.
     pub const ALL: [Self; 2] = [Self::Volume, Self::Freshness];
 
-    /// The `test` of its `quality_result` event and of its `ops.quality` rows.
+    /// The `test` of its `quality_result` event and of its `quality` rows.
     #[must_use]
     pub fn name(self) -> &'static str {
         match self {
@@ -61,7 +61,7 @@ pub struct MonitorResult {
     pub model: String,
     /// The monitor.
     pub monitor: Monitor,
-    /// What it measured: the `measured` of its `ops.quality` row.
+    /// What it measured: the `measured` of its `quality` row.
     pub measured: Option<i64>,
     /// How it ended.
     pub status: MonitorStatus,

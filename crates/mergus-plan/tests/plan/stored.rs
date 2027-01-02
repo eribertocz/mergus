@@ -1,81 +1,63 @@
-//! Stored intermediates in the plan (MG-REQ-0526.3, MG-REQ-0526.4).
+//! Stored results in the plan (MG-REQ-0531.2).
 
 use mergus_contracts::generated::mergus_plan_v1::{StepAction, StepReason};
-use mergus_plan::{Plan, PlanModel, PlanRequest, StoredTable, physical_name};
-use serde_json::Value;
+use mergus_plan::{PHYSICAL_SUFFIX, Plan, PlanRequest};
 
 use crate::common::{fingerprint_of, planned, request, shop};
 
-/// The shop project whose `stg_orders` has `materialize = true`.
-fn stored_shop() -> Vec<PlanModel> {
-    let mut models = shop();
-    models[0]
-        .config
-        .insert("materialize".to_owned(), Value::from(true));
-    models
-}
-
-/// The action and the reason of the step of `stg_orders` in `plan`.
+/// The action and the reason of the step of `model` in `plan`.
 #[cfg(test)]
-fn step(plan: &Plan) -> (StepAction, StepReason) {
+fn step(plan: &Plan, model: &str) -> (StepAction, StepReason) {
     let steps = &plan.document().steps;
-    let found = steps.iter().find(|step| step.model == "stg_orders");
+    let found = steps.iter().find(|step| step.model == model);
     found.map(|step| (step.action, step.reason)).unwrap()
 }
 
-/// `request` with the row of the table of `stg_orders`, whose fingerprint is `fingerprint`.
+/// `request` with the row of the table of `model`, whose fingerprint is `fingerprint`.
 #[cfg(test)]
-fn with_row(request: &PlanRequest, base: &Plan, fingerprint: &str, kept: bool) -> PlanRequest {
-    let table = physical_name("stg_orders", base.definition("stg_orders").unwrap());
+fn with_row(request: &PlanRequest, base: &Plan, model: &str, fingerprint: &str) -> PlanRequest {
     let mut request = request.clone();
-    let fingerprint = fingerprint.to_owned();
-    let row = StoredTable { fingerprint, kept };
-    request.stored.insert(table, row);
+    let table = base.table(model).unwrap();
+    request.stored.insert(table, fingerprint.to_owned());
     request
 }
 
 #[test]
-fn mg_req_0526_3_the_row_of_a_stored_intermediate_decides_its_step() {
+fn mg_req_0531_stored_result_known_by_its_fingerprint() {
     let compute = (StepAction::Compute, StepReason::NoResult);
     let skip = (StepAction::Skip, StepReason::ResultAvailable);
-    let models = stored_shop();
+    let models = shop();
     let plain = request(&["stg_orders", "fact_sales"]);
     let base = planned(&models, &plain);
-    let print = fingerprint_of(&base, "stg_orders");
-    assert_eq!(step(&base), compute);
-
-    // The row has the fingerprint of the model, whoever wrote it.
-    for kept in [false, true] {
-        let request = with_row(&plain, &base, &print, kept);
-        assert_eq!(step(&planned(&models, &request)), skip);
+    let named = |model: &str| {
+        let suffix = &base.definition(model).unwrap()[..PHYSICAL_SUFFIX];
+        Some(format!("{model}__{suffix}"))
+    };
+    assert_eq!(base.table("stg_orders"), named("stg_orders"));
+    assert_eq!(base.table("fact_sales"), named("fact_sales"));
+    for model in ["stg_orders", "fact_sales"] {
+        let print = fingerprint_of(&base, model);
+        assert_eq!(step(&base, model), compute);
+        // The row of its table has its fingerprint, whoever wrote it.
+        let own = with_row(&plain, &base, model, &print);
+        assert_eq!(step(&planned(&models, &own), model), skip, "{model}");
+        // Its table holds the result of other inputs.
+        let other = with_row(&plain, &base, model, "other");
+        assert_eq!(step(&planned(&models, &other), model), compute, "{model}");
+        // Its result was computed by a run that did not publish: it is not computed again.
+        let mut in_work = other.clone();
+        in_work.available.insert(print.clone());
+        assert_eq!(step(&planned(&models, &in_work), model), skip, "{model}");
+        // The fingerprint of another table says nothing of this one.
+        let mut elsewhere = plain.clone();
+        elsewhere.stored.insert("gold.other".to_owned(), print);
+        assert_eq!(step(&planned(&models, &elsewhere), model), compute);
     }
-
-    // A result in work is not a stored table: the model is computed and stored, unless the
-    // environment never replaces the table (MG-REQ-0526.4).
-    let mut in_work = plain.clone();
-    in_work.available.insert(print.clone());
-    assert_eq!(step(&planned(&models, &in_work)), compute);
-    let other = with_row(&in_work, &base, "other", false);
-    assert_eq!(step(&planned(&models, &other)), compute);
-    let kept = with_row(&in_work, &base, "other", true);
-    assert_eq!(step(&planned(&models, &kept)), skip);
-    let kept = with_row(&plain, &base, "other", true);
-    assert_eq!(step(&planned(&models, &kept)), compute);
-
-    // A model that is not stored takes its result from work, and never from a row.
-    let shop = shop();
-    let base = planned(&shop, &plain);
-    let print = fingerprint_of(&base, "stg_orders");
-    let row = with_row(&plain, &base, &print, false);
-    assert_eq!(step(&planned(&shop, &row)), compute);
-    let mut in_work = plain;
-    in_work.available.insert(print);
-    assert_eq!(step(&planned(&shop, &in_work)), skip);
 }
 
 #[test]
-fn mg_req_0526_3_a_stored_intermediate_left_out_is_not_stale() {
-    let models = stored_shop();
+fn mg_req_0531_2_a_stored_result_left_out_is_not_stale() {
+    let models = shop();
     let plain = request(&["fact_sales"]);
     let base = planned(&models, &request(&["stg_orders"]));
     let stale = |request: &PlanRequest| -> Vec<String> {
@@ -85,7 +67,7 @@ fn mg_req_0526_3_a_stored_intermediate_left_out_is_not_stale() {
     };
     assert_eq!(stale(&plain), ["dim_customer", "stg_orders"]);
     let print = fingerprint_of(&base, "stg_orders");
-    let stored = with_row(&plain, &base, &print, false);
+    let stored = with_row(&plain, &base, "stg_orders", &print);
     assert_eq!(stale(&stored), ["dim_customer"]);
 }
 
@@ -101,9 +83,15 @@ fn mg_req_1203_2_a_model_is_skipped_for_its_own_definition_only() {
         planned(&shop, &request)
     };
     let own = reusing(base.definition("stg_orders").unwrap());
-    assert_eq!(step(&own), (StepAction::Skip, StepReason::ResultAvailable));
+    assert_eq!(
+        step(&own, "stg_orders"),
+        (StepAction::Skip, StepReason::ResultAvailable)
+    );
     assert!(own.reused("stg_orders") && !own.reused("fact_sales"));
     let other = reusing("other");
-    assert_eq!(step(&other), (StepAction::Compute, StepReason::NoResult));
+    assert_eq!(
+        step(&other, "stg_orders"),
+        (StepAction::Compute, StepReason::NoResult)
+    );
     assert!(!other.reused("stg_orders"));
 }

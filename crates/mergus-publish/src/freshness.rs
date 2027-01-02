@@ -3,6 +3,7 @@
 //! last checked, and it is due when its age plus the expected duration of a run reaches
 //! `fresh`.
 
+mod breach;
 mod lineage;
 #[cfg(test)]
 mod tests;
@@ -14,9 +15,10 @@ use std::time::Duration;
 use mergus_contracts::time::{Interval, Unit};
 use mergus_ops::{FreshnessFacts, RawTable};
 use mergus_ports::Timestamp;
-use mergus_project::{Effective, ModelLanguage, Publication, ReadModel, ReadProject};
+use mergus_project::{Effective, ModelLanguage, ReadModel, ReadProject};
 use serde_json::Value;
 
+pub use breach::{breach_findings, in_breach};
 pub use lineage::{Lineage, Readers};
 
 /// The warning of a `fresh` target on a table that reads no raw table (MG-REQ-0731.3).
@@ -27,7 +29,7 @@ pub const FRESH_WITHOUT_RAW: &str = "MG-0718";
 pub struct FreshTable {
     /// Its model.
     pub model: String,
-    /// Its published name, `gold.<schema>.<table>`.
+    /// Its published name, that of its model.
     pub table: String,
     /// Its target as its manifest writes it, `<n>m|h|d` (MG-REQ-0259.2).
     pub fresh_text: String,
@@ -73,12 +75,6 @@ fn target(text: &str) -> Option<Interval> {
     Interval::parse(text).filter(|target| target.shortest_unit() >= Unit::Minute)
 }
 
-/// The duration of a `fresh` target; `None` for any text that is not one.
-#[must_use]
-pub fn fresh_duration(text: &str) -> Option<Duration> {
-    target(text).map(|target| target.duration())
-}
-
 /// The gold tables of `read` with `fresh`, sorted by model. A table whose lineage passes
 /// through a `.py` model whose lineage `read` holds not, because the project's Python could
 /// not be started, is not judged (MG-REQ-0731.5).
@@ -89,11 +85,9 @@ pub fn fresh_tables(read: &ReadProject) -> Vec<FreshTable> {
     let mut tables = Vec::new();
     for model in &read.models {
         let name = model.options.name.as_str();
-        let (Some(table), Publication::Gold { .. }) =
-            (published.get(name), &model.options.publication)
-        else {
+        if !published.contains(name) {
             continue;
-        };
+        }
         let Some(fresh) = fresh_text(model).as_deref().and_then(target) else {
             continue;
         };
@@ -102,7 +96,7 @@ pub fn fresh_tables(read: &ReadProject) -> Vec<FreshTable> {
         }
         tables.push(FreshTable {
             model: name.to_owned(),
-            table: table.clone(),
+            table: name.to_owned(),
             fresh_text: fresh.compact(),
             fresh: fresh.duration(),
             raw: lineage.raw(name),
@@ -114,17 +108,11 @@ pub fn fresh_tables(read: &ReadProject) -> Vec<FreshTable> {
     tables
 }
 
-/// The published name of each gold model of `read`, by model.
-pub(crate) fn published_names(read: &ReadProject) -> BTreeMap<&str, String> {
-    read.layout
-        .models
-        .iter()
-        .filter_map(|model| {
-            model
-                .published_name()
-                .map(|name| (model.name.as_str(), name))
-        })
-        .collect()
+/// The name of each model of `read` that is published.
+pub(crate) fn published_names(read: &ReadProject) -> BTreeSet<&str> {
+    let models = read.models.iter().map(|model| &model.options);
+    let published = models.filter(|options| options.is_published());
+    published.map(|options| options.name.as_str()).collect()
 }
 
 /// The `.py` models of `read` whose lineage it did not read, without the project's Python.
@@ -140,30 +128,17 @@ fn unread_python(read: &ReadProject) -> BTreeSet<String> {
         .collect()
 }
 
-/// The sources read in `copy` mode, which keep raw tables, by name.
-fn copied_sources(read: &ReadProject) -> BTreeSet<String> {
-    read.configuration
-        .sources
-        .iter()
-        .filter(|source| {
-            let mode = source.file.value.get("mode").and_then(Value::as_str);
-            mode.is_none_or(|mode| mode == "copy")
-        })
-        .map(|source| source.name.clone())
-        .collect()
-}
-
-/// The raw table `raw.<source>__<table>` of a source of `copied`; of several, the first in name
-/// order, so the shortest.
-fn raw_table(input: &str, copied: &BTreeSet<String>) -> Option<RawTable> {
-    let name = input.strip_prefix("raw.")?;
-    name.char_indices().find_map(|(at, _)| {
-        let (source, rest) = name.split_at(at);
-        let table = rest.strip_prefix("__").filter(|table| !table.is_empty())?;
-        copied
-            .contains(source)
-            .then(|| (source.to_owned(), table.to_owned()))
-    })
+/// The tables of the sources read in `copy` mode, which keep raw tables, by the name of each one
+/// and of its changes, as names are compared.
+fn copied_tables(read: &ReadProject) -> BTreeMap<String, RawTable> {
+    let sources = read.configuration.sources.iter().filter(|source| {
+        let mode = source.file.value.get("mode").and_then(Value::as_str);
+        mode.is_none_or(|mode| mode == "copy")
+    });
+    let copied: BTreeSet<&str> = sources.map(|source| source.name.as_str()).collect();
+    let mut tables = read.configuration.loaded_names();
+    tables.retain(|_, (source, _)| copied.contains(source.as_str()));
+    tables
 }
 
 /// The `fresh` target of `model`, as declared.
@@ -270,7 +245,7 @@ pub fn breaches(
         .collect()
 }
 
-/// `facts` with the `ops.loads` rows `rows` of a run that the ops tables do not hold yet,
+/// `facts` with the `loads` rows `rows` of a run that the ops tables do not hold yet,
 /// such as those of the run that ends (MG-REQ-0731.1): a `succeeded` row checks its raw table
 /// at its `started_at`.
 #[must_use]

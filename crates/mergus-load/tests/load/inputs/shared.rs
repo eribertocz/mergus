@@ -59,6 +59,10 @@ impl StorageAdapter for Shared {
         self.0.lock().unwrap().commit()
     }
 
+    fn discard(&mut self) -> Result<(), AdapterError> {
+        self.0.lock().unwrap().discard()
+    }
+
     fn pin_recipe(&self, table: &str, version: &VersionRef) -> Result<PinRecipe, AdapterError> {
         self.0.lock().unwrap().pin_recipe(table, version)
     }

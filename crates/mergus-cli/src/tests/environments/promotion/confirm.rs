@@ -1,23 +1,22 @@
 //! MG-REQ-1307: `promote --to prod` and `rollback` show what will change and ask the user to
 //! type the environment name; without a terminal they require `--yes`.
 
-use std::path::Path;
-
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
-use mergus_ports::{CancelToken, FileSystem};
+use mergus_ports::CancelToken;
 use serde_json::Value;
 
-use super::super::super::{Outcome, ROOT};
-use super::{PROMOTE, World, forget_candidates};
+use super::super::super::Outcome;
+use super::super::super::ops::FileOps;
+use super::super::write;
+use super::{PROMOTE, World, change_big_orders};
 
 /// The arguments of the rollback of `prod`, without `--yes`.
 const ROLLBACK: [&str; 2] = ["rollback", "prod"];
 
-/// The run report of the run of `outcome`, a run with `--json`.
-fn report(world: &World, outcome: &Outcome) -> Value {
+/// The run report that `ops` has of the run of `outcome`, a run with `--json`.
+fn report(ops: &FileOps, outcome: &Outcome) -> Value {
     let run_id = outcome.events()[0]["run_id"].as_str().unwrap().to_owned();
-    let path = Path::new(ROOT).join(format!(".mergus/ops/reports/{run_id}.json"));
-    serde_json::from_slice(&world.files.read(&path).unwrap()).unwrap()
+    ops.report(&run_id).unwrap()
 }
 
 /// Checks that `outcome` stopped with `code`, exit code 1, and changed nothing of `prod`,
@@ -47,7 +46,9 @@ fn mg_req_1307_irreversible_actions_confirm() {
 /// MG-REQ-1307.4 and .6: without a terminal, or with `--json`, the command requires `--yes`;
 /// the refusal is a failed run, with its journal and report. `--dry-run` asks nothing.
 fn without_terminal(world: &World, current: &MergusManifest) {
-    let json = world.run(10, &["rollback", "prod", "--json"]);
+    let ops = FileOps::new();
+    let args = ["rollback", "prod", "--json"];
+    let json = world.recorded(10, &args, (None, false), CancelToken::new(), &ops);
     let events = json.events();
     assert_eq!(json.exit, 1, "{json:?}");
     let diagnostic = &events[events.len() - 2];
@@ -65,7 +66,7 @@ fn without_terminal(world: &World, current: &MergusManifest) {
     }
     assert_eq!(events.last().unwrap()["type"], "run_finished");
     assert_eq!(world.manifest("prod"), *current);
-    let report = report(world, &json);
+    let report = report(&ops, &json);
     assert_eq!(report["status"], "failed");
     assert_eq!(report["error_code"], "MG-1317");
 
@@ -176,7 +177,14 @@ fn mg_req_1307_2_a_promotion_that_runs_again_says_how_many_models() {
     world.ran(7, &["run", "--json"]);
     world.changed("staging", 3, 8);
     world.changed("prod", 2, 9);
-    forget_candidates(&world.files);
+    // The results of `intermediate` are in the store: the two gold tables changed again run.
+    change_big_orders(&world.files, 4);
+    let revenue = "SELECT count(*) + 1 AS n FROM stg_orders";
+    write(
+        &world.files,
+        "code/models/gold/finance/revenue.sql",
+        revenue,
+    );
     let prod = world.manifest("prod");
     let args = &PROMOTE[..4];
     let stopped = world.typed(10, args, Some("staging\n"), CancelToken::new());

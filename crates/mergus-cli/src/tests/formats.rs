@@ -80,22 +80,23 @@ fn item_3_timestamp() {
 
 fn item_4_location() {
     let files = project(&[
-        ("project.toml", PROJECT),
+        ("code/project.toml", PROJECT),
         (
-            "models/mergus.toml",
-            "[orders]\ntags = [\"a\"]\n\n[ordres]\ntags = [\"b\"]\n",
+            "code/models/orders.model.yaml",
+            "pauta: 1\nname: intermediate.orders\ncode: {duckdb: orders.sql}\n\
+             columns: {id: number}\n",
         ),
-        ("models/orders.sql", "select 1"),
+        ("code/models/orders.sql", "select 1 AS id"),
     ]);
     let outcome = mergus(&files, &["validate", "--json"]);
     let diagnostics = outcome.of("diagnostic");
     assert_eq!(diagnostics.len(), 1, "{outcome:?}");
     let location = &diagnostics[0]["location"];
-    assert_eq!(location["file"], "models/mergus.toml");
+    assert_eq!(location["file"], "code/models/orders.model.yaml");
     assert_eq!(location["line"], 4);
     assert!(location.get("column").is_none());
     let unlocated = mergus(
-        &project(&[("project.toml", PROJECT)]),
+        &project(&[("code/project.toml", PROJECT)]),
         &["valdate", "--json"],
     );
     assert!(unlocated.of("diagnostic")[0].get("location").is_none());
@@ -103,7 +104,7 @@ fn item_4_location() {
 
 fn item_5_environment() {
     let outcome = mergus(
-        &project(&[("project.toml", PROJECT)]),
+        &project(&[("code/project.toml", PROJECT)]),
         &["validate", "--json"],
     );
     assert_eq!(outcome.of("run_started")[0]["environment"], "prod");

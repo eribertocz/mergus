@@ -13,7 +13,7 @@ use std::sync::Arc;
 use mergus_adapter::WriteMode;
 use mergus_catalog::ManifestId;
 use mergus_ports::{FileSystem, Random};
-use mergus_sim::{Reached, Scenario, SimCrash, SimRandom, Violation};
+use mergus_sim::{Reached, Scenario, SimCrash, SimRandom, Violation, WrittenModel};
 
 use crate::scenarios::files::{AroundPointer, RunFiles};
 use crate::scenarios::lake::GoldFaults;
@@ -103,16 +103,21 @@ impl Scenario for FailureAtEachStage {
         let random = SimRandom::new(seed);
         let names: Vec<String> = MODELS.iter().map(|name| (*name).to_owned()).collect();
         let world = World::named(&names, &World::draw_levels(&random, MODELS.len()));
-        world.files.create_dir_all(&at("models")).unwrap();
+        world.files.create_dir_all(&at("code/models")).unwrap();
         world
-            .save(&at("project.toml"), b"name = \"sales\"\n")
+            .save(&at("code/project.toml"), b"name = \"sales\"\n")
             .unwrap();
-        for (model, sql) in [
-            ("orders_big", "SELECT id FROM stg_orders WHERE id > 1"),
-            ("orders_count", "SELECT count(*) AS n FROM stg_orders"),
+        let reads = ["gold.sales.stg_orders"];
+        let big = "SELECT id FROM stg_orders WHERE id > 1";
+        let count = "SELECT count(*) AS n FROM stg_orders";
+        for model in [
+            WrittenModel::sql(MODELS[0], &reads, &["id: int32"], big),
+            WrittenModel::sql(MODELS[1], &reads, &["n: int64"], count),
+            WrittenModel::sql(MODELS[2], &[], &["id: int32"], "SELECT 0 AS id"),
         ] {
-            let path = at(&format!("models/{model}.sql"));
-            world.save(&path, sql.as_bytes()).unwrap();
+            for (path, text) in model.files() {
+                world.save(&at(&path), text.as_bytes()).unwrap();
+            }
         }
         Project {
             world,
@@ -149,8 +154,9 @@ fn apply(state: &mut Project, attempt: &Attempt) -> Result<(), Violation> {
     let sql = ["SELECT 0 AS id", "SELECT 1 AS id", "SELECT 2 AS id"];
     let sql = sql[usize::try_from(attempt.value).unwrap()];
     world
-        .save(&at("models/stg_orders.sql"), sql.as_bytes())
+        .save(&at("code/models/stg_orders.sql"), sql.as_bytes())
         .map_err(|error| Violation::new(error.text::<mergus_contracts::Text, _>().to_string()))?;
+    world.end_left()?;
     let before = snapshot(world)?;
     let unchanged = |stage: &str, expected: Fault| {
         ensure(fault == expected, || {

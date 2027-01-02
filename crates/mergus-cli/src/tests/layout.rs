@@ -10,6 +10,7 @@ use mergus_runtime::Resolved;
 
 fn diagnostic(code: &'static str, location: Option<Location>, source: Option<&str>) -> Diagnostic {
     Diagnostic {
+        rule: None,
         code,
         warning: false,
         message: Text::verbatim("key `nmae` is not allowed"),
@@ -69,26 +70,32 @@ fn mg_req_1346_error_lines_sources() {
 fn error_lines_sources_1() {
     let with_line = text(&diagnostic(
         "MG-0304",
-        at("project.toml", Some(12), Some(3)),
+        at("code/project.toml", Some(12), Some(3)),
         Some("a.nmae = 1"),
     ));
     let lines: Vec<&str> = with_line.lines().collect();
     assert_eq!(lines[0], "error[MG-0304]: key `nmae` is not allowed");
-    assert_eq!(lines[1], "  --> project.toml:12:3");
+    assert_eq!(lines[1], "  --> code/project.toml:12:3");
     assert_eq!(lines[2], "   |");
     assert_eq!(lines[3], "12 | a.nmae = 1");
     let line_only = text(&diagnostic(
         "MG-0304",
-        at("project.toml", Some(2), None),
+        at("code/project.toml", Some(2), None),
         Some("x"),
     ));
-    assert!(line_only.contains("  --> project.toml:2\n"), "{line_only}");
+    assert!(
+        line_only.contains("  --> code/project.toml:2\n"),
+        "{line_only}"
+    );
     let no_line = text(&diagnostic(
         "MG-0302",
-        at("models/Orders.sql", None, None),
+        at("code/models/Orders.sql", None, None),
         None,
     ));
-    assert!(no_line.contains("  --> models/Orders.sql\n"), "{no_line}");
+    assert!(
+        no_line.contains("  --> code/models/Orders.sql\n"),
+        "{no_line}"
+    );
     assert!(
         !no_line.contains(" |"),
         "no excerpt without a line: {no_line}"
@@ -106,19 +113,19 @@ fn error_lines_sources_2() {
     let source = Some("a.nmae = 1");
     let column = text(&diagnostic(
         "MG-0304",
-        at("project.toml", Some(2), Some(3)),
+        at("code/project.toml", Some(2), Some(3)),
         source,
     ));
     assert!(column.contains("\n 2 | a.nmae = 1\n   |   ^\n"), "{column}");
     let first = text(&diagnostic(
         "MG-0304",
-        at("project.toml", Some(2), None),
+        at("code/project.toml", Some(2), None),
         source,
     ));
     assert!(first.contains("\n 2 | a.nmae = 1\n   | ^\n"), "{first}");
     let tab = text(&diagnostic(
         "MG-0304",
-        at("project.toml", Some(2), Some(3)),
+        at("code/project.toml", Some(2), Some(3)),
         Some("\tx = 1"),
     ));
     assert!(tab.contains("\n   | \t ^\n"), "a tab stays a tab: {tab:?}");
@@ -127,12 +134,13 @@ fn error_lines_sources_2() {
 
 /// MG-REQ-1346.3: `why` is the first paragraph of `## Cause` of the catalog file.
 fn error_lines_sources_3() {
-    let why = "Two files under `models/` have the same stem. Model names are unique in the \
-               project, whatever their folder.";
-    assert_eq!(super::layout::why("MG-0301"), why);
+    let why = "A loaded table is `raw.<table>`, with the name that it has in its connection. Two \
+               connections of the project load a table of the same name, capitals aside, so both \
+               would write in one table.";
+    assert_eq!(super::layout::why("MG-0317"), why);
     let shown = text(&diagnostic(
-        "MG-0301",
-        at("models/b/a.sql", None, None),
+        "MG-0317",
+        at("code/models/b/a.sql", None, None),
         None,
     ));
     assert!(shown.contains(&format!("\n   = why: {why}\n")), "{shown}");
@@ -159,7 +167,7 @@ fn error_lines_sources_4() {
 /// MG-REQ-1346.5: `more` is always `mergus explain <code>`.
 fn error_lines_sources_5() {
     for code in codes() {
-        for location in [None, at("project.toml", Some(1), None)] {
+        for location in [None, at("code/project.toml", Some(1), None)] {
             let shown = text(&diagnostic(code, location, Some("x = 1")));
             let last = shown.trim_end().lines().last().unwrap();
             assert_eq!(last, format!("   = more: mergus explain {code}"));

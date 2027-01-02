@@ -21,7 +21,7 @@ pub(crate) fn is_leak(error: &AdapterError) -> bool {
 ///
 /// Fails with [`AdapterError::Storage`] caused by a [`SecretLeak`], before anything of the
 /// batch is written.
-pub(crate) fn check_ops_rows(
+pub(crate) fn check_marks(
     witness: Option<&Witness>,
     table: &str,
     batch: &RecordBatch,
@@ -29,7 +29,7 @@ pub(crate) fn check_ops_rows(
     let Some(witness) = witness else {
         return Ok(());
     };
-    let output = text!("load-ops-table", table);
+    let output = text!("load-marks-table", table);
     for column in batch.columns() {
         let values: Vec<&[u8]> = match column.data_type() {
             DataType::Utf8 => texts(column.as_string::<i32>().iter()),
@@ -63,7 +63,7 @@ mod tests {
     use mergus_security::{SecretRef, Witness};
     use mergus_sim::SimEnvironment;
 
-    use super::{check_ops_rows, is_leak};
+    use super::{check_marks, is_leak};
     use crate::RawError;
 
     fn rows(message: &str) -> RecordBatch {
@@ -87,10 +87,10 @@ mod tests {
         let variable = SecretRef::from_name("token").unwrap().variable();
         let environment = SimEnvironment::new([(variable.as_str(), "s3cr3t")], None);
         let _ = witness.environment(&environment).var(&variable);
-        check_ops_rows(Some(&witness), "loads", &rows("ok")).unwrap();
-        check_ops_rows(None, "loads", &rows("failed: s3cr3t refused")).unwrap();
+        check_marks(Some(&witness), "loads", &rows("ok")).unwrap();
+        check_marks(None, "loads", &rows("failed: s3cr3t refused")).unwrap();
         let error =
-            check_ops_rows(Some(&witness), "loads", &rows("failed: s3cr3t refused")).unwrap_err();
+            check_marks(Some(&witness), "loads", &rows("failed: s3cr3t refused")).unwrap_err();
         assert!(is_leak(&error));
         assert!(!error.to_string().contains("s3cr3t"), "{error}");
         let raw = RawError::Registry(error);

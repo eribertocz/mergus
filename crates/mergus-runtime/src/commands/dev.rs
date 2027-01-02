@@ -28,16 +28,13 @@ use mergus_contracts::{Diagnostic, text};
 ///
 /// # Errors
 ///
-/// Halts with a parameter it cannot use, when the project cannot be watched, and when the
-/// output cannot be written.
+/// Halts when the project cannot be watched, and when the output cannot be written.
 pub(crate) fn command(
     ports: &Ports<'_>,
     invocation: &Invocation,
     output: &mut Output<'_>,
 ) -> Result<Vec<Diagnostic>, Halt> {
-    let preview = LastStep::new(invocation);
-    preview.check(ports)?;
-    dev(ports, invocation, &preview, output)?;
+    dev(ports, invocation, &LastStep, output)?;
     Ok(Vec::new())
 }
 
@@ -101,7 +98,7 @@ fn checked(
             return Ok(Some(models));
         }
         Err(Halt::Cancelled) => return Ok(None),
-        Err(Halt::Refused(diagnostics)) => diagnostics,
+        Err(Halt::Refused(diagnostics) | Halt::Impossible(diagnostics)) => diagnostics,
         Err(Halt::Failed(error)) => vec![Diagnostic::from(&error)],
     };
     shown(diagnostics, output).map(|()| None)

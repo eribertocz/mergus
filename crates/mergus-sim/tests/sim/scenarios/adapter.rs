@@ -38,9 +38,9 @@ fn mg_req_0128_simulation_uses_the_ducklake_adapter() {
         .lake
         .open(&crash, None, GoldFaults::default(), 1)
         .unwrap();
-    // The capabilities are those of the DuckLake adapter, which serves no concurrent client.
+    // The capabilities are those of the DuckLake adapter, which serves concurrent clients.
     let capabilities = gold.capabilities();
-    assert!(!capabilities.concurrent_clients);
+    assert!(capabilities.concurrent_clients);
     assert!(capabilities.multi_table_transactions);
     let writes = vec![Some((WriteMode::Replace, vec![1, 2, 3])); 2];
     let published = world

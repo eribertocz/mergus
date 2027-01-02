@@ -3,6 +3,16 @@
 
 mod command;
 #[cfg(test)]
+mod moving;
+#[cfg(test)]
+mod renaming;
+#[cfg(test)]
+#[path = "../../../mergus-ports/tests/scratch/mod.rs"]
+mod scratch;
+#[cfg(test)]
+#[path = "../../../mergus-ports/tests/server/mod.rs"]
+mod server;
+#[cfg(test)]
 mod session;
 #[cfg(test)]
 mod ui;

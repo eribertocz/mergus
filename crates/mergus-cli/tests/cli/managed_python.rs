@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 
 use mergus_ports::real::{RealEnvironment, RealFileSystem, RealProcess};
 use mergus_ports::{Environment, FileSystem, Process, ProcessCommand};
+use mergus_sim::WrittenModel;
 use serde_json::Value;
 
 /// The cache is in the project, so the test leaves nothing in the user's own.
@@ -30,8 +31,12 @@ fn write(path: &Path, contents: &str) {
 /// A new project whose `.venv` and `bin` hold a Python that writes `started` when it runs.
 fn project() -> PathBuf {
     let root = crate::scratch::new_in(env!("CARGO_TARGET_TMPDIR"), "mergus-cli-managed");
-    write(&root.join("project.toml"), PROJECT);
-    write(&root.join("models").join("orders.py"), MODEL);
+    write(&root.join("code/project.toml"), PROJECT);
+    let orders = ("orders", MODEL);
+    let orders = WrittenModel::python("intermediate.orders", &[], &["id: int64"], orders);
+    for (path, text) in orders.files() {
+        write(&root.join(path), &text);
+    }
     let started = root.join("started").display().to_string();
     for python in [".venv/bin/python", "bin/python3", "bin/python"] {
         let path = root.join(python);
@@ -133,7 +138,7 @@ fn mg_req_0681_polars_runs_in_managed_environment() {
     let nowhere = "http://127.0.0.1:9";
     let proxies = [("HTTPS_PROXY", nowhere), ("HTTP_PROXY", nowhere)];
     write(
-        &root.join("models").join("orders.py"),
+        &root.join("code/models").join("orders.py"),
         &MODEL.replace("[1, 2]", "[1, 2, 3]"),
     );
     let (events, code) = mergus(&root, &["run"], &proxies);

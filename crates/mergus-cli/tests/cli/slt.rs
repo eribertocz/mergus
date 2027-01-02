@@ -1,10 +1,10 @@
 //! MG-REQ-0105: transformations end to end. Each directory of `tests/slt/` is a project and
 //! the `sqllogictest` file of its name: the real binary runs the project, then the queries of
-//! the file read what each model gave, as the table of its name.
+//! the file read what each model gave, as the table of its name without its schema.
 //!
-//! A project that uses raw needs the DuckDB extensions, and one with a `.py` model needs an
-//! interpreter with `polars`. Without them its case is skipped when `CI` is unset; in CI it
-//! fails instead.
+//! Every project keeps its tables in the store, which needs the DuckDB extensions, and one
+//! with a `.py` model needs an interpreter with `polars`. Without them its case is skipped when
+//! `CI` is unset; in CI it fails instead.
 
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
@@ -20,7 +20,7 @@ use mergus_ports::{
 };
 use sqllogictest::{DB, DBOutput, DefaultColumnType, Runner};
 
-use crate::support::{has_extensions, new_project, run, write};
+use crate::support::{has_extensions, new_project, run, work_of, write};
 
 /// The results of a run, as tables of an in-memory DuckDB.
 struct Results(Box<dyn DatabaseConnection>);
@@ -113,20 +113,22 @@ fn copy(from: &Path, to: &Path) {
     }
 }
 
-/// Runs the project at `root` and loads the result of each model into a table of its name.
+/// Runs the project at `root` and loads the result of each model into a table of its name without its
+/// schema.
 #[cfg(test)]
 fn results(root: &Path) -> Results {
     let (events, code, stderr) = run(root, &[]);
     assert_eq!(code, Some(0), "{events:?}\n{stderr}");
     let database = RealDatabase::new(&root.join("cache"));
     let mut tables = database.connect(&DatabaseLocation::InMemory).unwrap();
-    let candidates = root.join(".mergus").join("work").join("candidates");
+    let candidates = work_of(root).join("candidates");
     for step in events
         .iter()
         .filter(|event| event["type"] == "step_finished")
     {
         let (model, id) = (&step["model"], &step["step_id"]);
         let (model, id) = (model.as_str().unwrap(), id.as_str().unwrap());
+        let model = model.rsplit('.').next().unwrap();
         let bytes = RealFileSystem
             .read(&candidates.join(id).join("result.arrow"))
             .unwrap();
@@ -174,7 +176,7 @@ fn case(name: &str) {
     let root = scratch.with_file_name(name);
     copy(&source, &root);
     let uses = |path: &str| RealFileSystem.exists(&root.join(path)).unwrap();
-    if uses("seeds") && !has_extensions() || uses("models/regions.py") && !has_polars(&root) {
+    if !has_extensions() || uses("code/models/regions.py") && !has_polars(&root) {
         return;
     }
     let mut runner = Runner::new(|| {

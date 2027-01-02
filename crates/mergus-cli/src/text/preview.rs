@@ -1,7 +1,7 @@
 //! What `preview` shows for a person: the columns of a step, its row count and the rows asked for
 //! (MG-REQ-0680.1).
 
-use mergus_contracts::generated::mergus_events_v1::{Preview, UsedParameter};
+use mergus_contracts::generated::mergus_events_v1::Preview;
 use mergus_contracts::{Text, text};
 
 /// `shown` for a person: the step, its columns with their types, and one line per row.
@@ -22,7 +22,16 @@ pub(super) fn lines(shown: &Preview) -> Vec<Text> {
             cells.map(|cell| cell.chars().count()).max().unwrap_or(0)
         })
         .collect();
-    let mut lines = heading(shown);
+    let mut lines = vec![text!(
+        "cli-preview",
+        model = &shown.model,
+        step = &shown.step,
+        rows = shown.row_count
+    )];
+    lines.extend(shown.version.as_ref().map(|version| {
+        let (number, at) = (version.number.to_string(), &version.committed_at);
+        text!("cli-preview-at", number, at)
+    }));
     for line in table {
         let cells: Vec<String> = line
             .iter()
@@ -44,28 +53,9 @@ pub(super) fn lines(shown: &Preview) -> Vec<Text> {
     lines
 }
 
-/// The first lines of `shown`: the step, and each parameter it was computed with.
-fn heading(shown: &Preview) -> Vec<Text> {
-    let step = text!(
-        "cli-preview",
-        model = &shown.model,
-        step = &shown.step,
-        rows = shown.row_count
-    );
-    let parameters = shown.parameters.iter().map(|used| {
-        let UsedParameter {
-            name,
-            value,
-            origin,
-        } = used;
-        Text::verbatim(format!("`{name}` = {} ({origin})", printed(value)))
-    });
-    std::iter::once(step).chain(parameters).collect()
-}
-
 /// `text` on one line, its control characters escaped: it comes from the sources, and could
 /// drive the terminal.
-fn printed(text: &str) -> String {
+pub(super) fn printed(text: &str) -> String {
     let mut line = String::with_capacity(text.len());
     for character in text.chars() {
         if character.is_control() {
@@ -79,9 +69,7 @@ fn printed(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use mergus_contracts::generated::mergus_events_v1::{
-        Preview, PreviewCell, PreviewColumn, UsedParameter,
-    };
+    use mergus_contracts::generated::mergus_events_v1::{Preview, PreviewCell, PreviewColumn};
 
     use mergus_contracts::Language;
 
@@ -112,16 +100,12 @@ mod tests {
                 row([Some("10"), Some("a\u{1b}[2J\nb")]),
                 row([Some("11"), None]),
             ],
-            parameters: vec![UsedParameter {
-                name: "min".to_owned(),
-                value: "5".to_owned(),
-                origin: "--param".to_owned(),
-            }],
+            parameters: Vec::new(),
+            version: None,
         };
         assert_eq!(
             lines(&shown),
             "model `orders`, step `base`: 40 row(s)\n\
-             `min` = 5 (--param)\n\
              id     | name\n\
              BIGINT | VARCHAR\n\
              10     | a\\u{1b}[2J\\nb\n\
@@ -148,6 +132,7 @@ mod tests {
                     rows
                 ],
                 parameters: Vec::new(),
+                version: None,
             };
             lines(&shown).lines().last().unwrap().to_owned()
         };

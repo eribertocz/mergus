@@ -3,10 +3,10 @@
 #[cfg(test)]
 use crate::common;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use mergus_catalog::{
-    DocumentError, Grain, Partitioning, PeriodRows, PeriodVersion, catalog_state, check_data_token,
+    DocumentError, Grain, Partitioning, PeriodRows, PeriodVersion, catalog_state,
     check_live_relations, document_id, period_tokens,
 };
 use mergus_contracts::generated::mergus_manifest_v1::{MergusManifest, Table, TableLevel};
@@ -133,7 +133,6 @@ fn mg_req_0218_relation_versions_are_data_tokens() {
     );
 
     unversioned_table_fails();
-    data_token_follows_period_tokens();
 }
 
 /// A table that is not live and has no `data_token` cannot be versioned.
@@ -148,27 +147,6 @@ fn unversioned_table_fails() {
             relation: "orders".to_owned()
         })
     );
-}
-
-/// The `data_token` of a partitioned table changes exactly when a period token changes
-/// (MG-REQ-0218.2).
-#[cfg(test)]
-fn data_token_follows_period_tokens() {
-    let before = [version("2026-01", "p1")];
-    let changed = [version("2026-01", "p2")];
-    assert!(check_data_token("sales", Some(("t1", &before)), "t1", &before).is_ok());
-    assert!(check_data_token("sales", Some(("t1", &before)), "t2", &changed).is_ok());
-    assert!(check_data_token("sales", None, "t1", &before).is_ok());
-    for (token, versions) in [("t2", &before), ("t1", &changed)] {
-        assert_eq!(
-            check_data_token("sales", Some(("t1", &before)), token, versions),
-            Err(DocumentError::DataTokenMismatch {
-                relation: "sales".to_owned()
-            })
-        );
-    }
-    // A period that leaves the list is a change too.
-    assert!(check_data_token("sales", Some(("t1", &before)), "t2", &[]).is_ok());
 }
 
 /// Live relations are omitted from the state; the check against the manifest fails with
@@ -187,11 +165,12 @@ fn mg_req_0219_live_relations_omitted_and_others_listed() {
     assert_eq!(state["relations"][0]["source"], "orders");
 
     let schema = json!({"relations": [{"source": "orders"}, {"source": "events"}]});
-    assert!(check_live_relations(&schema, &state, &manifest).is_ok());
+    assert!(check_live_relations(&schema, &state, &manifest.tables, &BTreeSet::new()).is_ok());
 
     // A live relation listed in the state.
     let listed = json!({"relations": [{"source": "orders"}, {"source": "events"}]});
-    let error = check_live_relations(&schema, &listed, &manifest).unwrap_err();
+    let error =
+        check_live_relations(&schema, &listed, &manifest.tables, &BTreeSet::new()).unwrap_err();
     assert_eq!(
         error,
         DocumentError::LiveMismatch {
@@ -210,7 +189,8 @@ fn mg_req_0219_live_relations_omitted_and_others_listed() {
 fn missing_or_unknown_relations_fail(schema: &serde_json::Value, manifest: &MergusManifest) {
     // A relation that is not live, missing from the state.
     let missing = json!({"relations": []});
-    let error = check_live_relations(schema, &missing, manifest).unwrap_err();
+    let error =
+        check_live_relations(schema, &missing, &manifest.tables, &BTreeSet::new()).unwrap_err();
     assert_eq!(
         error,
         DocumentError::LiveMismatch {
@@ -223,7 +203,8 @@ fn missing_or_unknown_relations_fail(schema: &serde_json::Value, manifest: &Merg
 
     // A relation whose `source` is no manifest table `name`, even listed (MG-REQ-0219.1).
     let physical = json!({"relations": [{"source": "gold.orders"}]});
-    let error = check_live_relations(&physical, &physical, manifest).unwrap_err();
+    let error =
+        check_live_relations(&physical, &physical, &manifest.tables, &BTreeSet::new()).unwrap_err();
     assert_eq!(
         error,
         DocumentError::UnknownRelation {

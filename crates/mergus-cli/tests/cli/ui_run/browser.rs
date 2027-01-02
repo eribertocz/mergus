@@ -1,24 +1,28 @@
 //! The browser of a test: it starts `mergus ui`, opens the address it prints and asks what a page
 //! asks.
 
+use arrow::array::AsArray;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use mergus_ports::real::{RealClock, RealFileSystem, RealNetwork, RealSpawner};
 use mergus_ports::{
     Child, Clock as _, FileSystem as _, HttpRequest, HttpResponse, Network as _, ProcessCommand,
-    Spawner as _,
+    Spawner as _, sql,
 };
 use serde_json::Value;
 
-use crate::support::write;
+use crate::support::{declare, operations_of, work_of, write};
+use mergus_sim::WrittenModel;
 
 /// A project with one model and no zone: its runs publish nothing and need no extension.
 pub fn project(name: &str) -> PathBuf {
     let name = format!("mergus-cli-{name}");
     let root = crate::scratch::new_in(env!("CARGO_TARGET_TMPDIR"), &name).join("project");
-    write(&root.join("project.toml"), "name = \"shop\"\n");
-    write(&root.join("models").join("orders.sql"), "SELECT 1 AS id\n");
+    write(&root.join("code/project.toml"), "name = \"shop\"\n");
+    let orders = "SELECT 1 AS id\n";
+    let orders = WrittenModel::sql("intermediate.orders", &[], &["id: int32"], orders);
+    declare(&root, &[orders]);
     root
 }
 
@@ -143,13 +147,20 @@ pub fn header<'a>(answer: &'a HttpResponse, name: &str) -> Option<&'a str> {
 /// The entry of `run_id` in the audit log of the project at `root`, once the run wrote
 /// everything: the lock of its journal goes last (MG-REQ-1102.6).
 pub fn audited(root: &Path, run_id: &str) -> Value {
-    let ops = root.join(".mergus").join("ops");
     let entry = until("audit entry", || {
-        lines(&ops.join("audit.jsonl"))
-            .into_iter()
-            .find(|entry| entry["run_id"] == run_id)
+        let file = root.join("mergus/operations/operations.sqlite");
+        RealFileSystem.exists(&file).unwrap().then_some(())?;
+        let mut operations = operations_of(root);
+        let read = sql!("SELECT line FROM operations.main.audit_log");
+        let batches = operations.query_arrow(&read, &[]).ok()?;
+        let lines = batches.iter().flat_map(|batch| {
+            let lines = batch.column(0).as_string::<i32>().iter().flatten();
+            lines.map(|line| serde_json::from_str::<Value>(line).unwrap())
+        });
+        let mut found = lines.filter(|entry| entry["run_id"] == run_id);
+        found.next()
     });
-    let lock = ops.join("journal").join(format!("{run_id}.lock"));
+    let lock = work_of(root).join("journal").join(format!("{run_id}.lock"));
     until("end of the run", || {
         (!RealFileSystem.exists(&lock).unwrap()).then_some(())
     });

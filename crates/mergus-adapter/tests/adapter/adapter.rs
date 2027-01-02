@@ -45,6 +45,11 @@ impl StorageAdapter for Memory {
         Ok(VersionRef::new(self.committed.len().to_string()))
     }
 
+    fn discard(&mut self) -> Result<(), AdapterError> {
+        self.pending.clear();
+        Ok(())
+    }
+
     fn pin_recipe(&self, table: &str, version: &VersionRef) -> Result<PinRecipe, AdapterError> {
         Ok(PinRecipe::new(format!("{table} at {}", version.as_str())))
     }
@@ -208,4 +213,14 @@ fn mg_req_0285_the_cause_of_a_told_failure_is_kept() {
     let cause = std::error::Error::source(told.as_ref()).unwrap();
     assert_eq!(cause.to_string(), "os error 28");
     assert!(failed.cause::<std::io::Error>().is_some());
+}
+
+/// MG-REQ-0906.2: what is written with a publication does not know its version until it is in.
+#[test]
+fn mg_req_0906_2_the_version_in_the_making_takes_its_name_later() {
+    let (next, seven) = (VersionRef::next(), VersionRef::new("7"));
+    assert!(next.is_next());
+    assert!(!seven.is_next());
+    let about = format!("a of {0}, b of {0}, c of 6", next.as_str());
+    assert_eq!(seven.put_in(&about), "a of 7, b of 7, c of 6");
 }

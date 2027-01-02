@@ -6,18 +6,19 @@ use std::path::Path;
 
 use mergus_ports::FileSystem;
 use mergus_ports::real::RealFileSystem;
+use mergus_sim::WrittenModel;
 use serde_json::Value;
 
 use crate::polars_run::polars_python;
-use crate::support::{mergus, new_project, write};
+use crate::support::{declare, mergus, new_project, write};
 
 /// The commands that read the `.py` models of a project whose model `rates` is one of them.
 const COMMANDS: [&[&str]; 5] = [
     &["validate"],
     &["plan"],
     &["run"],
-    &["preview", "rates"],
-    &["backfill", "rates", "--from", "2026-01-01"],
+    &["preview", "intermediate.rates"],
+    &["backfill", "intermediate.rates", "--from", "2026-01-01"],
 ];
 
 /// A step that returns SQL, and an import that is neither Polars nor of the standard library.
@@ -33,7 +34,7 @@ const APPLIED: &str = "import polars as pl\n\n\ndef rates(numbers):\n    \
 fn found(events: &[Value]) -> Vec<(String, String, i64)> {
     let mut found: Vec<_> = events
         .iter()
-        .filter(|event| event["location"]["file"] == "models/rates.py")
+        .filter(|event| event["location"]["file"] == "code/models/rates.py")
         .map(|event| {
             let text = |key: &str| event[key].as_str().unwrap().to_owned();
             let line = event["location"]["line"].as_i64().unwrap();
@@ -50,7 +51,7 @@ fn with_polars(root: &Path) -> bool {
     let Some(interpreter) = polars_python(root) else {
         return false;
     };
-    let toml = root.join("project.toml");
+    let toml = root.join("code/project.toml");
     let text = String::from_utf8(RealFileSystem.read(&toml).unwrap()).unwrap();
     write(
         &toml,
@@ -62,9 +63,16 @@ fn with_polars(root: &Path) -> bool {
 #[test]
 fn mg_req_0687_every_command_says_what_a_py_model_may_not_do() {
     let root = new_project("polars-only");
-    let models = root.join("models");
-    write(&models.join("numbers.sql"), "SELECT 1::BIGINT AS id");
-    write(&models.join("rates.py"), REFUSED);
+    let models = root.join("code/models");
+    let (id, numbers) = (["id: int64"], ["intermediate.numbers"]);
+    let rates = ("rates", REFUSED);
+    declare(
+        &root,
+        &[
+            WrittenModel::sql(numbers[0], &[], &id, "SELECT 1::BIGINT AS id"),
+            WrittenModel::python("intermediate.rates", &numbers, &id, rates),
+        ],
+    );
     if !with_polars(&root) {
         return;
     }

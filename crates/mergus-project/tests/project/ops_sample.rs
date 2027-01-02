@@ -1,4 +1,4 @@
-//! MG-REQ-0815.1: `failing_rows_sample` of `[ops]` in `project.toml`.
+//! MG-REQ-0815.1: `failing_rows_sample` of `[operations]` in `code/project.toml`.
 
 use std::path::Path;
 
@@ -9,11 +9,13 @@ use mergus_sim::SimFileSystem;
 const ROOT: &str = "/project";
 
 fn read(keys: &str) -> Result<mergus_project::Configuration, LayoutError> {
-    let project =
-        format!("name = \"sales\"\n[ops]\nprofile = \"local\"\nlocation = \"/data/ops\"\n{keys}");
+    let project = format!("name = \"sales\"\n[operations]\n{keys}");
     let files = SimFileSystem::new();
-    files.create_dir_all(Path::new(ROOT))?;
-    files.write(&Path::new(ROOT).join("project.toml"), project.as_bytes())?;
+    files.create_dir_all(&Path::new(ROOT).join("code"))?;
+    files.write(
+        &Path::new(ROOT).join("code/project.toml"),
+        project.as_bytes(),
+    )?;
     read_configuration(&files, Path::new(ROOT))
 }
 

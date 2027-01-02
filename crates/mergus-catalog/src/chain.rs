@@ -1,7 +1,5 @@
 //! The hash chain of the manifests of an environment (MG-REQ-0250).
 
-use std::collections::BTreeSet;
-
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
 use mergus_contracts::hash::sha256_hex;
 use mergus_contracts::{Text, Told, canonical_json, displayed, text, validate_manifest};
@@ -12,13 +10,9 @@ use crate::id::ManifestId;
 use crate::layout::DocumentId;
 use crate::location::{LocationError, check_location};
 use crate::pin::check_catalogs;
-use crate::store::CatalogStore;
 
 /// The member that holds the hash of a manifest.
 const HASH: &str = "hash";
-
-/// The member that holds the hash of its predecessor.
-const PREVIOUS_HASH: &str = "previous_hash";
 
 /// The member that names its predecessor.
 const PREVIOUS_ID: &str = "previous_manifest_id";
@@ -275,106 +269,9 @@ fn check_locations(manifest: &MergusManifest) -> Result<(), ChainError> {
     Ok(())
 }
 
-/// Verifies the chain that ends at the manifest `head`, back to the first manifest of its
-/// environment, and returns how many manifests it holds.
-///
-/// Each manifest must be stored, its file must be its canonical JSON, its `hash` the hash
-/// of its content, and its `previous_hash` the `hash` of the manifest its
-/// `previous_manifest_id` names, or absent when that is absent.
-///
-/// # Errors
-///
-/// Fails with the [`ChainError`] of the first manifest, from `head` backwards, that breaks
-/// the chain.
-pub fn verify_chain(store: &CatalogStore<'_>, head: &ManifestId) -> Result<usize, ChainError> {
-    let mut seen = BTreeSet::new();
-    let mut next = Some(head.clone());
-    // The `previous_hash` of the successor just read, and that successor.
-    let mut expected: Option<(String, ManifestId)> = None;
-    while let Some(id) = next {
-        if !seen.insert(id.clone()) {
-            return Err(ChainError::Loop {
-                manifest_id: id.to_string(),
-            });
-        }
-        let manifest = read(store, &id)?;
-        let hash = string(&manifest, HASH, &id)?;
-        if let Some((previous_hash, successor)) = &expected
-            && *previous_hash != hash
-        {
-            return Err(ChainError::BrokenLink {
-                manifest_id: successor.to_string(),
-            });
-        }
-        next = previous_id(&manifest, &id)?;
-        expected = match (&next, manifest.get(PREVIOUS_HASH)) {
-            (None, None) => None,
-            (Some(_), Some(Value::String(previous))) => Some((previous.clone(), id.clone())),
-            _ => {
-                return Err(ChainError::BrokenLink {
-                    manifest_id: id.to_string(),
-                });
-            }
-        };
-    }
-    Ok(seen.len())
-}
-
-/// Reads the manifest `id` and checks its file and its own hash.
-fn read(store: &CatalogStore<'_>, id: &ManifestId) -> Result<Value, ChainError> {
-    let bytes = store.read_manifest(id).map_err(|error| match error {
-        CatalogError::NotFound { .. } => ChainError::Missing {
-            manifest_id: id.to_string(),
-        },
-        error => ChainError::Store(error),
-    })?;
-    let manifest: Value = serde_json::from_slice(&bytes)
-        .map_err(|error| malformed(id, text!("catalog-not-json", error = error.to_string())))?;
-    if canonical_json(&manifest).as_bytes() != bytes.as_slice() {
-        return Err(ChainError::NotCanonical {
-            manifest_id: id.to_string(),
-        });
-    }
-    if string(&manifest, ID, id)? != id.as_str() {
-        return Err(malformed(id, text!("catalog-not-its-file-name")));
-    }
-    if string(&manifest, HASH, id)? != manifest_hash(&manifest)? {
-        return Err(ChainError::Changed {
-            manifest_id: id.to_string(),
-        });
-    }
-    Ok(manifest)
-}
-
-/// The manifest named by `previous_manifest_id`, `None` when it is null.
-fn previous_id(manifest: &Value, id: &ManifestId) -> Result<Option<ManifestId>, ChainError> {
-    match manifest.get(PREVIOUS_ID) {
-        None => Ok(None),
-        Some(Value::String(text)) => ManifestId::parse(text)
-            .map(Some)
-            .ok_or_else(|| malformed(id, text!("catalog-previous-not-an-identifier"))),
-        Some(_) => Err(malformed(id, text!("catalog-previous-not-a-string"))),
-    }
-}
-
-fn string(manifest: &Value, member: &str, id: &ManifestId) -> Result<String, ChainError> {
-    manifest
-        .get(member)
-        .and_then(Value::as_str)
-        .map(str::to_owned)
-        .ok_or_else(|| malformed(id, text!("catalog-not-a-string", member)))
-}
-
 fn members(manifest: &Value) -> Result<&Map<String, Value>, ChainError> {
     manifest.as_object().ok_or_else(|| ChainError::Malformed {
         manifest_id: String::new(),
         reason: text!("catalog-not-an-object"),
     })
-}
-
-fn malformed(id: &ManifestId, reason: Text) -> ChainError {
-    ChainError::Malformed {
-        manifest_id: id.to_string(),
-        reason,
-    }
 }

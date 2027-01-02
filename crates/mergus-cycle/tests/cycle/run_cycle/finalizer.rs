@@ -8,10 +8,9 @@ use mergus_cycle::{ModelWork, Run, RunError, StepContext};
 use mergus_plan::StepFailure;
 use mergus_ports::{CancelToken, FileSystem, Message, PortError, SeekRead};
 use mergus_publish::CANDIDATES;
-use mergus_sim::SimFileSystem;
 
 use crate::run_cycle::fixture::{
-    COUNT, Log, at, cleared, database, fingerprint, models, orders, read, root, tree,
+    COUNT, Log, at, cleared, database, fingerprint, models, orders, read, tree, work as folder,
 };
 use crate::run_cycle::live::{RUNS, live, live_entries};
 
@@ -23,6 +22,7 @@ pub struct Failing;
 impl ModelWork for Failing {
     fn run(&self, context: &StepContext<'_>) -> Result<(), StepFailure> {
         Err(StepFailure {
+            rule: None,
             name: context.model.to_owned(),
             code: Some("MG-0101"),
             message: Text::verbatim("broken"),
@@ -33,9 +33,9 @@ impl ModelWork for Failing {
 /// The complete candidate of `stg_orders`, the only one kept: its directory and its files.
 #[cfg(test)]
 pub fn only_stg_kept(files: &dyn FileSystem, stg: &str) {
-    let stg = format!("{CANDIDATES}/{stg}");
+    let stg = format!("work/{CANDIDATES}/{stg}");
     assert_eq!(
-        tree(files, &at(CANDIDATES)),
+        tree(files, &folder().join(CANDIDATES)),
         [
             stg.clone(),
             format!("{stg}/complete.json"),
@@ -50,21 +50,21 @@ fn mg_req_0709_finalizer_runs_on_failure() {
     let database = database();
     let project = read(&files);
     let held = live(&files, "live");
-    let run = Run::begin(&files, root(), "run1", CancelToken::new()).unwrap();
+    let run = Run::begin(&files, folder(), "run1", CancelToken::new()).unwrap();
     let planned = crate::run_cycle::fixture::plan(&project, run.available(), 1);
     let adopted = run.adopt(&planned).unwrap();
     // An incomplete candidate of the run, as a step stopped half-way leaves it.
     let partial = run
         .scratch()
         .join("candidates")
-        .join(fingerprint(&planned, "orders_count"));
+        .join(fingerprint(&planned, "intermediate.orders_count"));
     files.create_dir_all(&partial).unwrap();
     files
         .write(&partial.join("result.arrow.tmp"), b"rows")
         .unwrap();
     let mut work = models(&files, &database, &project, &Log::default(), None);
     work.models
-        .insert("orders_big".to_owned(), Box::new(Failing));
+        .insert("intermediate.orders_big".to_owned(), Box::new(Failing));
     let failed = run.execute(&adopted, &cleared(), &mut work);
     let scratch = run.scratch().to_path_buf();
     let report = run.finish(failed);
@@ -76,7 +76,7 @@ fn mg_req_0709_finalizer_runs_on_failure() {
         !files.exists(&scratch).unwrap(),
         "the scratch directory is kept"
     );
-    only_stg_kept(&files, &fingerprint(&planned, "stg_orders"));
+    only_stg_kept(&files, &fingerprint(&planned, "intermediate.stg_orders"));
     // The run's lock is released and its file deleted; the live run's work is untouched.
     assert_eq!(tree(&files, &at(RUNS)), live_entries("live"));
     assert!(
@@ -93,16 +93,16 @@ fn mg_req_0709_finalizer_failure_is_a_warning_after_the_error() {
     let files = orders(COUNT);
     let stubborn = Stubborn {
         inner: &files,
-        dir: at(".mergus/work/runs/run1"),
+        dir: at("work/runs/run1"),
     };
     let database = database();
     let project = read(&files);
-    let run = Run::begin(&stubborn, root(), "run1", CancelToken::new()).unwrap();
+    let run = Run::begin(&stubborn, folder(), "run1", CancelToken::new()).unwrap();
     let planned = crate::run_cycle::fixture::plan(&project, run.available(), 1);
     let adopted = run.adopt(&planned).unwrap();
     let mut work = models(&files, &database, &project, &Log::default(), None);
     work.models
-        .insert("stg_orders".to_owned(), Box::new(Failing));
+        .insert("intermediate.stg_orders".to_owned(), Box::new(Failing));
     let failed = run.execute(&adopted, &cleared(), &mut work);
     let report = run.finish(failed);
 
@@ -117,7 +117,7 @@ fn mg_req_0709_finalizer_runs_on_success() {
     let files = orders(COUNT);
     let database = database();
     let project = read(&files);
-    let run = Run::begin(&files, root(), "run1", CancelToken::new()).unwrap();
+    let run = Run::begin(&files, folder(), "run1", CancelToken::new()).unwrap();
     let planned = crate::run_cycle::fixture::plan(&project, run.available(), 2);
     let adopted = run.adopt(&planned).unwrap();
     let mut work = models(&files, &database, &project, &Log::default(), None);
@@ -134,7 +134,7 @@ fn mg_req_0709_finalizer_runs_on_success() {
 #[test]
 fn mg_req_0709_a_run_dropped_unfinished_is_finalized() {
     let files = orders(COUNT);
-    let run = Run::begin(&files, root(), "run1", CancelToken::new()).unwrap();
+    let run = Run::begin(&files, folder(), "run1", CancelToken::new()).unwrap();
     let scratch = run.scratch().to_path_buf();
     let partial = scratch.join("candidates").join("abc");
     files.create_dir_all(&partial).unwrap();
@@ -154,9 +154,9 @@ fn mg_req_0709_a_run_dropped_unfinished_is_finalized() {
 
 /// The simulated file system, refusing to delete `dir`.
 #[cfg(test)]
-struct Stubborn<'a> {
-    inner: &'a SimFileSystem,
-    dir: PathBuf,
+pub struct Stubborn<'a> {
+    pub inner: &'a dyn FileSystem,
+    pub dir: PathBuf,
 }
 
 #[cfg(test)]
@@ -192,6 +192,10 @@ impl FileSystem for Stubborn<'_> {
         self.inner.rename(from, to)
     }
 
+    fn rename_dir(&self, from: &Path, to: &Path) -> Result<(), PortError> {
+        self.inner.rename_dir(from, to)
+    }
+
     fn create_dir_all(&self, path: &Path) -> Result<(), PortError> {
         self.inner.create_dir_all(path)
     }
@@ -210,9 +214,9 @@ fn mg_req_0709_a_failed_start_leaves_no_scratch() {
     let files = orders(COUNT);
     // The candidates folder is a file: it cannot be listed, so the start fails after the
     // scratch directory was created.
-    files.create_dir_all(&at(".mergus/work")).unwrap();
-    files.write(&at(CANDIDATES), b"a file").unwrap();
-    let failed = Run::begin(&files, root(), "run1", CancelToken::new());
+    files.create_dir_all(&at("work")).unwrap();
+    files.write(&folder().join(CANDIDATES), b"a file").unwrap();
+    let failed = Run::begin(&files, folder(), "run1", CancelToken::new());
     assert_eq!(failed.err().and_then(|error| error.code()), Some("MG-0704"));
-    assert!(!files.exists(&at(".mergus/work/runs/run1")).unwrap());
+    assert!(!files.exists(&at("work/runs/run1")).unwrap());
 }

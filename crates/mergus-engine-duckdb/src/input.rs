@@ -174,7 +174,6 @@ fn view_parquet(
     described(
         session,
         &describe,
-        &[],
         input,
         (text!("engine-duckdb-the-file"), false),
     )?;

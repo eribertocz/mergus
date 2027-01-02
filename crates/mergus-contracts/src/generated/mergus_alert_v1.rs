@@ -27,7 +27,7 @@ pub struct MergusAlert {
     pub root: Root,
     /// The `MG-####` code of the probable cause.
     pub code: String,
-    /// The probable cause: the English catalog title of `code`, or `test <test> failed` for a blocking test.
+    /// The probable cause: the English catalog title of `code`, or `test <test> failed` for a blocking test; for a table that raw lacks, also since when it fails and the date of the data that the reports show (MG-REQ-0754.3).
     pub cause: String,
     /// The root and the tables downstream of it that are affected, unique, in ascending UTF-8 byte order; empty for an environment or schedule root.
     pub affected_tables: Vec<String>,
@@ -105,6 +105,6 @@ pub enum RootKind {
 impl crate::Contract for MergusAlert {
     const NAME: &'static str = "mergus_alert";
     const VERSION: u32 = 1;
-    const SEMANTIC_VERSION: &'static str = "1.0.0";
+    const SEMANTIC_VERSION: &'static str = "1.0.1";
     const SCHEMA: &'static str = include_str!("../../../../schemas/mergus_alert/v1/schema.json");
 }

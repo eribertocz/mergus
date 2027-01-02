@@ -5,7 +5,7 @@
 use std::path::Path;
 
 use mergus_catalog::{
-    CatalogStore, DocumentKind, Lease, LeaseFound, LogicalType, ManifestId, Pending, Rollback,
+    CatalogStore, DocumentKind, Lease, LeaseFound, LogicalType, ManifestId, Rollback,
     TimePrecision, document_id, encode, logical_type, marker, parse_marker, parse_rfc3339, rfc3339,
 };
 use mergus_contracts::canonical_json;
@@ -147,20 +147,6 @@ proptest! {
     #[test]
     fn mg_req_0157_logical_types_round_trip(logical in logical_types()) {
         prop_assert_eq!(logical_type(&storage(&logical.to_json())), logical);
-    }
-
-    #[test]
-    fn mg_req_0157_pending_records_round_trip(
-        run_id in "[a-z0-9-]{1,36}",
-        manifest in proptest::option::of(manifest_ids()),
-        tables in proptest::collection::vec(any::<String>(), 0..5),
-    ) {
-        let fs = SimFileSystem::new();
-        let store = CatalogStore::local(&fs, Path::new("/gold"));
-        let record = Pending::new(&run_id, manifest.as_ref(), tables);
-        store.write_pending("prod", &record).unwrap();
-        prop_assert_eq!(store.read_pending("prod", &run_id).unwrap(), Some(record.clone()));
-        prop_assert_eq!(store.pending("prod").unwrap(), vec![record]);
     }
 
     #[test]

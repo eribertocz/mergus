@@ -13,6 +13,7 @@ use mergus_source::{AttachedSource, attach_duckdb_file, check_sources, declared_
 
 use crate::incremental::fixture::{DAY_ONE, HOUR};
 use crate::incremental::world::{World, texts};
+use crate::work::Dies;
 
 /// The source file: the key and the incremental column as the table names them.
 const SOURCE: &str = "kind = \"database\"\nengine = \"duckdb\"\nlocation = \"erp.duckdb\"\n\
@@ -53,7 +54,7 @@ fn mg_req_0305_column_names_as_the_table_gives_them() {
     assert!(resumed.resumed);
     assert_eq!(resumed.watermark.as_deref(), Some("2026-01-01 12:00:00"));
     assert_eq!(ids(&world), ["1", "2", "3", "4", "5", "6", "7"]);
-    let current = world.raw.latest("erp__sales");
+    let current = world.store.latest("raw.sales");
     assert!(current.column_by_name("Fecha Modificación").is_some());
 }
 
@@ -62,12 +63,12 @@ fn mg_req_0305_column_names_as_the_table_gives_them() {
 fn validated() -> Source {
     let files = SimFileSystem::new();
     let root = Path::new("/project");
-    files.create_dir_all(&root.join("sources")).unwrap();
+    files.create_dir_all(&root.join("code/sources")).unwrap();
     files
-        .write(&root.join("project.toml"), b"name = \"sales\"\n")
+        .write(&root.join("code/project.toml"), b"name = \"sales\"\n")
         .unwrap();
     files
-        .write(&root.join("sources/erp.toml"), SOURCE.as_bytes())
+        .write(&root.join("code/sources/erp.toml"), SOURCE.as_bytes())
         .unwrap();
     let configuration = read_configuration(&files, root).unwrap();
     let problems = check_sources(&files, root, &configuration).unwrap();
@@ -78,14 +79,14 @@ fn validated() -> Source {
 /// The sorted `Sale ID` of the current rows of `sales`.
 #[cfg(test)]
 fn ids(world: &World) -> Vec<String> {
-    let current = world.raw.latest("erp__sales");
+    let current = world.store.latest("raw.sales");
     let mut ids: Vec<String> = texts(&current, "Sale ID").into_iter().flatten().collect();
     ids.sort();
     ids
 }
 
 /// Loads `table` from `file`, attached afresh, by chunks of `chunk` rows, crashing after
-/// `crash` commits.
+/// `crash` parts.
 #[cfg(test)]
 fn load(
     world: &mut World,
@@ -97,7 +98,8 @@ fn load(
 ) -> Result<LoadOutcome, mergus_load::LoadError> {
     let mut attached: AttachedSource =
         attach_duckdb_file(&file.database, "erp", &file.path).unwrap();
-    world.load(&mut attached, source, table, chunk, crash)
+    let dies = crash.map(Dies::AfterParts);
+    world.load(&mut attached, source, table, chunk, dies)
 }
 
 /// The DuckDB file `erp.duckdb` of the source, holding the table `sales`.

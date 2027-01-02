@@ -133,11 +133,70 @@ commands! {
     /// ```
     /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/runtime/command/example.rs"));
     /// # fn main() { on_a_project(|ports, call, listener| {
-    /// let request = WhyRequest::new([Argument::Positional("orders")]).unwrap();
+    /// let request = WhyRequest::new([Argument::Positional("intermediate.orders")]).unwrap();
     /// let done = why(ports, call, &request, listener).unwrap();
     /// let Some(Outcome::Document(document)) = done.outcome else { panic!() };
-    /// assert_eq!(document.value()["model"], "orders");
+    /// assert_eq!(document.value()["model"], "intermediate.orders");
     /// # }) }
     /// ```
     pub fn why(WhyRequest) is Why;
+
+    /// Gives how other programs open the store, with no secret (MG-REQ-0544.4).
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Stopped`] when its exit code is not 0.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/runtime/command/example.rs"));
+    /// # fn main() { on_a_project(|ports, call, listener| {
+    /// let request = CatalogOpenRequest::new([]).unwrap();
+    /// let done = catalog_open(ports, call, &request, listener).unwrap();
+    /// let Some(Outcome::StoreOpens(opens)) = done.outcome else { panic!() };
+    /// assert_eq!(opens.duckdb.last().unwrap(), "USE store.gold;");
+    /// # }) }
+    /// ```
+    pub fn catalog_open(CatalogOpenRequest) is CatalogOpen;
+
+    /// Gives a table another name, in the files of the project and in its store
+    /// (MG-REQ-0387.4, MG-REQ-0390).
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Stopped`] when its exit code is not 0.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/runtime/command/example.rs"));
+    /// # fn main() { on_a_project(|ports, call, listener| {
+    /// let names = ["intermediate.orders", "gold.orders"].map(Argument::Positional);
+    /// let done = mv(ports, call, &MvRequest::new(names).unwrap(), listener).unwrap();
+    /// let Some(Outcome::TableRenamed { renamed, .. }) = done.outcome else { panic!() };
+    /// assert_eq!(renamed.unwrap().1, "gold.orders");
+    /// # }) }
+    /// ```
+    pub fn mv(MvRequest) is Mv;
+
+    /// Takes the catalog and the operations of a project from SQLite to PostgreSQL, or back
+    /// (MG-REQ-0535).
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Stopped`] when its exit code is not 0.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/runtime/command/example.rs"));
+    /// # fn main() { on_a_project(|ports, call, listener| {
+    /// let request = CatalogMoveRequest::new([Argument::Option("--to", "sqlite")]).unwrap();
+    /// let done = catalog_move(ports, call, &request, listener).unwrap();
+    /// // The project has it there already.
+    /// assert!(matches!(done.outcome, Some(Outcome::CatalogStays)));
+    /// # }) }
+    /// ```
+    pub fn catalog_move(CatalogMoveRequest) is CatalogMove;
 }

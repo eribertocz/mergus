@@ -1,18 +1,9 @@
-//! History tables: what a history model applies (MG-REQ-0662 to MG-REQ-0664, MG-REQ-0667),
-//! the `as_of` macro (MG-REQ-0666) and protection from rebuilds (MG-REQ-0665).
+//! History tables: what a history model applies (MG-REQ-0662 to MG-REQ-0664, MG-REQ-0667)
+//! and protection from rebuilds (MG-REQ-0665).
 
-use mergus_ports::{DatabaseConnection, SqlText, Timestamp, quote_identifier, sql};
+use mergus_ports::{DatabaseConnection, Timestamp, quote_identifier, sql};
 
 use crate::EngineError;
-
-/// The built-in table macro `as_of(table, ts)`: the version of each key valid at `ts`, with
-/// half-open validity and without tombstones (MG-REQ-0666). Every segment session executes it
-/// before the project's macros.
-pub const AS_OF: SqlText = sql!(
-    "CREATE MACRO as_of(t, ts) AS TABLE SELECT * FROM query_table(t) \
-                         WHERE \"_valid_from\" <= ts AND ts < \"_valid_to\" \
-                         AND NOT \"_is_deleted\""
-);
 
 /// How a history model detects a new version of a key (MG-REQ-0662).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -42,7 +33,7 @@ pub enum Deletes {
 /// The input of a history model.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum HistoryInput {
-    /// A raw table, read through `raw.<source>__<table>__changes` (MG-REQ-0667): its rows
+    /// A raw table, read through `raw.<table>__changes` (MG-REQ-0667): its rows
     /// carry `_load_id`, `_extracted_at`, `_deleted` and `_deleted_at`.
     Changes {
         /// The id of every load of the table recorded `ok`: only their rows are read.

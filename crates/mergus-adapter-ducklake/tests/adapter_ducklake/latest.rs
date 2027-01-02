@@ -17,6 +17,8 @@ fn latest_is_none_until_the_first_commit_of_mergus() {
         alias: "lake".to_owned(),
         metadata: "metadata.ducklake".to_owned(),
         data_path: "data/".to_owned(),
+        encrypted: false,
+        writer: None,
     };
     let clock = Arc::new(SimClock::new(
         1,
@@ -30,6 +32,8 @@ fn latest_is_none_until_the_first_commit_of_mergus() {
         let rows = vec![RecordBatch::try_from_iter([("snapshot_id", column)]).unwrap()];
         let alias = vec![SqlValue::Text("lake".to_owned())];
         database.record_query(LATEST, alias, rows);
+        let number = adapter.latest_snapshot().unwrap();
+        assert_eq!(number, expected.as_ref().map(|_| id));
         assert_eq!(adapter.latest().unwrap(), expected);
     }
 }

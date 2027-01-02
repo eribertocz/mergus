@@ -11,6 +11,9 @@ use mergus_adapter::{
     StorageAdapter, VersionRef, WriteMode,
 };
 
+#[cfg(test)]
+mod taken_back;
+
 /// What a store holds: the rows of `loads` and `files` at each version, and the tables read.
 #[derive(Default)]
 struct State {
@@ -57,6 +60,11 @@ impl StorageAdapter for Store {
         state.rows.append(&mut staged);
         state.version += 1;
         Ok(VersionRef::new(state.version.to_string()))
+    }
+
+    fn discard(&mut self) -> Result<(), AdapterError> {
+        self.state().staged.clear();
+        Ok(())
     }
 
     fn pin_recipe(&self, table: &str, _: &VersionRef) -> Result<PinRecipe, AdapterError> {
@@ -299,9 +307,7 @@ fn mg_req_1355_deferred_commits_at_once_without_a_version() {
     let mut ops = Deferred::new(Box::new(empty.clone()), None, held());
     assert_eq!(ops.commit().unwrap(), first);
     assert_eq!(empty.state().commits, [0]);
-    // Only an append waits; the other operations are those of the store.
-    let refused = ops.write("loads", WriteMode::Replace, stream(row));
-    assert!(matches!(refused, Err(AdapterError::Storage(_))));
+    // The other operations are those of the store.
     assert_eq!(ops.capabilities(), store.capabilities());
     assert!(ops.pin_recipe("loads", &first).is_err());
     assert_eq!(
@@ -364,4 +370,21 @@ fn mg_req_1355_a_first_question_finds_the_rows_not_committed() {
     }
     let found = ops.read_rows_at("loads", &version, &about("erp", "orders"));
     assert_eq!(ids(found.unwrap()), ["2", "6"]);
+}
+
+/// Rows that replace those of a table, or of a table that is not held, are written at once.
+#[test]
+fn mg_req_1355_only_an_append_to_a_held_table_waits() {
+    for (table, mode, waits) in [
+        ("loads", WriteMode::Append, true),
+        ("loads", WriteMode::Replace, false),
+        ("other", WriteMode::Append, false),
+    ] {
+        let (store, version) = filled();
+        let mut ops = Deferred::new(Box::new(store.clone()), Some(version.clone()), held());
+        let row = rows(&[("erp", "orders", "6")]);
+        ops.write(table, mode, stream(row)).unwrap();
+        assert_eq!(ops.commit().unwrap() == version, waits, "{table} {mode:?}");
+        assert_eq!(store.state().commits.is_empty(), waits, "{table} {mode:?}");
+    }
 }

@@ -17,9 +17,9 @@ fn row_function(path: &str, at: (usize, usize), method: &str) -> ProjectWarning 
 #[test]
 fn mg_req_0689_row_functions_warned() {
     // `slow` is a `lib` module the model imports; `rates` is one it does not.
-    let lib = [("rates", "lib/rates"), ("slow", "lib/slow")];
+    let lib = [("rates", "code/lib/rates"), ("slow", "code/lib/slow")];
     let model = read("row_functions", &lib).unwrap();
-    let path = "models/row_functions.py";
+    let path = "code/models/row_functions.py";
     let mut found = model.warnings.clone();
     found.sort_by_key(|warning| (warning.path() != path, warning.line(), warning.column()));
     // `slow.apply`, the `apply` of `slow` and `functools.map_batches` are no Polars methods.
@@ -35,14 +35,14 @@ fn mg_req_0689_row_functions_warned() {
             row_function(path, (24, 13), "apply"),
             row_function(path, (24, 13), "map_rows"),
             row_function(path, (25, 12), "map_groups"),
-            row_function("lib/slow.py", (9, 31), "map_elements"),
+            row_function("code/lib/slow.py", (9, 31), "map_elements"),
         ]
     );
     assert_eq!(found[0].code(), "MG-0646");
     assert_eq!((found[0].line(), found[0].column()), (Some(11), Some(13)));
     assert_eq!(
         found[0].to_string(),
-        "`models/row_functions.py` line 11 column 13: `.map_elements()` runs a Python function \
+        "`code/models/row_functions.py` line 11 column 13: `.map_elements()` runs a Python function \
          row by row: it is slow, and its memory cannot spill to disk; use Polars expressions \
          instead"
     );

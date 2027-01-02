@@ -1,7 +1,7 @@
 //! `mergus why <model> [--env <env>]` (MG-REQ-0740): the last decision about one model (ran,
 //! skipped, failed or waiting) and the facts behind it: its freshness, the loads of the raw
 //! tables it reads, and the inputs that changed. It reads the current manifest, the run
-//! reports, `ops.runs`, `ops.steps`, the load registry and the schedule state, and works with
+//! reports, `runs`, `steps`, the load registry and the schedule state, and works with
 //! no scheduler running.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -11,7 +11,9 @@ use mergus_catalog::rfc3339;
 use mergus_contracts::generated::mergus_why_v1::Source;
 use mergus_cycle::{ProjectView, named_model};
 use mergus_load::{TriggerCheck, last_watermarks};
-use mergus_ops::{FreshnessFacts, NewestRun, OpsSettings, RawTable, freshness_facts, newest_run};
+use mergus_ops::{
+    FreshnessFacts, NewestRun, OpsSettings, RawTable, freshness_facts, newest_run, read_report,
+};
 use mergus_project::ReadProject;
 use mergus_publish::{FreshTable, Judged, Lineage, current_manifest, fresh_tables, judge};
 use mergus_schedule::{ScheduleFiles, WhyFacts, WhyRun, why_document};
@@ -21,8 +23,10 @@ use crate::commands::args::Invocation;
 use crate::commands::error::CommandError;
 use crate::commands::halt::Halt;
 use crate::commands::models::{self, Whole};
+use crate::commands::ops::settings;
 use crate::commands::output::Output;
 use crate::commands::ports::Ports;
+use crate::commands::schedule::states::OpsSchedule;
 use crate::commands::table::MODEL;
 use mergus_contracts::{Diagnostic, Told, ValidDocument};
 
@@ -42,16 +46,16 @@ pub(crate) fn command(
 ) -> Result<Vec<Diagnostic>, Halt> {
     let name = invocation.value(MODEL).unwrap_or_default();
     let Whole {
-        view: ProjectView { read, every },
+        view: ProjectView { read, .. },
         warnings,
     } = models::read(ports, output.run_id())?;
     let model = named_model(&read, name)?;
-    let settings = OpsSettings::of_project(&read.root, Some(&every.project.value));
+    let settings = settings(ports, &read.root)?;
     let facts = Facts {
         settings: &settings,
         read: &read,
     };
-    let document = facts.document(ports, name, &model.inputs)?;
+    let document = facts.document(ports, &model.options.name, &model.inputs)?;
     output.outcome(Outcome::Document(document))?;
     Ok(warnings)
 }
@@ -75,21 +79,23 @@ impl Facts<'_> {
         model: &str,
         inputs: &[String],
     ) -> Result<ValidDocument, CommandError> {
-        let files = ScheduleFiles::new(&self.settings.dir, ports.env);
-        let state = files
-            .read(ports.files)
-            .map_err(|error| CommandError::Unreadable(error.text()))?;
-        let run = match ports.ops_waiting() {
-            Some(database) => newest_run(&database, ports.files, self.settings, ports.env, model)
-                .map_err(|error| CommandError::Unreadable(error.text()))?,
-            None => None,
+        let states = OpsSchedule {
+            ports,
+            settings: self.settings,
         };
+        let state = ScheduleFiles::new(&self.settings.work, ports.env, &states)
+            .read()
+            .map_err(|error| CommandError::Unreadable(error.text()))?;
+        let database = ports.operations()?;
+        let run = newest_run(database, ports.files, self.settings, ports.env, model)
+            .map_err(|error| CommandError::Unreadable(error.text()))?;
         let report = run.as_ref().and_then(|run| self.report(ports, run));
         let (fresh, freshness) = self.fresh(ports, model)?;
         let facts = WhyFacts {
             environment: ports.env,
             model,
             inputs,
+            loaded: &self.read.configuration.loaded_names(),
             state: state.decisions.get(model),
             run: run.as_ref().map(|run| WhyRun {
                 run,
@@ -104,18 +110,16 @@ impl Facts<'_> {
 
     /// The run report of `run`, when it was written.
     fn report(&self, ports: &Ports<'_>, run: &NewestRun) -> Option<Value> {
-        let bytes = ports.files.read(&self.settings.report(&run.run_id)).ok()?;
-        serde_json::from_slice(&bytes).ok()
+        let database = ports.operations().ok()?;
+        read_report(database, ports.files, self.settings, &run.run_id).ok()?
     }
 
     /// The freshness facts of the environment, and the table of `model` with how fresh it
     /// is when it has `fresh` (MG-REQ-0740.2).
     fn fresh(&self, ports: &Ports<'_>, model: &str) -> Result<Freshness, CommandError> {
-        let facts = match ports.ops_waiting() {
-            Some(database) => freshness_facts(&database, ports.files, self.settings, ports.env)
-                .map_err(|error| CommandError::Unreadable(error.text()))?,
-            None => FreshnessFacts::default(),
-        };
+        let database = ports.operations()?;
+        let facts = freshness_facts(database, ports.files, self.settings, ports.env)
+            .map_err(|error| CommandError::Unreadable(error.text()))?;
         let mut tables = fresh_tables(self.read).into_iter();
         let table = tables.find(|table| table.model == model);
         let judged = table.map(|table| {
@@ -146,7 +150,7 @@ impl Facts<'_> {
             .collect())
     }
 
-    /// The last `watermark_after` of each of `raw` in the load registry of the ops zone that
+    /// The last `watermark_after` of each of `raw` in the load registry of operations that
     /// the environment's configuration declares.
     fn watermarks(
         &self,
@@ -175,17 +179,10 @@ impl Facts<'_> {
             current_manifest(ports.files, root, configuration, ports.env).ok()
         }
         .flatten()?;
-        let table = self
-            .read
-            .layout
-            .models
-            .iter()
-            .find(|found| found.name == model)?
-            .published_name()?;
         manifest
             .tables
             .iter()
-            .find(|found| found.name == table)?
+            .find(|found| found.name == model)?
             .freshness
             .data_as_of
             .clone()

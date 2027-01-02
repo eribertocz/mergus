@@ -1,19 +1,16 @@
-//! The stores of one world, raw and ops, which outlive the processes that load them.
+//! The store of one world, which outlives the processes that load it.
 
 use std::num::NonZeroU32;
-use std::sync::Arc;
-use std::sync::atomic::AtomicUsize;
 use std::time::Duration;
 
-use arrow::array::{AsArray, RecordBatch};
-use arrow::compute::{concat_batches, take_record_batch};
+use arrow::array::{Array, AsArray, BooleanArray, RecordBatch, RecordBatchReader};
+use arrow::compute::{concat_batches, filter_record_batch, take_record_batch};
 use arrow::datatypes::{DataType, Int64Type};
-use mergus_adapter::VersionRef;
+use mergus_adapter::{StorageAdapter, VersionRef};
 use mergus_load::{
-    LoadError, LoadOutcome, Stores, TableLoad, TableLoads, finished_changes, load_table,
-    table_loads,
+    LOADS, LoadError, LoadOutcome, Stores, TableLoad, TableLoads, load_table, table_loads,
 };
-use mergus_ports::Timestamp;
+use mergus_ports::{CancelToken, Timestamp};
 use mergus_project::Source;
 use mergus_sim::{ClockFaults, SimClock, SimRandom};
 use mergus_source::{AttachedSource, DeclaredTable};
@@ -22,13 +19,16 @@ use serde_json::json;
 
 use crate::incremental::fixture::{DAY_ONE, HOUR, declared, source};
 use crate::incremental::memory::Memory;
+use crate::work::{Dies, Work};
 
-/// The stores of raw and ops, which outlive a process, and the clock of the world.
+/// The store and the work folder, which outlive a process, and the clock of the world.
 pub struct World {
-    pub raw: Memory,
-    pub ops: Memory,
+    pub store: Memory,
+    pub work: Work,
     pub clock: SimClock,
     pub random: SimRandom,
+    /// Stops the loads, once it is set.
+    pub cancel: Option<CancelToken>,
 }
 
 #[cfg(test)]
@@ -40,57 +40,49 @@ impl World {
     /// A world whose clock and random numbers take the seeds `clock` and `random`.
     pub fn seeded(clock: u64, random: u64) -> Self {
         Self {
-            raw: Memory::default(),
-            ops: Memory::default(),
+            store: Memory::default(),
+            work: Work::default(),
             clock: SimClock::new(
                 clock,
                 Timestamp::from_unix_nanos(i128::from(DAY_ONE + 12 * HOUR) * 1_000),
                 ClockFaults::default(),
             ),
             random: SimRandom::new(random),
+            cancel: None,
         }
     }
 
-    pub fn raw_version(&self) -> Option<VersionRef> {
-        version(self.raw.commits())
+    pub fn version(&self) -> Option<VersionRef> {
+        version(self.store.commits())
     }
 
-    pub fn ops_version(&self) -> Option<VersionRef> {
-        version(self.ops.commits())
-    }
-
-    /// Loads `table` of `source` from `attached` in a process that crashes after `crash`
-    /// commits, raw and ops together; `None` never crashes.
+    /// Loads `table` of `source` from `attached` in a process that dies as `dies` says.
     pub fn load(
         &mut self,
         attached: &mut AttachedSource,
         source: &Source,
         table: &DeclaredTable,
         chunk: Option<u32>,
-        crash: Option<usize>,
+        dies: Option<Dies>,
     ) -> Result<LoadOutcome, LoadError> {
-        let left = crash.map(|left| Arc::new(AtomicUsize::new(left)));
-        self.raw.crash = left.clone();
-        self.ops.crash = left;
+        self.store.crash = self.work.start(dies);
         let load = TableLoad {
             source,
             table,
             chunk_rows: chunk.and_then(NonZeroU32::new),
-            raw_version: self.raw_version(),
-            ops_version: self.ops_version(),
+            version: self.version(),
             pii_key: None,
         };
         let mut stores = Stores {
-            raw: &mut self.raw,
-            ops: &mut self.ops,
+            store: &mut self.store,
             clock: &self.clock,
             random: &self.random,
-            cancel: None,
+            cancel: self.cancel.as_ref(),
             witness: None,
+            parts: self.work.parts(),
         };
         let outcome = load_table(&mut stores, attached, &load);
-        self.raw.crash = None;
-        self.ops.crash = None;
+        self.store.crash = None;
         self.clock.advance(Duration::from_secs(60));
         outcome
     }
@@ -100,19 +92,26 @@ impl World {
         self.finished(table).unwrap()
     }
 
-    /// The rows of `__changes` readers see, sorted, or `None` while the table does not
-    /// exist, as before a load wrote a row to it.
+    /// The rows of `__changes` readers see, those of the loads recorded `ok` (MG-REQ-0518.1),
+    /// sorted, or `None` while the table does not exist, as before a load wrote a row to it.
     pub fn finished(&self, table: &DeclaredTable) -> Option<RecordBatch> {
-        finished_changes(
-            &self.raw,
-            &self.ops,
-            "erp",
-            table,
-            self.raw_version().as_ref(),
-            self.ops_version().as_ref(),
-        )
-        .unwrap()
-        .map(|rows| sorted(&rows))
+        let version = self.version()?;
+        let changes = self.table_at(&table.raw().changes, &version)?;
+        let loads = table_loads(&self.store, &version, "erp", &table.name);
+        let ok = loads.map(|loads| loads.ok).unwrap_or_default();
+        let kept: BooleanArray = texts(&changes, "_load_id")
+            .iter()
+            .map(|id| id.as_ref().map(|id| ok.contains(id)))
+            .collect();
+        Some(sorted(&filter_record_batch(&changes, &kept).unwrap()))
+    }
+
+    /// The rows of `table` at `version`, or `None` while it does not exist.
+    fn table_at(&self, table: &str, version: &VersionRef) -> Option<RecordBatch> {
+        let stream = self.store.read_at(table, version).ok()?;
+        let schema = stream.schema();
+        let batches: Vec<RecordBatch> = stream.map(Result::unwrap).collect();
+        Some(concat_batches(&schema, &batches).unwrap())
     }
 
     /// Every row of `__changes`, finished or not, sorted.
@@ -125,22 +124,22 @@ impl World {
     pub fn recorded_changes(&self) -> Option<RecordBatch> {
         let table = declared(&source(json!({})));
         self.finished(&table)
-            .map(|_| sorted(&self.raw.latest("erp__sales__changes")))
+            .map(|_| sorted(&self.store.latest("raw.sales__changes")))
     }
 
     /// The current rows, sorted.
     pub fn current(&self) -> RecordBatch {
-        sorted(&self.raw.latest("erp__sales"))
+        sorted(&self.store.latest("raw.sales"))
     }
 
     /// The loads of `sales` recorded.
     pub fn loads(&self) -> TableLoads {
-        table_loads(&self.ops, &self.ops_version().unwrap(), "erp", "sales").unwrap()
+        table_loads(&self.store, &self.version().unwrap(), "erp", "sales").unwrap()
     }
 
-    /// Every row of `ops.loads`.
+    /// Every row of `mergus.loads`.
     pub fn registry(&self) -> RecordBatch {
-        self.ops.latest("loads")
+        self.store.latest(LOADS)
     }
 }
 

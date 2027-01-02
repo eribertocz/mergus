@@ -12,8 +12,12 @@ cli-row = { $parts }
 cli-none = ninguno
 cli-never = nunca
 cli-copy-whole = La copia en { $directory } está completa y se puede leer.
-cli-ran = run: { $computed } calculados, { $skipped } omitidos; no se publicó nada, los resultados quedan como candidatos en work
+cli-ran = run: { $computed } calculados, { $skipped } omitidos; no se publicó nada, los resultados se guardan para la próxima ejecución
+cli-ran-unchanged = run: 0 calculados, { $skipped } omitidos; no cambió nada, no se escribió nada
 cli-ran-published = run: { $computed } calculados, { $skipped } omitidos; se publicó el manifiesto { $manifest }
+cli-loaded = load: se cargó { $tables }
+cli-would-load = load: se cargaría { $tables }; no se cambió nada
+cli-loaded-none = load: el proyecto no tiene tablas que cargar
 cli-promoted = promote: el manifiesto { $source } de `{ $environment }` es ahora el manifiesto { $manifest } de `prod`, que apunta a { $tables } tablas
 cli-would-promote = promote: `prod` apuntaría a las { $tables } tablas del manifiesto { $source } de `{ $environment }`; no se cambió nada
 cli-audit-entries = auditoría: { $count ->
@@ -92,11 +96,6 @@ cli-load-rows = carga { $run_id }, { $rows } filas
 cli-load-finished-rows = carga { $run_id } terminada { $finished_at }, { $rows } filas
 cli-note = ({ $note })
 cli-selected = { $model }: { $reasons }
-cli-parameter = { $name } { $data_type }{ $what } ({ $origin }); { $read_by }
-cli-parameter-value = {" "}= { $value }
-cli-parameter-about = : { $what }
-cli-parameter-unread = ningún modelo lo lee
-cli-parameter-read = lo leen { $models }
 cli-plan = plan { $id }: { $file }
 cli-plan-extracted-first = { $model }: una ejecución extrae antes sus orígenes y puede calcularlo
 cli-plan-stale = aguas arriba desactualizado: { $model }; inclúyelo con `{ $include }`
@@ -106,6 +105,11 @@ cli-preview = modelo `{ $model }`, paso `{ $step }`: { $rows } { $rows ->
     [one] fila
    *[other] filas
   }
+cli-preview-at = sobre la versión { $number } del almacén, de { $at }
+cli-version = { $number }  { $at }  { $reason }  por { $by }, ejecución { $run }
+cli-version-elsewhere = { $number }  { $at }  escrita por otro programa
+cli-version-elsewhere-by = { $number }  { $at }  escrita por otro programa, por { $by }
+cli-versions-none = Ninguna versión del almacén.
 cli-preview-no-row = no se muestra ninguna fila después de { $offset }
 cli-preview-rows = filas { $first } a { $last }
 cli-schedule-trigger = disparador { $name } ({ $kind }): próximo { $next }, última activación { $last }
@@ -118,9 +122,24 @@ cli-schedule-failed-runs = ejecuciones fallidas: { $count }
 cli-schedule-lease = reserva: ejecución { $run_id } de `{ $command }` en `{ $host }` hasta { $until }
 cli-schedule-run = ejecución en curso: { $run_id }
 cli-schedule-pending = pendiente desde { $since }: { $reasons }
+cli-schedule-pending-loads = cargas pendientes: { $names }
 cli-schedule-retry = reintento a las { $at }, quedan { $left }
 cli-health = { $state }
+cli-older = `{ $table }` es del { $date }
+cli-missing = raw no está completo: `{ $table }` { $days ->
+    [0] falla desde hoy
+    [one] falla desde hace 1 día
+   *[other] falla desde hace { $days } días
+    }
+cli-missing-code = raw no está completo: `{ $table }` { $days ->
+    [0] falla desde hoy
+    [one] falla desde hace 1 día
+   *[other] falla desde hace { $days } días
+    } ({ $code })
+cli-raw-of = los informes muestran los datos del { $date }
+cli-plan-unchanged = nada cambió: no hay ningún modelo por calcular
 cli-why-decision = decisión: { $decision }
+cli-why-unchanged = nada cambió: su resultado es el de sus entradas y su código
 cli-why-run = ejecución: { $run_id }
 cli-why-reasons = motivos: { $reasons }
 cli-why-changed = entradas que cambiaron: { $inputs }
@@ -131,3 +150,8 @@ cli-why-fresh = fresh: { $fresh }
 cli-why-age = antigüedad: { $age }
 cli-why-data = datos a: { $at }
 cli-why-source = origen { $source }.{ $table }: cargado { $loaded_at }, marca de avance tras { $watermark }
+cli-catalog-stays = El catálogo de este proyecto ya es de ese tipo.
+cli-former-catalog = El anterior se guarda como { $place }. Mergus no lo lee; bórralo cuando quieras.
+cli-catalog-moved = El proyecto usa el catálogo nuevo. Ejecuta `mergus run` para escribir su lugar en los documentos publicados, y reinicia `mergus schedule` y `mergus ui` si están abiertos.
+cli-store-of-a-server = Cada lector se conecta con su propio usuario: define PGUSER y PGPASSWORD, o usa un archivo de contraseñas.
+cli-table-renamed = `{ $from }` es `{ $to }`

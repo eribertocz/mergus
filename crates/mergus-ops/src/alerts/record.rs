@@ -8,6 +8,7 @@ use super::rows::{text, texts};
 use super::{AlertKind, Check, Incident, Resolved, kind_name, kind_of};
 use crate::error::OpsError;
 use crate::store::OpsStore;
+use crate::tables::{ALERTS, INCIDENTS};
 
 /// The open incidents of an environment: id, kind, model and code.
 const OPEN: SqlText = sql!(
@@ -20,28 +21,6 @@ const OPEN: SqlText = sql!(
 const DURATIONS: SqlText = sql!(
     "SELECT CAST(duration_ms AS VARCHAR) FROM runs WHERE environment = ? \
  AND status = 'succeeded' AND duration_ms IS NOT NULL ORDER BY started_at DESC LIMIT 10"
-);
-
-const INSERT_INCIDENT: SqlText = sql!(
-    "INSERT INTO incidents (incident_id, run_id, code, cause, \
- affected_tables, owner, state, opened_at, resolved_at, environment) \
- VALUES (?, ?, ?, ?, ?, ?, 'open', CAST(? AS TIMESTAMP), NULL, ?)"
-);
-
-const INSERT_ALERT: SqlText = sql!(
-    "INSERT INTO alerts (alert_id, run_id, kind, model, message, \
- recipients, opened_at, resolved_at, environment) \
- VALUES (?, ?, ?, ?, ?, '[]', CAST(? AS TIMESTAMP), NULL, ?)"
-);
-
-const RESOLVE_INCIDENT: SqlText = sql!(
-    "UPDATE incidents SET state = 'resolved', \
- resolved_at = CAST(? AS TIMESTAMP) WHERE incident_id = ? AND state = 'open'"
-);
-
-const RESOLVE_ALERT: SqlText = sql!(
-    "UPDATE alerts SET resolved_at = CAST(? AS TIMESTAMP), \
- recipients = '[]' WHERE alert_id = ?"
 );
 
 /// One open incident: its id and key.
@@ -60,14 +39,7 @@ pub(super) fn record(
     check: &Check<'_>,
     now: &str,
 ) -> Result<(), OpsError> {
-    store.execute(&sql!("BEGIN TRANSACTION"), &[])?;
-    match decisions(store, random, check, now) {
-        Ok(()) => store.execute(&sql!("COMMIT"), &[]).map(|_| ()),
-        Err(error) => {
-            let _ = store.execute(&sql!("ROLLBACK"), &[]);
-            Err(error)
-        }
-    }
+    store.transaction(|store| decisions(store, random, check, now))
 }
 
 /// The statements of [`record`], inside its transaction.
@@ -94,13 +66,23 @@ fn decisions(
             keys.push(key);
         }
     }
+    let resolve_incident = sql!(
+        "UPDATE {table} SET state = 'resolved', \
+     resolved_at = CAST(? AS TIMESTAMP) WHERE incident_id = ? AND state = 'open'",
+        table = store.table(&INCIDENTS)
+    );
+    let resolve_alert = sql!(
+        "UPDATE {table} SET resolved_at = CAST(? AS TIMESTAMP), \
+     recipients = '[]' WHERE alert_id = ?",
+        table = store.table(&ALERTS)
+    );
     for row in &open {
         if resolved
             .iter()
             .any(|resolve| Some(resolve.kind) == row.kind && resolve.model == row.model)
         {
-            store.execute(&RESOLVE_INCIDENT, &[text(now), text(&row.id)])?;
-            store.execute(&RESOLVE_ALERT, &[text(now), text(&row.id)])?;
+            store.execute(&resolve_incident, &[text(now), text(&row.id)])?;
+            store.execute(&resolve_alert, &[text(now), text(&row.id)])?;
         }
     }
     Ok(())
@@ -123,7 +105,7 @@ fn open(store: &mut OpsStore, environment: &str) -> Result<Vec<Open>, OpsError> 
 }
 
 /// What `check` opens and resolves, with `abnormal_duration` decided from its run's
-/// duration and the history of `ops.runs` (MG-REQ-1124.2, MG-REQ-1125.3).
+/// duration and the history of `runs` (MG-REQ-1124.2, MG-REQ-1125.3).
 fn with_duration(
     store: &mut OpsStore,
     check: &Check<'_>,
@@ -171,7 +153,7 @@ fn limit(store: &mut OpsStore, environment: &str) -> Result<Option<i128>, OpsErr
     Ok(limit)
 }
 
-/// Inserts the `ops.incidents` and `ops.alerts` rows of `incident`, opened at `now` by the
+/// Inserts the rows of `incidents` and `alerts` of `incident`, opened at `now` by the
 /// run of `check`, with no recipient yet.
 fn insert(
     store: &mut OpsStore,
@@ -182,9 +164,15 @@ fn insert(
 ) -> Result<(), OpsError> {
     let id = incident_id(random);
     let affected = serde_json::Value::from(incident.affected_tables.clone()).to_string();
+    let insert_incident = sql!(
+        "INSERT INTO {table} (incident_id, run_id, code, cause, \
+     affected_tables, owner, state, opened_at, resolved_at, environment) \
+     VALUES (?, ?, ?, ?, ?, ?, 'open', CAST(? AS TIMESTAMP), NULL, ?)",
+        table = store.table(&INCIDENTS)
+    );
     let owner = incident.owner.as_deref().map_or(SqlValue::Null, text);
     store.execute(
-        &INSERT_INCIDENT,
+        &insert_incident,
         &[
             text(&id),
             text(check.run_id),
@@ -196,9 +184,15 @@ fn insert(
             text(check.environment),
         ],
     )?;
+    let insert_alert = sql!(
+        "INSERT INTO {table} (alert_id, run_id, kind, model, message, \
+     recipients, opened_at, resolved_at, environment) \
+     VALUES (?, ?, ?, ?, ?, '[]', CAST(? AS TIMESTAMP), NULL, ?)",
+        table = store.table(&ALERTS)
+    );
     let model = incident.model().map_or(SqlValue::Null, text);
     store.execute(
-        &INSERT_ALERT,
+        &insert_alert,
         &[
             text(&id),
             text(check.run_id),

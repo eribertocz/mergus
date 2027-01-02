@@ -4,7 +4,8 @@
 use crate::common;
 
 use common::{
-    DAY, FILES, NOW, RUN, database, finalize, finished, query, started, step, strings, temp_root,
+    DAY, FILES, NOW, RUN, clock, database, finalize, finished, query, settings_with, started, step,
+    strings, temp_root,
 };
 use mergus_ops::{
     Journal, LineKind, OpsSettings, OpsStore, Retention, load_incident, recover, rfc3339,
@@ -21,15 +22,15 @@ fn ago(days: i128) -> String {
 }
 
 #[cfg(test)]
-/// Opens the ops database of `settings` again.
-fn reopen(root: &std::path::Path, settings: &OpsSettings) -> OpsStore {
-    OpsStore::open(&database(root), &FILES, settings).unwrap()
+/// Opens the operations of `settings` again.
+fn reopen(settings: &OpsSettings) -> OpsStore {
+    OpsStore::open(&database(), &FILES, settings, &clock()).unwrap()
 }
 
 #[cfg(test)]
 /// A run 40 days ago, with a step, a passed, a failed and a warned test, an open and a resolved
 /// incident, and its log file; loaded as a journal left behind.
-fn old_run(root: &std::path::Path, settings: &OpsSettings) {
+fn old_run(settings: &OpsSettings) {
     let at = ago(40);
     let mut old = Journal::create(&FILES, settings, OLD, None).unwrap();
     old.append(LineKind::Event, &started(OLD, &at)).unwrap();
@@ -44,7 +45,9 @@ fn old_run(root: &std::path::Path, settings: &OpsSettings) {
             "status": status, "failing_rows": null, "measured": null, "recorded_at": at});
         old.append(LineKind::Quality, &row).unwrap();
     }
-    let open = load_incident(OLD, "disk full", &["ops.runs".to_owned()], &at);
+    let failing = json!({"run_id": OLD, "model": "orders", "test": "unique", "row": {"id": 1}});
+    old.append(LineKind::FailingRow, &failing).unwrap();
+    let open = load_incident(OLD, "disk full", &["runs".to_owned()], &at);
     old.append(LineKind::Incident, &open).unwrap();
     let mut resolved = open.clone();
     resolved["incident_id"] = json!("resolved");
@@ -56,19 +59,13 @@ fn old_run(root: &std::path::Path, settings: &OpsSettings) {
         .create_dir_all(settings.log(OLD).parent().unwrap())
         .unwrap();
     FILES.write(&settings.log(OLD), b"{}\n").unwrap();
-    recover(
-        &database(root),
-        &FILES,
-        settings,
-        RUN,
-        Timestamp::from_unix_nanos(NOW),
-    )
-    .unwrap();
+    recover(&database(), &FILES, settings, RUN, &clock()).unwrap();
     // Two summary rows of the whole project: 14 months old, and 12 months old.
-    let mut store = reopen(root, settings);
+    let mut store = reopen(settings);
     let sql = sql!(
-        "INSERT INTO daily_summary VALUES \
-               (CAST(? AS DATE), '*', 1, 1, 1, 1, 0, 0, 0), (CAST(? AS DATE), '*', 1, 1, 1, 1, 0, 0, 0)"
+        "INSERT INTO {into} VALUES \
+               (CAST(? AS DATE), '*', 1, 1, 1, 1, 0, 0, 0), (CAST(? AS DATE), '*', 1, 1, 1, 1, 0, 0, 0)",
+        into = common::table("daily_summary")
     );
     let days = [
         SqlValue::Text(ago(14 * 31)[..10].to_owned()),
@@ -77,11 +74,27 @@ fn old_run(root: &std::path::Path, settings: &OpsSettings) {
     store.execute(&sql, &days).unwrap();
 }
 
+/// The failing rows of a run are detail, which goes with it.
+#[test]
+fn mg_req_1104_failing_rows_expire_with_their_run() {
+    let root = temp_root("retention-failing");
+    let settings = settings_with(&root, Some(&json!({"operations": {}})));
+    old_run(&settings);
+    let failing = || FILES.list_dir(&settings.failing_rows()).unwrap().len();
+    assert_eq!(failing(), 1);
+    let mut journal = Journal::create(&FILES, &settings, RUN, None).unwrap();
+    let start = started(RUN, &ago(0));
+    journal.append(LineKind::Event, &start).unwrap();
+    let now = Timestamp::from_unix_nanos(NOW);
+    let expired = finalize(&settings, journal, &finished(RUN, &ago(0), 0), now);
+    assert_eq!((expired, failing()), (vec![OLD.to_owned()], 0));
+}
+
 #[test]
 fn mg_req_1104_ops_retention_tiers() {
     let root = temp_root("retention");
-    let ops = json!({"ops": {"profile": "local", "location": "ops"}});
-    let settings = OpsSettings::of_project(&root, Some(&ops));
+    let ops = json!({"operations": {}});
+    let settings = settings_with(&root, Some(&ops));
     assert_eq!(settings.retention, Some(Retention::default()));
     assert_eq!(
         Retention::default(),
@@ -90,7 +103,7 @@ fn mg_req_1104_ops_retention_tiers() {
             summary_months: 13
         }
     );
-    old_run(&root, &settings);
+    old_run(&settings);
 
     // A run today: its finalizer applies retention.
     let mut journal = Journal::create(&FILES, &settings, RUN, None).unwrap();
@@ -101,11 +114,11 @@ fn mg_req_1104_ops_retention_tiers() {
         .append(LineKind::Step, &step(RUN, "orders", 1, &ago(0)))
         .unwrap();
     let now = Timestamp::from_unix_nanos(NOW);
-    let expired = finalize(&root, &settings, journal, &finished(RUN, &ago(0), 0), now);
+    let expired = finalize(&settings, journal, &finished(RUN, &ago(0), 0), now);
     assert_eq!(expired, [OLD]);
     assert!(!FILES.exists(&settings.log(OLD)).unwrap());
 
-    let mut store = reopen(&root, &settings);
+    let mut store = reopen(&settings);
     let summary = sql!(
         "SELECT model || ' ' || runs || ' ' || succeeded || ' ' || duration_ms || ' ' \
                    || \"rows\" || ' ' || tests_passed || ' ' || tests_warned || ' ' || tests_failed \
@@ -132,42 +145,35 @@ fn mg_req_1104_ops_retention_tiers() {
 #[cfg(test)]
 /// Leaves the journal of a run of 10 days ago, then finalizes a run today with `settings`;
 /// returns the runs retention removed.
-fn ten_days_later(root: &std::path::Path, settings: &OpsSettings) -> Vec<String> {
+fn ten_days_later(settings: &OpsSettings) -> Vec<String> {
     let mut old = Journal::create(&FILES, settings, OLD, None).unwrap();
     old.append(LineKind::Event, &started(OLD, &ago(10)))
         .unwrap();
     old.append(LineKind::Event, &finished(OLD, &ago(10), 1))
         .unwrap();
     drop(old.close());
-    recover(
-        &database(root),
-        &FILES,
-        settings,
-        RUN,
-        Timestamp::from_unix_nanos(NOW),
-    )
-    .unwrap();
+    recover(&database(), &FILES, settings, RUN, &clock()).unwrap();
     let mut journal = Journal::create(&FILES, settings, RUN, None).unwrap();
     journal
         .append(LineKind::Event, &started(RUN, &ago(0)))
         .unwrap();
     let now = Timestamp::from_unix_nanos(NOW);
-    finalize(root, settings, journal, &finished(RUN, &ago(0), 0), now)
+    finalize(settings, journal, &finished(RUN, &ago(0), 0), now)
 }
 
 #[test]
 fn mg_req_1104_retention_is_configurable() {
     let root = temp_root("retention-keys");
-    let keys = json!({"ops": {"profile": "local", "location": "ops", "detail_days": 7, "summary_months": 2}});
-    let custom = OpsSettings::of_project(&root, Some(&keys));
+    let keys = json!({"operations": {"detail_days": 7, "summary_months": 2}});
+    let custom = settings_with(&root, Some(&keys));
     let expected = Retention {
         detail_days: 7,
         summary_months: 2,
     };
     assert_eq!(custom.retention, Some(expected));
     // A run 10 days ago is detail no longer after 7 days.
-    assert_eq!(ten_days_later(&root, &custom), [OLD]);
-    let mut store = reopen(&root, &custom);
+    assert_eq!(ten_days_later(&custom), [OLD]);
+    let mut store = reopen(&custom);
     let summary = sql!("SELECT model || ' ' || runs || ' ' || succeeded FROM daily_summary");
     assert_eq!(strings(&mut store, &summary), ["* 1 0"]);
 }
@@ -176,12 +182,12 @@ fn mg_req_1104_retention_is_configurable() {
 fn mg_req_1104_invalid_retention_expires_nothing() {
     for value in [json!(0), json!(4000), json!("30"), json!(1.5)] {
         let root = temp_root("retention-invalid");
-        let keys = json!({"ops": {"profile": "local", "location": "ops", "detail_days": value}});
-        let invalid = OpsSettings::of_project(&root, Some(&keys));
+        let keys = json!({"operations": {"detail_days": value}});
+        let invalid = settings_with(&root, Some(&keys));
         assert_eq!(invalid.retention, None, "{value}");
         // The journals are loaded, and nothing is expired or summarized.
-        assert_eq!(ten_days_later(&root, &invalid), Vec::<String>::new());
-        let mut store = reopen(&root, &invalid);
+        assert_eq!(ten_days_later(&invalid), Vec::<String>::new());
+        let mut store = reopen(&invalid);
         assert_eq!(
             strings(&mut store, &sql!("SELECT count(*) FROM runs")),
             ["2"]
@@ -192,6 +198,6 @@ fn mg_req_1104_invalid_retention_expires_nothing() {
         );
     }
     let root = temp_root("retention-invalid");
-    let valid = OpsSettings::of_project(&root, None);
+    let valid = settings_with(&root, None);
     assert_eq!(valid.clone().without_retention().retention, None);
 }

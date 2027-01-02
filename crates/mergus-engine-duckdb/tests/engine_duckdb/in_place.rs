@@ -1,13 +1,13 @@
 //! MG-REQ-0517.1 on the real DuckDB: a segment attaches the sources it reads in place
-//! read-only and reads each table as `raw.<name>`, whatever the name it is attached as.
+//! read-only and reads each table by the name of its view, whatever the name it is attached as.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use arrow::array::{AsArray, RecordBatch};
-use arrow::datatypes::{DataType, Field, Int64Type, Schema};
+use arrow::datatypes::{DataType, Field, Int64Type, Schema, SchemaRef};
 use arrow::ipc::reader::FileReader;
-use mergus_engine_duckdb::{Boundary, EngineError, Segment, Table, Transport, run_segment};
+use mergus_engine_duckdb::{Boundary, EngineError, Segment, Table, Transport, View, run_segment};
 use mergus_ports::real::{RealDatabase, RealFileSystem};
 use mergus_ports::{CancelToken, Database, DatabaseLocation, FileSystem, SqlText, sql};
 
@@ -26,29 +26,26 @@ fn duckdb_file(database: &RealDatabase, path: &Path, create: &SqlText) {
     file.execute(create, &[]).unwrap();
 }
 
-/// The segment of `sql`, reading the files `files` in place as `in_place`, its output an
+/// The segment of `sql`, reading the files `files` in place through `views`, its output an
 /// Arrow IPC file under `dir`.
 #[cfg(test)]
 fn segment(
     dir: &Path,
     sql: &str,
     files: Vec<(String, PathBuf, String)>,
-    in_place: Vec<(String, String, String)>,
+    views: Vec<View>,
 ) -> Segment {
-    let schema = Arc::new(Schema::new(vec![Field::new("id", DataType::Int64, true)]));
     Segment {
         sql: SqlText::external(sql),
-        params: Vec::new(),
-        macros: Vec::new(),
         catalogs: Vec::new(),
         snapshot: None,
         duckdb_files: files,
         postgres: Vec::new(),
-        in_place,
+        views,
         inputs: Vec::new(),
         output: Table {
             name: "ids".to_owned(),
-            schema,
+            schema: ids_schema(),
             boundary: Boundary {
                 transport: Transport::SharedMemory,
                 path: dir.join("ids.arrow"),
@@ -61,6 +58,22 @@ fn segment(
 #[cfg(test)]
 fn file(stem: &str, path: PathBuf) -> (String, PathBuf, String) {
     (stem.to_owned(), path, format!("`{stem}`"))
+}
+
+/// The column `id` of the table at `place`, read as `name`.
+#[cfg(test)]
+fn view(name: &str, place: &[&str]) -> View {
+    let place = place.iter().map(|part| (*part).to_owned());
+    View {
+        name: name.to_owned(),
+        place: place.collect(),
+        columns: ids_schema(),
+    }
+}
+
+#[cfg(test)]
+fn ids_schema() -> SchemaRef {
+    Arc::new(Schema::new(vec![Field::new("id", DataType::Int64, true)]))
 }
 
 #[cfg(test)]
@@ -81,7 +94,7 @@ fn ids(path: &Path) -> Vec<i64> {
 }
 
 #[test]
-fn mg_req_0517_source_read_in_place_as_its_raw_name() {
+fn mg_req_0388_a_table_is_read_by_the_name_of_its_view() {
     let dir = scratch();
     let database = RealDatabase::new(&dir.join("cache"));
     let (erp, lake) = (dir.join("erp.duckdb"), dir.join("lake.duckdb"));
@@ -96,22 +109,25 @@ fn mg_req_0517_source_read_in_place_as_its_raw_name() {
         file("erp", erp.clone()),
         ("lake".to_owned(), lake.clone(), "`lake`".to_owned()),
     ];
-    let in_place = vec![
-        (
-            "erp__sales".to_owned(),
-            "erp".to_owned(),
-            "sales".to_owned(),
-        ),
-        (
-            "seed__codes".to_owned(),
-            "lake".to_owned(),
-            "seed__codes".to_owned(),
-        ),
+    let views = vec![
+        view("sales", &["erp", "sales"]),
+        view("Los códigos", &["lake", "main", "seed__codes"]),
     ];
-    let sql = "SELECT id FROM raw.erp__sales UNION ALL SELECT id FROM raw.seed__codes ORDER BY id";
-    let segment = segment(&dir, sql, files, in_place);
+    let sql = "SELECT id FROM sales UNION ALL SELECT id FROM \"los códigos\" ORDER BY id";
+    let segment = segment(&dir, sql, files, views);
     run_segment(&database, &RealFileSystem, &segment, &CancelToken::new()).unwrap();
     assert_eq!(ids(&dir.join("ids.arrow")), [1, 2, 2, 3]);
+
+    // Of a table, the SQL sees the columns of the view alone.
+    let sql = "SELECT rowid AS id FROM sales";
+    let hidden = self::segment(
+        &dir,
+        sql,
+        vec![file("erp", erp.clone())],
+        vec![view("sales", &["erp", "sales"])],
+    );
+    let error = run_segment(&database, &RealFileSystem, &hidden, &CancelToken::new()).unwrap_err();
+    assert_eq!(error.code(), Some("MG-0708"), "{error}");
 
     // The sources are attached read-only: the session cannot write to them.
     let write = "INSERT INTO erp.sales VALUES (9) RETURNING id";
@@ -141,10 +157,12 @@ fn files_with_the_same_stem_are_attached_under_their_aliases() {
         ("a_east".to_owned(), east, "`east`".to_owned()),
         ("a_west".to_owned(), west, "`west`".to_owned()),
     ];
-    let view = |name: &str, alias: &str| (name.to_owned(), alias.to_owned(), "sales".to_owned());
-    let in_place = vec![view("east__sales", "a_east"), view("west__sales", "a_west")];
-    let sql = "SELECT id FROM raw.east__sales UNION ALL SELECT id FROM raw.west__sales ORDER BY id";
-    let segment = segment(&dir, sql, files, in_place);
+    let views = vec![
+        view("east", &["a_east", "sales"]),
+        view("west", &["a_west", "sales"]),
+    ];
+    let sql = "SELECT id FROM east UNION ALL SELECT id FROM west ORDER BY id";
+    let segment = segment(&dir, sql, files, views);
     run_segment(&database, &RealFileSystem, &segment, &CancelToken::new()).unwrap();
     assert_eq!(ids(&dir.join("ids.arrow")), [1, 2]);
 }
@@ -180,14 +198,16 @@ fn a_catalog_that_cannot_be_attached_is_named_without_its_connection() {
     let database = RealDatabase::new(&cache);
     let mut segment = segment(&dir, "SELECT 1::BIGINT AS id", Vec::new(), Vec::new());
     segment.catalogs = vec![mergus_ports::DuckLakeCatalog {
-        alias: "raw".to_owned(),
+        alias: "mergus_store".to_owned(),
         metadata: "postgres:host=nowhere.invalid password=hunter2".to_owned(),
         data_path: dir.join("data").display().to_string(),
+        encrypted: false,
+        writer: None,
     }];
     let error = run_segment(&database, &RealFileSystem, &segment, &CancelToken::new()).unwrap_err();
     let message = error.to_string();
     assert!(
-        message.starts_with("catalog `raw` cannot be attached read-only: "),
+        message.starts_with("catalog `mergus_store` cannot be attached read-only: "),
         "{message}"
     );
     assert!(!message.contains("hunter2"), "{message}");

@@ -1,5 +1,5 @@
 //! The labels of the columns whose stored names the parse does not give: those of a repeated
-//! name (MG-REQ-0639), and those of a model that is not followed (MG-REQ-1036.2).
+//! name, which DuckDB numbers inside a query, and those of a model that is not followed (MG-REQ-1036.2).
 
 use std::collections::BTreeSet;
 
@@ -9,10 +9,10 @@ use serde_json::{Value, json};
 use super::{RAW, labels, model, set};
 
 /// A raw table without labels, whose columns the parse does not know.
-const SITES: &str = "raw.erp__sites";
+const SITES: &str = "raw.sites";
 
 /// Every column of two tables: either may give the `email` that is stored as `email_1`.
-const BOTH: &str = "SELECT * FROM raw.erp__customers, raw.erp__sites";
+const BOTH: &str = "SELECT * FROM raw.customers, raw.sites";
 
 /// The labels of the last of `models`, each its name, its input, its code and its `pii` option.
 fn last(models: &[(&'static str, &[&str], &str, Value)]) -> TableLabels {
@@ -48,16 +48,16 @@ fn mg_req_1035_a_numbered_column_takes_the_labels_of_its_name() {
         assert_eq!(table.may_number(column), numbered, "{column}");
     }
     // A column its parse names is no numbered one.
-    let named = of("SELECT 1 AS email_1, * FROM raw.erp__customers, raw.erp__sites");
+    let named = of("SELECT 1 AS email_1, * FROM raw.customers, raw.sites");
     assert!(!named.may_number("email_1"));
 }
 
 #[test]
 fn mg_req_1035_a_name_that_one_column_has_is_not_numbered() {
     for sql in [
-        "SELECT * FROM raw.erp__customers",
-        "SELECT email, id, 1 AS n FROM raw.erp__customers",
-        "SELECT * EXCLUDE (email), email FROM raw.erp__customers",
+        "SELECT * FROM raw.customers",
+        "SELECT email, id, 1 AS n FROM raw.customers",
+        "SELECT * EXCLUDE (email), email FROM raw.customers",
     ] {
         let table = of(sql);
         assert_eq!(table.of("email"), set(&[PiiLabel::Pii]), "{sql}");
@@ -91,7 +91,7 @@ fn mg_req_1036_2_the_error_names_the_part_that_is_not_followed() {
         assert_eq!(errors.len(), 1);
         errors[0].message.clone()
     };
-    let position = "SELECT #1 AS doc FROM raw.erp__customers";
+    let position = "SELECT #1 AS doc FROM raw.customers";
     let own = message(&of(position));
     assert!(
         own.to_string()
@@ -109,7 +109,7 @@ fn mg_req_1036_2_the_error_names_the_part_that_is_not_followed() {
         (
             "below",
             &[SITES],
-            "SELECT #1 AS doc FROM raw.erp__sites",
+            "SELECT #1 AS doc FROM raw.sites",
             Value::Null,
         ),
         ("m", &["below"], star, Value::Null),

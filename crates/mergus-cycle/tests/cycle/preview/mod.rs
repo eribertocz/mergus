@@ -10,7 +10,7 @@ use arrow::array::AsArray;
 use mergus_cycle::{StepModels, as_text, salted};
 use mergus_ports::real::RealSqlParser;
 use mergus_ports::{Database, DatabaseLocation, ResultColumn, SqlText, sql};
-use mergus_project::{Publication, ReadModel, WrittenStep, read_sql_steps};
+use mergus_project::{ReadModel, SqlSteps, read_sql_steps};
 
 use crate::run_cycle::fixture::{ERP, database, project, read};
 
@@ -22,7 +22,7 @@ SELECT id FROM numbers
 ), lists(ids) AS (
 SELECT list(id ORDER BY id) FROM base
 ), sums AS (
-WITH mine AS (SELECT max(amount) AS most FROM raw.erp__sales)
+WITH mine AS (SELECT max(amount) AS most FROM sales)
 SELECT list_sum(ids) AS total FROM LISTS, mine
 )
 SELECT total, id FROM sums, base
@@ -30,16 +30,31 @@ SELECT total, id FROM sums, base
 
 /// The model `totals` and its steps.
 #[cfg(test)]
-fn totals() -> (ReadModel, Vec<WrittenStep>) {
+fn totals() -> (ReadModel, SqlSteps) {
     let files = project(&[
-        ("project.toml", "name = \"sales\"\n"),
-        ("sources/erp.toml", ERP),
-        ("models/numbers.sql", "SELECT 1 AS id"),
-        ("models/totals.sql", TOTALS),
+        ("code/project.toml", "name = \"sales\"\n"),
+        ("code/sources/erp.toml", ERP),
+        (
+            "code/models/numbers.model.yaml",
+            "pauta: 1\nname: intermediate.numbers\ncode: {duckdb: numbers.sql}\n\
+             columns: {id: int32}\n",
+        ),
+        ("code/models/numbers.sql", "SELECT 1 AS id"),
+        (
+            "code/sources/sales.model.yaml",
+            "pauta: 1\nname: raw.sales\nexternal: true\ncolumns: {id: int64, amount: int64}\n",
+        ),
+        (
+            "code/models/totals.model.yaml",
+            "pauta: 1\nname: intermediate.totals\n\
+             inputs: {numbers: intermediate.numbers, sales: raw.sales}\n\
+             code: {duckdb: totals.sql}\ncolumns: {total: \"decimal(38,0)\", id: int32}\n",
+        ),
+        ("code/models/totals.sql", TOTALS),
     ]);
     let mut models = read(&files).models;
-    models.retain(|model| model.options.name == "totals");
-    let steps = read_sql_steps("models/totals.sql", TOTALS).unwrap();
+    models.retain(|model| model.options.name == "intermediate.totals");
+    let steps = read_sql_steps(TOTALS).unwrap();
     (models.remove(0), steps)
 }
 
@@ -56,8 +71,7 @@ fn rows(query: &str) -> Vec<String> {
     let mut session = database().connect(&DatabaseLocation::InMemory).unwrap();
     for setup in [
         "CREATE TABLE base AS SELECT unnest([1, 2]) AS id",
-        "CREATE SCHEMA raw",
-        "CREATE TABLE raw.erp__sales AS SELECT 5 AS amount",
+        "CREATE TABLE sales AS SELECT 5 AS amount",
     ] {
         session.execute(&SqlText::external(setup), &[]).unwrap();
     }
@@ -89,11 +103,11 @@ fn mg_req_0680_3_a_step_is_a_model_of_what_it_reads() {
         .map(|step| (step.options.name, step.inputs))
         .collect();
     let expected = [
-        ("base", vec!["numbers"]),
+        ("base", vec!["intermediate.numbers"]),
         ("lists", vec!["base"]),
-        ("sums", vec!["lists", "raw.erp__sales"]),
+        ("sums", vec!["lists", "raw.sales"]),
         // The last step is the result of the model, and is named as it.
-        ("totals", vec!["base", "sums"]),
+        ("intermediate.totals", vec!["base", "sums"]),
     ];
     let expected = expected.map(|(name, inputs)| {
         let inputs = inputs.into_iter().map(str::to_owned).collect();
@@ -105,9 +119,50 @@ fn mg_req_0680_3_a_step_is_a_model_of_what_it_reads() {
     let base = step(&split, 0);
     assert_eq!(base.code, "SELECT id FROM numbers");
     assert_eq!(base.options.path, model.options.path);
-    assert_eq!(base.options.publication, Publication::Intermediate);
+    assert!(!base.options.is_published());
     assert_eq!(rows(&step(&split, 1).code), ["[1, 2]"]);
     assert_ne!(base.definition_code, step(&split, 1).definition_code);
+}
+
+/// The steps of a `WITH` read as DuckDB reads them: one that repeats reads an input of its name in
+/// its first part, a name of its own is not one of outside, and `É` is not `é`.
+#[test]
+fn mg_req_0680_3_a_step_reads_what_duckdb_reads() {
+    let (mut model, _) = totals();
+    let sales = model
+        .declaration
+        .inputs
+        .iter()
+        .find(|it| it.local == "sales");
+    let mut other = sales.unwrap().clone();
+    other.local = "é".to_owned();
+    model.declaration.inputs.push(other);
+    let steps = read_sql_steps(
+        "WITH RECURSIVE Numbers AS (\n\
+         SELECT id FROM numbers UNION ALL SELECT id + 1 FROM numbers WHERE id < 3\n\
+         ), plain AS (\nSELECT id FROM numbers\n\
+         ), own AS (\nWITH plain AS (SELECT 1 AS id) SELECT id FROM plain\n\
+         ), \"É\" AS (\nSELECT id FROM own\n\
+         )\nSELECT id FROM \"é\"",
+    )
+    .unwrap();
+    let split = StepModels::new(&model, &steps, &RealSqlParser::new()).unwrap();
+    let inputs: Vec<Vec<String>> = (0..5).map(|at| step(&split, at).inputs).collect();
+    assert_eq!(
+        inputs,
+        [
+            vec!["intermediate.numbers"],
+            vec!["Numbers"],
+            vec![],
+            vec!["own"],
+            vec!["raw.sales"],
+        ]
+    );
+    let repeated = step(&split, 0).code;
+    let whole =
+        "WITH numbers AS (SELECT 1 AS id) SELECT * FROM (<step>)".replace("<step>", &repeated);
+    assert_eq!(rows(&whole), ["1", "2", "3"]);
+    assert_eq!(step(&split, 1).code, "SELECT id FROM numbers");
 }
 
 #[test]
@@ -116,7 +171,7 @@ fn mg_req_0680_3_a_held_step_is_written_into_its_readers() {
     let mut split = StepModels::new(&model, &steps, &RealSqlParser::new()).unwrap();
     split.hold(1);
     let sums = step(&split, 2);
-    assert_eq!(sums.inputs, ["base", "raw.erp__sales"]);
+    assert_eq!(sums.inputs, ["base", "raw.sales"]);
     assert_eq!(rows(&sums.code), ["3"]);
     // A step that reads no held one stays as it was.
     assert_eq!(step(&split, 0).code, "SELECT id FROM numbers");
@@ -125,7 +180,7 @@ fn mg_req_0680_3_a_held_step_is_written_into_its_readers() {
     // Held steps are read through one another.
     split.hold(2);
     let last = step(&split, 3);
-    assert_eq!(last.inputs, ["base", "raw.erp__sales"]);
+    assert_eq!(last.inputs, ["base", "raw.sales"]);
     assert_eq!(rows(&last.code), ["3", "3"]);
 }
 

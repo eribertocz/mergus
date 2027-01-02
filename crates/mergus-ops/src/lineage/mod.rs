@@ -15,6 +15,7 @@ use mergus_contracts::{Contract, Told, ValidDocument, validate};
 use mergus_ports::{Database, FileSystem};
 
 use crate::error::OpsError;
+use crate::freshness::RawTable;
 use crate::settings::OpsSettings;
 use crate::store::OpsStore;
 use read::{Reader, raw_version, readings};
@@ -29,14 +30,18 @@ pub enum Direction {
     Downstream,
 }
 
+/// The table of a source that each raw table and the table of its changes hold, by the name of the
+/// raw table in lower case (MG-REQ-0387.2).
+pub type LoadedNames = BTreeMap<String, RawTable>;
+
 /// What `mergus lineage` traces: the current manifest of an environment, its models, and the
 /// model or column the walk starts from.
 #[derive(Clone, Copy, Debug)]
 pub struct Traced<'a> {
     /// The current manifest of the environment.
     pub manifest: &'a MergusManifest,
-    /// The model of each table, by its name; a table it does not name is its own model.
-    pub models: &'a BTreeMap<String, String>,
+    /// The table of a source that each raw table holds.
+    pub loaded: &'a LoadedNames,
     /// The models built by a Polars step (MG-REQ-1122.4).
     pub polars: &'a BTreeSet<String>,
     /// The model the walk starts from.
@@ -48,13 +53,13 @@ pub struct Traced<'a> {
 }
 
 /// The lineage of `traced`, against the ops tables of `settings` (MG-REQ-1122). Without an
-/// ops database, which is then not created, the root has no input and no output. The caller
+/// operations, which is then not created, the root has no input and no output. The caller
 /// checks that the model and the column exist (MG-REQ-1122.1).
 ///
 /// # Errors
 ///
 /// Fails with [`OpsError::File`] when the ops directory cannot be read, with
-/// [`OpsError::Database`] when the ops database cannot be opened or queried, and with
+/// [`OpsError::Database`] when operations cannot be opened or queried, and with
 /// [`OpsError::Journal`] when the document does not match its contract.
 pub fn lineage(
     database: &dyn Database,
@@ -62,8 +67,7 @@ pub fn lineage(
     settings: &OpsSettings,
     traced: &Traced<'_>,
 ) -> Result<ValidDocument, OpsError> {
-    let path = settings.database();
-    let mut store = existing(database, files, settings)?;
+    let mut store = OpsStore::read(database, files, settings)?;
     let readings = match store.as_mut() {
         Some(store) => readings(store, traced.manifest)?,
         None => BTreeMap::new(),
@@ -76,7 +80,7 @@ pub fn lineage(
         raw,
     } = walk.finish();
     if let Some(store) = store.as_mut() {
-        versioned(store, &mut nodes, &raw)?;
+        versioned(store, (&mut nodes, &raw), traced.loaded)?;
     }
     let document = MergusLineage {
         contract: MergusLineage::NAME.to_owned(),
@@ -95,7 +99,7 @@ pub fn lineage(
             .collect(),
     };
     validate(&document).map_err(|error| OpsError::Journal {
-        path: path.display().to_string(),
+        path: settings.place.name(),
         line: 0,
         reason: error.text(),
     })
@@ -103,18 +107,17 @@ pub fn lineage(
 
 /// The raw tables upstream of `model` in the lineage the entries of `manifest` were
 /// published with, at table level, each with the load it read (MG-REQ-1122.3), sorted by
-/// name; `models` gives the model of each table.
+/// name.
 pub(crate) fn raw_upstream(
     store: &mut OpsStore,
-    manifest: &MergusManifest,
-    models: &BTreeMap<String, String>,
+    (manifest, loaded): (&MergusManifest, &LoadedNames),
     model: &str,
 ) -> Result<Vec<Node>, OpsError> {
     let readings = readings(store, manifest)?;
     let polars = BTreeSet::new();
     let traced = Traced {
         manifest,
-        models,
+        loaded,
         polars: &polars,
         model,
         column: None,
@@ -127,40 +130,22 @@ pub(crate) fn raw_upstream(
         .into_iter()
         .filter(|node| node.kind == NodeKind::Raw)
         .collect();
-    versioned(store, &mut nodes, &raw)?;
+    versioned(store, (&mut nodes, &raw), loaded)?;
     Ok(nodes)
 }
 
 /// Gives each raw node of `nodes` the version of its load, that of the run that reads it, as
-/// `raw` gives it by node id.
+/// `raw` gives it by node id, of the table that `loaded` says; one that no source loads has none.
 fn versioned(
     store: &mut OpsStore,
-    nodes: &mut [Node],
-    raw: &BTreeMap<String, Reader>,
+    (nodes, raw): (&mut [Node], &BTreeMap<String, Reader>),
+    loaded: &LoadedNames,
 ) -> Result<(), OpsError> {
     for node in nodes.iter_mut() {
-        if let Some(reader) = raw.get(&node.id) {
-            node.version = raw_version(store, &node.name, reader)?;
+        let table = loaded.get(&node.name.to_lowercase());
+        if let (Some(reader), Some(table)) = (raw.get(&node.id), table) {
+            node.version = raw_version(store, table, reader)?;
         }
     }
     Ok(())
-}
-
-/// The ops database of `settings`, or `None` when it does not exist, which is then not
-/// created.
-pub(crate) fn existing(
-    database: &dyn Database,
-    files: &dyn FileSystem,
-    settings: &OpsSettings,
-) -> Result<Option<OpsStore>, OpsError> {
-    let path = settings.database();
-    let exists = files.exists(&path).map_err(|source| OpsError::File {
-        path: path.display().to_string(),
-        source,
-    })?;
-    if exists {
-        OpsStore::open(database, files, settings).map(Some)
-    } else {
-        Ok(None)
-    }
 }

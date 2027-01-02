@@ -10,7 +10,7 @@ use super::{FolderProposal, FoundTable, ProposedTable};
 use crate::file_options::FileFormat;
 
 impl FolderProposal {
-    /// The file `sources/<name>.toml` that reads the tables from `location`: an ordinary one,
+    /// The file `code/sources/<name>.toml` that reads the tables from `location`: an ordinary one,
     /// that no load groups again.
     #[must_use]
     pub fn source_file(&self, location: &str) -> String {

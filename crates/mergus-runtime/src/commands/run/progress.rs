@@ -33,7 +33,7 @@ fn engines(read: &ReadProject) -> BTreeMap<String, &'static str> {
 }
 
 /// The progress of one run, written to its output.
-pub(super) struct Progress<'o, 'a> {
+pub(crate) struct Progress<'o, 'a> {
     output: &'o mut Output<'a>,
     /// The engine of each model's segment, by model.
     engines: BTreeMap<String, &'static str>,
@@ -46,7 +46,7 @@ pub(super) struct Progress<'o, 'a> {
 
 impl<'o, 'a> Progress<'o, 'a> {
     /// The progress of a run of `read`, written to `output`.
-    pub(super) fn new(output: &'o mut Output<'a>, read: &ReadProject) -> Self {
+    pub(crate) fn new(output: &'o mut Output<'a>, read: &ReadProject) -> Self {
         Self {
             output,
             engines: engines(read),
@@ -83,14 +83,11 @@ fn unwritten(error: CommandError) -> CycleError {
 
 impl RunProgress for Progress<'_, '_> {
     /// Keeps `plan` and its models for the run report (MG-REQ-1106.2, MG-REQ-1106.3).
-    fn planned(&mut self, plan: &Plan, read: &ReadProject) {
+    fn planned(&mut self, plan: &Plan, _: &ReadProject) {
         self.output.planned(|planned| {
             planned.plan_id = Some(plan.plan_id().to_owned());
             planned.models = report::models(plan);
         });
-        if let Some(ops) = self.output.ops() {
-            ops.keep_models(plan, read);
-        }
     }
 
     /// Keeps the gates checked for the run report (MG-REQ-1106.4).

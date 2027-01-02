@@ -78,7 +78,7 @@ fn csv_never_skips_a_row() {
     let error = world.load(&orders).unwrap_err();
     assert_eq!(error.code(), Some("MG-0417"));
     assert!(matches!(&error, FileLoadError::Read(read) if read.to_string().contains("a.csv")));
-    assert!(world.raw.commits() == 0);
+    assert_eq!(world.store.failed_loads(), ["MG-0417"]);
 
     let mut world = World::new("cast");
     world.write("a.csv", b"id,name\n1,x\n");

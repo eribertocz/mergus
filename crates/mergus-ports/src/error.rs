@@ -26,8 +26,13 @@ pub enum PortError {
     /// exists, or it changed since it was read.
     Conflict(String),
     /// DuckDB refused a statement: a parser, catalog or binder error in its text, which the
-    /// user can fix. The message is DuckDB's.
-    Refused(String),
+    /// user can fix.
+    Refused {
+        /// The message of DuckDB.
+        said: String,
+        /// The line of the statement where DuckDB found it, from 1.
+        line: Option<usize>,
+    },
     /// A column type that is not a DuckDB scalar type Mergus writes into DDL.
     UnsupportedType(String),
     /// A DuckDB extension is not in its cache directory and cannot be downloaded from its
@@ -58,11 +63,19 @@ pub enum PortError {
         /// The `sslmode` it sets.
         sslmode: String,
     },
-    /// A DuckLake catalog attached with the `ENCRYPTED` option exists and is not encrypted
-    /// (MG-REQ-0515.3).
-    UnencryptedCatalog {
-        /// The metadata database of the catalog, as attached.
+    /// A DuckLake store that exists is encrypted and the project says that it is not, or the
+    /// other way (MG-REQ-0543.3). Nothing was changed.
+    OtherEncryption {
+        /// The database of the catalog, without its connection.
         catalog: String,
+        /// Whether the store is encrypted.
+        encrypted: bool,
+    },
+    /// Other writers of the same database kept this one from writing, up to the limit of tries
+    /// (MG-REQ-0532.4). Nothing was written.
+    Contended {
+        /// The database's own text.
+        detail: String,
     },
     /// The folder of a DuckLake store was moved or copied without a data file its current version
     /// needs (MG-REQ-0530.3). Nothing was changed.
@@ -151,7 +164,7 @@ impl PortError {
             Self::Undecodable(cause) => cause.message("ports-undecodable"),
             Self::Failed(message) | Self::Unconfined(message) => message.clone(),
             Self::Conflict(target) => message!("ports-conflict", target),
-            Self::Refused(detail) => message!("ports-refused", detail),
+            Self::Refused { said, .. } => message!("ports-refused", detail = said),
             Self::UnsupportedType(name) => {
                 message!("ports-unsupported-type", name)
             }
@@ -190,9 +203,12 @@ impl PortError {
                 connection,
                 sslmode,
             } => message!("ports-unverified-tls", connection, sslmode),
-            Self::UnencryptedCatalog { catalog } => {
-                message!("ports-unencrypted-catalog", catalog)
-            }
+            Self::OtherEncryption {
+                catalog,
+                encrypted: true,
+            } => message!("ports-encrypted-catalog", catalog),
+            Self::OtherEncryption { catalog, .. } => message!("ports-unencrypted-catalog", catalog),
+            Self::Contended { detail } => message!("ports-contended", detail),
             Self::MovedWithoutData { file, folder } => {
                 message!("ports-moved-without-data", file, folder)
             }
@@ -214,6 +230,8 @@ impl PortError {
     pub fn code(&self) -> Option<&'static str> {
         match self {
             Self::SessionParameterSet { .. } => Some("MG-0410"),
+            Self::OtherEncryption { .. } => Some("MG-0512"),
+            Self::Contended { .. } => Some("MG-0515"),
             Self::UnverifiedTls { .. } => Some("MG-1013"),
             Self::ExtensionRejected { .. } => Some("MG-1014"),
             Self::LockRefused { .. } => Some("MG-0103"),
@@ -243,9 +261,10 @@ impl PortError {
             | Self::Unconfined(_)
             | Self::Failed(_)
             | Self::Conflict(_)
-            | Self::Refused(_)
+            | Self::Refused { .. }
             | Self::UnsupportedType(_)
-            | Self::UnencryptedCatalog { .. }
+            | Self::OtherEncryption { .. }
+            | Self::Contended { .. }
             | Self::OtherDataPath { .. }
             | Self::PythonSyntax { .. }
             | Self::Cancelled => None,
@@ -274,5 +293,28 @@ fn timed_out(place: &Place, after: Option<Duration>) -> Message {
         Some(after) => place
             .message("ports-stopped")
             .with("after", format!("{after:?}")),
+    }
+}
+
+/// What DuckDB says in `text`, without the lines that show the statement, and the line of the
+/// statement that it names, from 1.
+#[must_use]
+pub fn said_of(text: &str) -> (&str, Option<usize>) {
+    let (said, place) = text.split_once("\n\nLINE ").unwrap_or((text, ""));
+    let line = place.split_once(':').map(|(line, _)| line.parse().ok());
+    (said, line.flatten())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::said_of;
+
+    #[test]
+    fn mg_req_0604_what_duckdb_says_names_its_line() {
+        let said = "Binder Error: no column\nCandidates: \"id\"\n\nLINE 12: SELECT x\n   ^";
+        let words = "Binder Error: no column\nCandidates: \"id\"";
+        assert_eq!(said_of(said), (words, Some(12)));
+        assert_eq!(said_of(words), (words, None));
+        assert_eq!(said_of("Error\n\nLINE here: x"), ("Error", None));
     }
 }

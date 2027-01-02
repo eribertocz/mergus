@@ -9,9 +9,11 @@ use super::Output;
 use crate::Message;
 use crate::commands::diagnostic::Resolved;
 use crate::commands::error::CommandError;
+use crate::commands::exit;
 
 impl Output<'_> {
-    /// Reports `diagnostic` and returns the exit code it calls for.
+    /// Reports `diagnostic` and returns the exit code it calls for: a warning calls for none,
+    /// whatever its code is when it stops a run (MG-REQ-0754.1).
     pub(crate) fn diagnostic(&mut self, diagnostic: &Diagnostic) -> Result<u8, CommandError> {
         let diagnostic = &self.shown(diagnostic);
         let resolved = Resolved::of(diagnostic)?;
@@ -35,6 +37,7 @@ impl Output<'_> {
                 })
             });
             event.hint = Some(resolved.hint(Language::English));
+            event.rule.clone_from(&diagnostic.rule);
             event.next = (!diagnostic.next.is_empty()).then(|| diagnostic.next.clone());
             // MG-REQ-1320.1: only `--lang` changes them, and only for who asked.
             let shown = self.language.map(|language| MergusEvents {
@@ -46,7 +49,11 @@ impl Output<'_> {
         }
         self.listener.hear(Message::Diagnostic(&resolved))?;
         self.diagnostics.push(diagnostic.clone());
-        Ok(resolved.exit_code)
+        Ok(if diagnostic.warning {
+            exit::SUCCESS
+        } else {
+            resolved.exit_code
+        })
     }
 }
 

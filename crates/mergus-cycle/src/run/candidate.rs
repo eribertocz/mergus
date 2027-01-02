@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use arrow::ipc::reader::FileReader;
 use mergus_plan::Plan;
 use mergus_ports::{FileSystem, PortError};
-use mergus_publish::{CANDIDATES, RESULT, work_path};
+use mergus_publish::{CANDIDATES, RESULT};
 
 use super::RunError;
 use super::checksum;
@@ -16,8 +16,8 @@ use super::owners::newest;
 use super::work_zone::remove_entry;
 
 /// The folder of the results kept by `mergus preview`, one folder per model previewed, relative
-/// to the project root (MG-REQ-0680.3). No run reads or deletes them.
-pub const PREVIEWS: &str = ".mergus/work/previews";
+/// to the work folder (MG-REQ-0680.3). No run reads or deletes them.
+pub const PREVIEWS: &str = "previews";
 
 /// The last file of a candidate: it exists only once the candidate is complete.
 pub const COMPLETE: &str = "complete.json";
@@ -32,30 +32,30 @@ const RESULT_TEMPORARY: &str = "result.arrow.tmp";
 /// (MG-REQ-0705.1).
 const STAGED: &str = "candidates";
 
-/// The candidates of the project at `root`, and those the run of `scratch` is writing.
+/// The candidates of the work folder `work`, and those the run of `scratch` is writing.
 pub(crate) struct Candidates<'a> {
     pub(super) files: &'a dyn FileSystem,
-    pub(super) root: &'a Path,
+    pub(super) work: &'a Path,
     dir: PathBuf,
     staged: PathBuf,
 }
 
 impl<'a> Candidates<'a> {
-    /// The candidates of the project at `root`, read and written through `files`; the run of
+    /// The candidates of the work folder `work`, read and written through `files`; the run of
     /// the scratch directory `scratch` writes its own under it, until they are complete.
-    pub(crate) fn new(files: &'a dyn FileSystem, root: &'a Path, scratch: &Path) -> Self {
-        Self::at((files, root), scratch, work_path(root, CANDIDATES))
+    pub(crate) fn new(files: &'a dyn FileSystem, work: &'a Path, scratch: &Path) -> Self {
+        Self::at((files, work), scratch, work.join(CANDIDATES))
     }
 
-    /// The results kept in the directory `dir` of the project at `root` as candidates are.
+    /// The results kept in the directory `dir` of the work folder `work` as candidates are.
     pub(crate) fn at(
-        (files, root): (&'a dyn FileSystem, &'a Path),
+        (files, work): (&'a dyn FileSystem, &'a Path),
         scratch: &Path,
         dir: PathBuf,
     ) -> Self {
         Self {
             files,
-            root,
+            work,
             dir,
             staged: scratch.join(STAGED),
         }
@@ -63,7 +63,7 @@ impl<'a> Candidates<'a> {
 
     pub(super) fn failed(&self, path: &Path) -> impl Fn(PortError) -> RunError + '_ {
         let path = path.to_path_buf();
-        move |error| RunError::work(self.root, &path, &error)
+        move |error| RunError::work(&path, &error)
     }
 
     /// The directory of the candidate of `fingerprint`.
@@ -106,7 +106,7 @@ impl<'a> Candidates<'a> {
         match checksum::of_file(self.files, &result) {
             Ok(actual) => Ok(actual == recorded),
             Err(PortError::NotFound(_)) => Ok(false),
-            Err(error) => Err(RunError::work(self.root, &result, &error)),
+            Err(error) => Err(RunError::work(&result, &error)),
         }
     }
 
@@ -117,7 +117,7 @@ impl<'a> Candidates<'a> {
         let document = match self.files.read(&complete) {
             Ok(document) => document,
             Err(PortError::NotFound(_)) => return Ok(None),
-            Err(error) => return Err(RunError::work(self.root, &complete, &error)),
+            Err(error) => return Err(RunError::work(&complete, &error)),
         };
         Ok(serde_json::from_slice::<serde_json::Value>(&document)
             .ok()
@@ -134,7 +134,7 @@ impl<'a> Candidates<'a> {
         match self.files.open(&result) {
             Ok(rows) => Ok(FileReader::try_new(rows, None).is_ok()),
             Err(PortError::NotFound(_)) => Ok(false),
-            Err(error) => Err(RunError::work(self.root, &result, &error)),
+            Err(error) => Err(RunError::work(&result, &error)),
         }
     }
 
@@ -256,7 +256,10 @@ impl<'a> Candidates<'a> {
         current: &dyn Fn(&str) -> bool,
         alone: bool,
     ) -> Result<(), RunError> {
-        let path = self.dir.with_extension("json");
+        // The name of a model has dots: the extension is added, and replaces nothing.
+        let mut path = self.dir.clone().into_os_string();
+        path.push(".json");
+        let path = PathBuf::from(path);
         // A record that is missing or broken names nothing: its results are computed again.
         let mut named: BTreeMap<String, String> = self
             .files
@@ -353,7 +356,7 @@ impl<'a> Candidates<'a> {
             match self.files.rename_dir(&staged, &dir) {
                 Ok(()) => return Ok(()),
                 Err(PortError::Conflict(_)) if self.is_complete(fingerprint)? => {}
-                Err(error) => return Err(RunError::work(self.root, &dir, &error)),
+                Err(error) => return Err(RunError::work(&dir, &error)),
             }
         }
         let damaged = self.recorded(fingerprint)?.is_some() && !self.is_verified(fingerprint)?;

@@ -2,7 +2,7 @@
 //! from the data (MG-REQ-0718.2).
 
 use mergus_adapter::{AdapterError, FileSizes, VersionRef};
-use mergus_ports::{DatabaseConnection, SqlValue};
+use mergus_ports::{DatabaseConnection, DuckLakeCatalog, SqlText, SqlValue};
 
 use crate::error::port;
 use crate::snapshots::{self, snapshot_id};
@@ -22,12 +22,17 @@ impl FileSizes for DuckLakeAdapter {
         if !self.exists(version)? {
             return Err(unavailable());
         }
-        file_bytes(self.connection().as_mut(), self.alias_name(), table, id)
+        bytes(
+            self.connection().as_mut(),
+            (self.alias_name(), self.session().tables()),
+            table,
+            id,
+        )
     }
 }
 
 /// Returns the bytes of the data files and the delete files DuckLake lists for `table` at
-/// `snapshot`, in the catalog attached to `connection` as `alias`: a reader of the table
+/// `snapshot`, in `catalog`, attached to `connection`: a reader of the table
 /// reads both. A table the catalog does not hold at `snapshot` counts 0. A reader that attached the
 /// catalog read-only measures it without an adapter.
 ///
@@ -36,20 +41,39 @@ impl FileSizes for DuckLakeAdapter {
 /// Returns [`AdapterError::Storage`] when the metadata cannot be read.
 pub fn file_bytes(
     connection: &mut dyn DatabaseConnection,
-    alias: &str,
+    catalog: &DuckLakeCatalog,
     table: &str,
     snapshot: i64,
 ) -> Result<u64, AdapterError> {
-    let exists = sql::table_exists(alias);
-    let name = SqlValue::Text(table.to_owned());
+    bytes(
+        connection,
+        (&catalog.alias, &catalog.tables()),
+        table,
+        snapshot,
+    )
+}
+
+/// [`file_bytes`] of the catalog attached as `alias`, whose own tables are `tables`.
+fn bytes(
+    connection: &mut dyn DatabaseConnection,
+    (alias, tables): (&str, &SqlText),
+    table: &str,
+    snapshot: i64,
+) -> Result<u64, AdapterError> {
+    let exists = sql::table_exists(tables);
+    let (schema, name) = sql::parts(table);
+    let [schema, name] = [schema, name].map(|part| SqlValue::Text(part.to_owned()));
     let at = SqlValue::Integer(snapshot);
     let found = connection
-        .query_arrow(&exists, &[name.clone(), at.clone(), at.clone()])
+        .query_arrow(
+            &exists,
+            &[schema.clone(), name.clone(), at.clone(), at.clone()],
+        )
         .map_err(port)?;
     if snapshots::single_int(&found, &exists)?.unwrap_or(0) == 0 {
         return Ok(0);
     }
-    let params = [SqlValue::Text(alias.to_owned()), name, at];
+    let params = [SqlValue::Text(alias.to_owned()), name, at, schema];
     let rows = connection
         .query_arrow(&sql::FILE_BYTES, &params)
         .map_err(port)?;

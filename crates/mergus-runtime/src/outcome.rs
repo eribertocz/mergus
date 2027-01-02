@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use mergus_command::Help;
 use mergus_contracts::generated::mergus_events_v1::{
-    CommandResult, Planned, SecretReference, Step,
+    CommandResult, Loaded, Planned, SecretReference, Step, StoreOpen,
 };
 use mergus_contracts::generated::mergus_plan_v1::Stale;
 use mergus_contracts::{Text, ValidDocument};
@@ -29,8 +29,16 @@ pub enum Outcome {
     /// `mergus_audit_at`, `mergus_diff`, `mergus_rollback`, `mergus_run_status`,
     /// `mergus_schedule`, `mergus_ui` or `mergus_cli`.
     Document(ValidDocument),
-    /// The version of Mergus, which `--version` alone asks for (MG-REQ-1354.1).
-    Version(&'static str),
+    /// The version of Mergus, which `--version` alone asks for (MG-REQ-1354.1), and that of Pauta
+    /// that it follows (MG-REQ-0600.1).
+    Version {
+        /// That of Mergus.
+        mergus: &'static str,
+        /// That of the format of the declarations.
+        pauta: u32,
+        /// The commit of Pauta that says what they mean.
+        pauta_commit: &'static str,
+    },
     /// What the words `--help` or `-h` ask for (MG-REQ-1356): the arguments of a command, or the
     /// list of the commands.
     Help(Help),
@@ -66,6 +74,8 @@ pub enum Outcome {
         /// The manifest it published; `None` when the results stay as candidates in work.
         manifest_id: Option<String>,
     },
+    /// The tables of raw that `load` loaded, or with `--dry-run` would (MG-REQ-0756.2).
+    Loaded(Loaded),
     /// The manifest `promote` moved `prod` to (MG-REQ-1222.4).
     Promoted {
         /// The environment whose tables `prod` points to now.
@@ -104,6 +114,24 @@ pub enum Outcome {
         /// The directory of the copy.
         directory: PathBuf,
     },
+    /// What `catalog move` copied, or with `--dry-run` would (MG-REQ-0535).
+    CatalogMoved {
+        /// From where to where, and what.
+        lines: Vec<Text>,
+        /// Where the former catalog and operations are kept; `None` when nothing was moved.
+        kept: Option<Vec<String>>,
+    },
+    /// The catalog `catalog move` was asked for is the one of the project.
+    CatalogStays,
+    /// What `mv` changed, or with `--dry-run` would (MG-REQ-0387.4, MG-REQ-0390).
+    TableRenamed {
+        /// The lines that change, and the rows copied.
+        lines: Vec<Text>,
+        /// The former and the new name, once it is renamed.
+        renamed: Option<(String, String)>,
+    },
+    /// How other programs open the store (MG-REQ-0544.4).
+    StoreOpens(StoreOpen),
     /// The `ceyx.ui_manifest` document of the pieces of the interface, whose API is where
     /// `ui --manifest` was told (MG-REQ-1440).
     Pieces(Value),

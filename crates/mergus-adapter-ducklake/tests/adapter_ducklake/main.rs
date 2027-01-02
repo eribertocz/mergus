@@ -5,11 +5,18 @@ mod ducklake;
 mod file_sizes;
 mod intermediate;
 mod latest;
+#[cfg(test)]
+mod named;
+mod nested;
 mod real;
 mod restore;
 mod row_forms;
 #[cfg(test)]
 #[path = "../../../mergus-ports/tests/scratch/mod.rs"]
 mod scratch;
+mod stores;
 mod streaming;
-mod zones;
+#[cfg(test)]
+mod transaction;
+#[cfg(test)]
+mod versions;

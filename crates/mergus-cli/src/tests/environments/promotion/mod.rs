@@ -7,19 +7,21 @@ mod promote;
 mod rollback;
 mod store;
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Mutex;
 
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
 use mergus_ports::real::RealDatabase;
 use mergus_ports::{
-    FileSystem, PortError, Process, ProcessCommand, ProcessOutput, quote_integer, sql,
+    Database, FileSystem, Keychain, PortError, Process, ProcessCommand, ProcessOutput,
+    PythonInstaller, quote_integer, sql,
 };
-use mergus_sim::{SimFileSystem, SimRandom};
+use mergus_runtime::Person;
+use mergus_sim::{SimFileSystem, SimKeychain, SimPythonInstaller, SimRandom};
 use serde_json::Value;
 
 use super::super::publish::{FakeMenura, lake};
-use super::super::{Outcome, ROOT, Setup};
+use super::super::{NoInput, OPS_DATABASE, Outcome, ROOT, Setup};
 use super::{forget_candidates, manifest_of, with_staging, write};
 
 /// The commit of the first `prod` run, on `main`.
@@ -95,7 +97,7 @@ impl Git {
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
         match args.as_slice() {
             ["status", "--porcelain", "--", "."] if repository.dirty => {
-                answer(0, " M models/x.sql\n")
+                answer(0, " M code/models/x.sql\n")
             }
             ["status", "--porcelain", "--", "."] => answer(0, ""),
             ["rev-parse", "--verify", "HEAD"] => answer(0, &format!("{head}\n")),
@@ -143,9 +145,8 @@ impl Process for Git {
     }
 }
 
-/// A project whose `staging` writes to the `prod` store, its real gold and DuckDB, and `git`.
+/// A project whose `staging` writes to the `prod` store, its real DuckDB, and `git`.
 pub(super) struct World {
-    pub(super) gold: PathBuf,
     database: RealDatabase,
     pub(super) files: SimFileSystem,
     pub(super) git: Git,
@@ -162,7 +163,6 @@ impl World {
         let (gold, database) = lake(test)?;
         let files = shared(&gold);
         Some(Self {
-            gold,
             database,
             files,
             git: Git::on_main(),
@@ -191,11 +191,23 @@ impl World {
         &self,
         seed: u64,
         args: &[&str],
-        (typed, terminal): (Option<&str>, bool),
+        input: (Option<&str>, bool),
         cancel: mergus_ports::CancelToken,
     ) -> Outcome {
+        self.recorded(seed, args, input, cancel, &*OPS_DATABASE)
+    }
+
+    /// [`World::on`] with the operations `ops`.
+    pub(super) fn recorded(
+        &self,
+        seed: u64,
+        args: &[&str],
+        (typed, terminal): (Option<&str>, bool),
+        cancel: mergus_ports::CancelToken,
+        ops: &dyn Database,
+    ) -> Outcome {
         let random = SimRandom::new(seed);
-        Setup {
+        let setup = Setup {
             files: &self.files,
             cwd: ROOT,
             args,
@@ -204,8 +216,14 @@ impl World {
             seed,
             terminal,
             input: typed,
-        }
-        .run_with_process(&self.database, &self.git, cancel)
+        };
+        let person = (
+            &SimKeychain::new() as &dyn Keychain,
+            &NoInput as &dyn Person,
+        );
+        let python = SimPythonInstaller::new(&self.files);
+        let children = (&self.git as &dyn Process, &python as &dyn PythonInstaller);
+        setup.run_all_ports(None, person, Some(&self.database), cancel, children, ops)
     }
 
     /// [`World::run`], which must succeed.
@@ -217,7 +235,7 @@ impl World {
 
     /// The current manifest of `environment`, which must exist.
     pub(super) fn manifest(&self, environment: &str) -> MergusManifest {
-        manifest_of(&self.files, &self.gold, environment).expect("a current manifest")
+        manifest_of(&self.files, environment).expect("a current manifest")
     }
 
     /// `big_orders` reads ids above `threshold`, then `environment` runs, with `seed`.
@@ -232,11 +250,11 @@ impl World {
 /// the environment `dev`, whose gold is its own.
 fn shared(gold: &Path) -> SimFileSystem {
     let files = with_staging(gold, gold);
-    let path = Path::new(ROOT).join("project.toml");
+    let path = Path::new(ROOT).join("code/project.toml");
     let mut toml = String::from_utf8(files.read(&path).unwrap()).unwrap();
     toml.push_str(&format!(
-        "[environments.dev]\ngold = {{ profile = \"local\", location = \"{}\" }}\n",
-        gold.join("dev").display().to_string().replace('\\', "/")
+        "[environments.dev]\n[cache]\nlocation = \"{}\"\n",
+        gold.join("cache").display().to_string().replace('\\', "/")
     ));
     files.write(&path, toml.as_bytes()).unwrap();
     files
@@ -249,5 +267,9 @@ pub(super) fn change_big_orders(files: &SimFileSystem, threshold: u8) {
         "SELECT id FROM orders WHERE id > {threshold}",
         threshold = quote_integer(threshold.into())
     );
-    write(files, "models/gold/sales/big_orders.sql", query.as_str());
+    write(
+        files,
+        "code/models/gold/sales/big_orders.sql",
+        query.as_str(),
+    );
 }

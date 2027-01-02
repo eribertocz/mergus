@@ -1,3 +1,4 @@
+// size: one harness: every simulated port of the binary and the projects its tests share
 //! Tests of the binary, run on the simulated ports of `mergus-sim`.
 
 mod alerts;
@@ -28,7 +29,6 @@ mod lost_metrics;
 mod once;
 mod ops;
 mod ops_failures;
-mod partition_by;
 mod plan;
 mod plan_reads;
 mod preview;
@@ -51,30 +51,66 @@ mod settings;
 mod sources;
 mod stage6_errors;
 mod storage;
-mod summaries;
 mod typing;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
-use mergus_ports::real::RealDatabase;
-use mergus_ports::{Database, FileSystem, Keychain, PythonInstaller, Random, Timestamp};
+use mergus_catalog::CatalogStore;
+use mergus_ports::real::{RealDatabase, RealEnvironment, RealFileSystem};
+use mergus_ports::{
+    Database, Environment as _, FileSystem, Keychain, PythonInstaller, Random, Timestamp,
+    quote_identifier, sql,
+};
 use mergus_sim::{
-    ClockFaults, SimClock, SimEnvironment, SimFileSystem, SimKeychain, SimPythonInstaller,
-    SimRandom,
+    ClockFaults, SeenDatabase, SimClock, SimEnvironment, SimFileSystem, SimKeychain, SimOperations,
+    SimPythonInstaller, SimRandom, WrittenModel,
 };
 use serde_json::Value;
 
 use mergus_runtime::{Call, Person, Ports};
 
 use crate::run::run;
-pub(crate) use typing::{MemoryOps, NoInput, NoNetwork};
+pub(crate) use typing::{NoInput, NoNetwork};
 
 /// The root of the simulated project.
 pub(crate) const ROOT: &str = "/work/sales";
 
 /// The user cache directory of every simulated run.
 pub(crate) const CACHE_DIR: &str = "/home/ana/.cache";
+
+/// The place `part` has in the work folder of the project at [`ROOT`] (MG-REQ-0540.1).
+pub(crate) fn work(part: &str) -> PathBuf {
+    let cache = Path::new(CACHE_DIR).join("mergus");
+    let folder = mergus_project::work_folder(&cache, Path::new(ROOT));
+    let parts = part.split('/').filter(|part| !part.is_empty());
+    parts.fold(folder, |path, part| path.join(part))
+}
+
+/// [`work`] as messages show it.
+pub(crate) fn worked(part: &str) -> String {
+    work(part).display().to_string()
+}
+
+/// The published documents of the project at [`ROOT`] (MG-REQ-0538.4).
+pub(crate) fn store_of(files: &dyn FileSystem) -> CatalogStore<'_> {
+    CatalogStore::local(files, &Path::new(ROOT).join("mergus/published"))
+}
+
+/// Checks that a command left nothing: neither in the project nor in its work folder.
+pub(crate) fn nothing_kept(files: &dyn FileSystem) {
+    for place in [work(""), Path::new(ROOT).join("mergus")] {
+        assert!(!files.exists(&place).unwrap(), "{}", place.display());
+    }
+}
+
+/// Checks that a run stopped before it executed: nothing is computed nor published.
+pub(crate) fn nothing_executed(files: &dyn FileSystem) {
+    let manifests = Path::new(ROOT).join("mergus/published/catalog/manifests");
+    for place in [work("candidates"), work("runs"), manifests] {
+        assert!(!files.exists(&place).unwrap(), "{}", place.display());
+    }
+}
 
 /// The wall-clock time the simulated clock starts at: 2026-11-22T23:15:14.123456Z, rounded
 /// down.
@@ -87,11 +123,17 @@ static SQL_PARSER: LazyLock<once::Counting> = LazyLock::new(once::Counting::new)
 /// The children of every simulated run: none is queued, and its process id is 4242.
 static SPAWNER: LazyLock<mergus_sim::SimSpawner> = LazyLock::new(mergus_sim::SimSpawner::default);
 
-/// The ops database of every simulated run.
-static OPS_DATABASE: LazyLock<MemoryOps> =
-    LazyLock::new(|| MemoryOps(RealDatabase::new(Path::new(""))));
+/// The operations of every simulated run, forgotten when it ends.
+static OPS_DATABASE: LazyLock<SimOperations> =
+    LazyLock::new(|| SimOperations::in_memory(Box::new(extended())));
 
-/// A valid `project.toml`.
+/// The real DuckDB with the extensions of the user cache, which operations in SQLite needs.
+pub(crate) fn extended() -> RealDatabase {
+    let cache = RealEnvironment.cache_dir();
+    RealDatabase::new(&cache.unwrap_or_else(|| PathBuf::from("/nonexistent")))
+}
+
+/// A valid `code/project.toml`.
 pub(crate) const PROJECT: &str = "name = \"sales\"\n";
 
 /// What one run of the binary printed and returned.
@@ -129,6 +171,22 @@ pub(crate) fn project(entries: &[(&str, &str)]) -> SimFileSystem {
         files.create_dir_all(path.parent().unwrap()).unwrap();
         files.write(&path, contents.as_bytes()).unwrap();
     }
+    files
+}
+
+/// `files`, whose store is in a folder of the real file system, where DuckLake writes: a run keeps
+/// the tables of `intermediate` there.
+pub(crate) fn storing(files: SimFileSystem) -> SimFileSystem {
+    let base = RealEnvironment.cache_dir().unwrap();
+    let store = publish::scratch::new_in(base.join("mergus-tests"), "store");
+    RealFileSystem.create_dir_all(&store.join("data")).unwrap();
+    let path = Path::new(ROOT).join("code/project.toml");
+    let mut toml = String::from_utf8(files.read(&path).unwrap()).unwrap();
+    let store = store.display().to_string().replace('\\', "/");
+    for part in ["[warehouse]\nlocation = \"", &store, "\"\n"] {
+        toml.push_str(part);
+    }
+    files.write(&path, toml.as_bytes()).unwrap();
     files
 }
 
@@ -212,7 +270,7 @@ impl Setup<'_> {
         self.run_ports(config_dir, keychain, stdin, database, cancel, &process)
     }
 
-    /// Runs the binary on simulated ports and `database`, whose ops database is `ops`.
+    /// Runs the binary on simulated ports and `database`, whose operations is `ops`.
     pub(crate) fn run_with_ops_and_database(
         &self,
         ops: &dyn Database,
@@ -267,6 +325,8 @@ impl Setup<'_> {
             Timestamp::from_unix_nanos(START),
             ClockFaults::default(),
         );
+        let ops = SeenDatabase::new(ops, self.files);
+        let database = database.map(|database| SeenDatabase::new(database, self.files));
         let person = typing::Console::new(self.input, self.terminal, stdin);
         let ports = Ports {
             environment: &environment,
@@ -275,12 +335,12 @@ impl Setup<'_> {
             random: self.random,
             sql_parser: &*SQL_PARSER,
             keychain,
-            database,
+            database: database.as_ref().map(|database| database as &dyn Database),
             spawner: &*SPAWNER,
             python,
             process,
             witness: None,
-            ops_database: Some(ops),
+            ops_database: Some(&ops),
             network: &NoNetwork,
         };
         let call = Call {
@@ -336,6 +396,15 @@ pub(crate) fn mergus_in(
     .run()
 }
 
+/// Writes the files of each of `models` in the project of `files`.
+pub(crate) fn declare(files: &SimFileSystem, models: &[WrittenModel]) {
+    for (path, text) in models.iter().flat_map(WrittenModel::files) {
+        let path = Path::new(ROOT).join(path);
+        files.create_dir_all(path.parent().unwrap()).unwrap();
+        files.write(&path, text.as_bytes()).unwrap();
+    }
+}
+
 /// The text of the file at `path`, relative to [`ROOT`], or `None` when it does not exist.
 pub(crate) fn text(files: &dyn FileSystem, path: &str) -> Option<String> {
     files
@@ -349,51 +418,53 @@ pub(crate) fn exists(files: &dyn FileSystem, path: &str) -> bool {
     files.exists(&Path::new(ROOT).join(path)).unwrap()
 }
 
-/// A project with an invalid model name and an unknown key of `project.toml`.
+/// A project with an invalid model name and an unknown key of `code/project.toml`.
 pub(crate) fn broken() -> SimFileSystem {
     project(&[
-        ("project.toml", "name = \"sales\"\nnmae = \"x\"\n"),
-        ("models/Orders.sql", "select 1"),
+        ("code/project.toml", "name = \"sales\"\nnmae = \"x\"\n"),
+        ("code/models/Orders.sql", "select 1"),
     ])
 }
 
-/// A valid project of four `.sql` models reading two sources:
-/// `stg_orders` and `stg_customers` (tag `staging`) read `erp` and `crm`; `fact_sales` (tag
-/// `finance`) reads both; `dim_customer` reads `stg_customers`.
+/// A valid project of four models in SQL reading two sources:
+/// `intermediate.stg_orders` and `intermediate.stg_customers` (tag `staging`) read `erp` and
+/// `crm`; `gold.sales.fact_sales` (tag `finance`) reads both; `gold.sales.dim_customer` reads
+/// `stg_customers`.
 pub(crate) fn shop() -> SimFileSystem {
-    project(&[
-        ("project.toml", PROJECT),
+    let files = project(&[
+        ("code/project.toml", PROJECT),
         (
-            "sources/erp.toml",
+            "code/sources/erp.toml",
             "kind = \"database\"\nengine = \"postgresql\"\nconnection = { secret = \"erp\" }\n[tables.orders]\n",
         ),
         (
-            "sources/crm.toml",
+            "code/sources/crm.toml",
             "kind = \"database\"\nengine = \"postgresql\"\nconnection = { secret = \"crm\" }\n[tables.customers]\n",
         ),
-        (
-            "models/staging/mergus.toml",
-            "[all]\ntags = [\"staging\"]\n",
-        ),
-        (
-            "models/staging/stg_orders.sql",
-            "select * from raw.erp__orders\n",
-        ),
-        (
-            "models/staging/stg_customers.sql",
-            "select * from raw.crm__customers\n",
-        ),
-        (
-            "models/gold/sales/mergus.toml",
-            "[fact_sales]\ntags = [\"finance\"]\n",
-        ),
-        (
-            "models/gold/sales/fact_sales.sql",
-            "select o.id from stg_orders o join stg_customers c on o.id = c.id\n",
-        ),
-        (
-            "models/gold/sales/dim_customer.sql",
-            "select * from stg_customers\n",
-        ),
-    ])
+    ]);
+    let id = ["id: int64"];
+    let stg = |name: &str, table: &str| {
+        let sql = sql!("select id from {table}\n", table = quote_identifier(table));
+        WrittenModel::sql(name, &[&format!("raw.{table}")], &id, sql.as_str())
+            .with("tags: [staging]")
+            .at("code/models/staging")
+    };
+    let both = ["intermediate.stg_orders", "intermediate.stg_customers"];
+    let fact = "select o.id from stg_orders o join stg_customers c on o.id = c.id\n";
+    let dim = "select id from stg_customers\n";
+    let sales = "code/models/gold/sales";
+    declare(
+        &files,
+        &[
+            WrittenModel::external("raw.orders", &id),
+            WrittenModel::external("raw.customers", &id),
+            stg("intermediate.stg_orders", "orders"),
+            stg("intermediate.stg_customers", "customers"),
+            WrittenModel::sql("gold.sales.fact_sales", &both, &id, fact)
+                .with("tags: [finance]")
+                .at(sales),
+            WrittenModel::sql("gold.sales.dim_customer", &both[1..], &id, dim).at(sales),
+        ],
+    );
+    files
 }

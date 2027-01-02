@@ -8,7 +8,7 @@ use serde_json::Value;
 
 use super::{Outcome, ROOT, mergus, project};
 
-/// A `project.toml` with a reference in two of its keys.
+/// A `code/project.toml` with a reference in two of its keys.
 const PROJECT: &str = "# sales\nname = \"sales\"\n\n[alerts]\n\
                        webhook = { secret = \"hook\" }\n\
                        signing_key = { secret = \"sign\" }\n";
@@ -20,10 +20,10 @@ const SOURCE: &str = "# connection = \"secret:crm\"\nkind = \"database\"\n\
 /// A project with a reference of each kind.
 fn tables() -> SimFileSystem {
     project(&[
-        ("project.toml", PROJECT),
-        ("sources/crm.toml", SOURCE),
+        ("code/project.toml", PROJECT),
+        ("code/sources/crm.toml", SOURCE),
         (
-            "sources/erp.toml",
+            "code/sources/erp.toml",
             "kind = \"database\"\nengine = \"postgresql\"\nconnection = { file = \"keys/erp\" }\n",
         ),
         ("keys/erp", "hunter2\n"),
@@ -64,8 +64,8 @@ fn mg_req_1008_secret_reference_table() {
 
     // MG-REQ-1546.1: the string of former versions is one more value that is no reference.
     let files = project(&[
-        ("project.toml", &with_strings(PROJECT)),
-        ("sources/crm.toml", &with_strings(SOURCE)),
+        ("code/project.toml", &with_strings(PROJECT)),
+        ("code/sources/crm.toml", &with_strings(SOURCE)),
     ]);
     for args in [
         &["validate", "--json"][..],
@@ -76,9 +76,9 @@ fn mg_req_1008_secret_reference_table() {
         assert_eq!(outcome.exit, 1, "{args:?}: {outcome:?}");
         let (found, messages): (Vec<_>, Vec<_>) = places(&outcome).into_iter().unzip();
         let expected = [
-            ("project.toml", 5),
-            ("project.toml", 6),
-            ("sources/crm.toml", 4),
+            ("code/project.toml", 5),
+            ("code/project.toml", 6),
+            ("code/sources/crm.toml", 4),
         ];
         let expected = expected.map(|(file, line)| ("MG-0305".to_owned(), file.to_owned(), line));
         assert_eq!(found, expected, "{args:?}: {outcome:?}");
@@ -116,14 +116,14 @@ fn malformed_tables() {
     ] {
         let source = SOURCE.replace("{ secret = \"crm\" }", table);
         let files = project(&[
-            ("project.toml", super::PROJECT),
-            ("sources/crm.toml", &source),
+            ("code/project.toml", super::PROJECT),
+            ("code/sources/crm.toml", &source),
         ]);
         let outcome = mergus(&files, &["validate", "--json"]);
         assert_eq!(outcome.exit, 6, "{table}: {outcome:?}");
         assert_eq!(errors(&outcome), ["MG-0309"], "{table}");
         let event = &outcome.of("diagnostic")[0];
-        assert_eq!(event["location"]["file"], "sources/crm.toml");
+        assert_eq!(event["location"]["file"], "code/sources/crm.toml");
         assert_eq!(event["location"]["line"], 4);
         let message = event["message"].as_str().unwrap();
         assert!(message.contains("`connection`"), "{message}");

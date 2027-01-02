@@ -4,14 +4,14 @@
 
 use std::path::Path;
 
-use mergus_catalog::{CatalogStore, Publication, seal};
+use mergus_catalog::{Publication, seal};
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
 use mergus_ports::real::RealDatabase;
 use mergus_ports::{FileSystem, Timestamp};
 use mergus_sim::{ClockFaults, SimClock, SimFileSystem, SimRandom};
 use serde_json::{Value, json};
 
-use crate::tests::{MemoryOps, Outcome, ROOT, START, Setup, project};
+use crate::tests::{Outcome, ROOT, START, Setup, project};
 
 /// The gold both environments share (decision 0104).
 const GOLD: &str = "/srv/gold";
@@ -22,10 +22,10 @@ const MODEL_HASH: &str = "sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822
 /// A project whose environments `prod` and `staging` share [`GOLD`], with `dev` too.
 fn files() -> SimFileSystem {
     project(&[(
-        "project.toml",
-        "name = \"sales\"\n[gold]\nprofile = \"local\"\nlocation = \"/srv/gold\"\n\
-         [environments.staging]\ngold = { profile = \"local\", location = \"/srv/gold\" }\n\
-         [environments.dev]\ngold = { profile = \"local\", location = \"/srv/gold\" }\n",
+        "code/project.toml",
+        "name = \"sales\"\n[warehouse]\nlocation = \"/srv/gold\"\n\
+         [environments.staging]\nwarehouse = { location = \"/srv/gold\" }\n\
+         [environments.dev]\n",
     )])
 }
 
@@ -78,7 +78,7 @@ fn publish(files: &SimFileSystem, environment: &str, id: &str, tables: Value, re
         clock: &clock,
     };
     // A catalog written by this binary carries its state version (MG-REQ-1541.1).
-    let catalog = CatalogStore::local(files, Path::new(GOLD));
+    let catalog = crate::tests::store_of(files);
     catalog.mark_state().unwrap();
     catalog.publish(&publication).unwrap();
 }
@@ -106,7 +106,7 @@ fn publish_both(files: &SimFileSystem) {
 
 /// Runs `mergus <args>` in the project of `files`.
 fn diff(files: &SimFileSystem, args: &[&str]) -> Outcome {
-    let database = MemoryOps(RealDatabase::new(Path::new("")));
+    let database = RealDatabase::new(Path::new(""));
     Setup {
         files,
         cwd: ROOT,
@@ -124,7 +124,8 @@ fn diff(files: &SimFileSystem, args: &[&str]) -> Outcome {
 fn mg_req_1221_diff_sections_printed() {
     let files = files();
     publish_both(&files);
-    let before = files.list_dir(Path::new(GOLD)).unwrap();
+    let published = Path::new(ROOT).join("mergus/published/catalog");
+    let before = files.list_dir(&published).unwrap();
     let outcome = diff(&files, &["diff", "prod", "staging"]);
     assert_eq!(outcome.exit, 0, "{outcome:?}");
     let integer = "{\"bits\":32,\"kind\":\"integer\",\"signed\":true}";
@@ -139,7 +140,7 @@ fn mg_req_1221_diff_sections_printed() {
              Cost\n  shared 0, others 1, recomputing the others took 0 ms\n"
         )
     );
-    assert_eq!(files.list_dir(Path::new(GOLD)).unwrap(), before);
+    assert_eq!(files.list_dir(&published).unwrap(), before);
 
     let json = diff(&files, &["diff", "prod", "staging", "--json"]);
     assert_eq!(json.exit, 0, "{json:?}");

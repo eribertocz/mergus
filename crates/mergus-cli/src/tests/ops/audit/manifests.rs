@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use mergus_catalog::{CatalogStore, ManifestId, Publication, seal};
+use mergus_catalog::{ManifestId, Publication, seal};
 use mergus_contracts::generated::mergus_manifest_v1::{
     Catalog, DocumentId, Freshness, Health, HealthStatus, MergusManifest, Pin, PinKind, Quality,
     QualityStatus, Table, TableLevel,
@@ -12,15 +12,16 @@ use mergus_ports::{FileSystem, Timestamp};
 use mergus_sim::{ClockFaults, SimClock, SimFileSystem};
 use serde_json::Value;
 
-use super::findings;
-use crate::tests::{ROOT, mergus};
+use super::super::FileOps;
+use super::{command, findings};
+use crate::tests::ROOT;
 
-/// The gold of the manifest part of the test.
-const GOLD: &str = "/gold";
+/// The published documents of the manifest part of the test.
+const GOLD: &str = "/work/sales/mergus/published";
 
 /// The manifests of `prod` in [`GOLD`]: a chain of `count`, published through the pointer.
 fn publish_chain(files: &SimFileSystem, count: u8) -> Vec<(ManifestId, Vec<u8>)> {
-    let store = CatalogStore::local(files, Path::new(GOLD));
+    let store = crate::tests::store_of(files);
     // A catalog written by this binary carries its state version (MG-REQ-1541.1).
     store.mark_state().unwrap();
     let clock = SimClock::new(1, Timestamp::from_unix_nanos(0), ClockFaults::default());
@@ -94,23 +95,24 @@ fn manifest_file(files: &dyn FileSystem, id: &ManifestId) -> PathBuf {
 }
 
 /// The part of MG-REQ-1054 about the manifest chain of `prod`.
-pub(super) fn detect_tampering(files: &SimFileSystem) {
+pub(super) fn detect_tampering(files: &SimFileSystem, ops: &FileOps) {
+    let verify = |args: &[&str]| command(files, &[&["audit", "verify"], args].concat(), (ops, 1));
     let toml = format!(
-        "{}\n[gold]\nprofile = \"local\"\nlocation = \"{GOLD}\"\n\
-         [environments.staging]\ngold = {{ profile = \"local\", location = \"/staging\" }}\n",
+        "{}\
+         [environments.staging]\nwarehouse = {{ location = \"/staging\" }}\n",
         crate::tests::PROJECT
     );
     files
-        .write(&Path::new(ROOT).join("project.toml"), toml.as_bytes())
+        .write(&Path::new(ROOT).join("code/project.toml"), toml.as_bytes())
         .unwrap();
     let published = publish_chain(files, 3);
-    let clean = mergus(files, &["audit", "verify"]);
+    let clean = verify(&[]);
     assert_eq!(clean.exit, 0, "{clean:?}");
     assert_eq!(
         clean.stdout,
         "audit: 3 entries\nmanifests prod: 3 manifests\n"
     );
-    let staging = mergus(files, &["audit", "verify", "--env", "staging"]);
+    let staging = verify(&["--env", "staging"]);
     assert_eq!(
         staging.stdout,
         "audit: 3 entries\nmanifests staging: 0 manifests\n"
@@ -119,14 +121,14 @@ pub(super) fn detect_tampering(files: &SimFileSystem) {
     // An edit of the second manifest.
     let (second, bytes) = &published[1];
     let path = tamper(files, second, bytes);
-    let outcome = mergus(files, &["audit", "verify", "--json"]);
+    let outcome = verify(&["--json"]);
     assert_eq!(outcome.exit, 6, "{outcome:?}");
     let found = findings(&outcome);
     assert_eq!(found.len(), 1, "{found:?}");
     assert_eq!(found[0].0, "MG-1016");
     assert!(found[0].1.contains(second.as_str()), "{found:?}");
     files.write(&path, bytes).unwrap();
-    every_broken_manifest_is_reported(files, &published);
+    every_broken_manifest_is_reported(files, ops, &published);
 }
 
 /// Changes a member of the manifest `id`, stored as `bytes`, without its hash; returns its
@@ -142,14 +144,18 @@ fn tamper(files: &SimFileSystem, id: &ManifestId, bytes: &[u8]) -> PathBuf {
 }
 
 /// Two edited manifests of one chain are both reported; the walk stops at a missing one.
-fn every_broken_manifest_is_reported(files: &SimFileSystem, published: &[(ManifestId, Vec<u8>)]) {
+fn every_broken_manifest_is_reported(
+    files: &SimFileSystem,
+    ops: &FileOps,
+    published: &[(ManifestId, Vec<u8>)],
+) {
     let (first, first_bytes) = &published[0];
     let (third, third_bytes) = &published[2];
     let paths = [
         tamper(files, third, third_bytes),
         tamper(files, first, first_bytes),
     ];
-    let found = findings(&mergus(files, &["audit", "verify", "--json"]));
+    let found = findings(&command(files, &["audit", "verify", "--json"], (ops, 1)));
     assert_eq!(found.len(), 2, "{found:?}");
     assert!(found.iter().all(|(code, _)| code == "MG-1016"), "{found:?}");
     assert!(found[0].1.contains(third.as_str()), "{found:?}");
@@ -158,7 +164,7 @@ fn every_broken_manifest_is_reported(files: &SimFileSystem, published: &[(Manife
 
     // A deletion of the first manifest.
     files.remove_file(&paths[1]).unwrap();
-    let found = findings(&mergus(files, &["audit", "verify", "--json"]));
+    let found = findings(&command(files, &["audit", "verify", "--json"], (ops, 1)));
     assert_eq!(found.len(), 1, "{found:?}");
     assert_eq!(found[0].0, "MG-1016");
     assert!(found[0].1.contains(first.as_str()), "{found:?}");
@@ -179,6 +185,7 @@ fn table() -> Table {
         data_token: Some("7".to_owned()),
         row_count: Some(10),
         live: false,
+        older_inputs: None,
         freshness: Freshness {
             data_as_of: Some("2026-11-29T11:00:00.000Z".to_owned()),
             fresh: Some("1h".to_owned()),

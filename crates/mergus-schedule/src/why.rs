@@ -7,7 +7,7 @@ use mergus_contracts::generated::mergus_why_v1::{
     MergusWhy, MergusWhyDecision, MergusWhyHeldBy, Source,
 };
 use mergus_contracts::{Contract, Text, Told, ValidDocument, validate};
-use mergus_ops::NewestRun;
+use mergus_ops::{LoadedNames, NewestRun};
 use mergus_ports::Timestamp;
 use mergus_publish::{FreshTable, Judged};
 use serde_json::Value;
@@ -34,6 +34,8 @@ pub struct WhyFacts<'a> {
     pub model: &'a str,
     /// The inputs of the model: a model bare, a raw table as `raw.<table>`.
     pub inputs: &'a [String],
+    /// The table of a source that each raw table holds.
+    pub loaded: &'a LoadedNames,
     /// The schedule state's last decision about the model.
     pub state: Option<&'a TableDecision>,
     /// The newest run of the environment.
@@ -172,7 +174,7 @@ fn of_run(facts: &WhyFacts<'_>, run: &WhyRun<'_>) -> Option<Decided> {
     } else if succeeded || newest.status == "succeeded" {
         decided.decision = Some(MergusWhyDecision::Ran);
         decided.reasons = Some(vec![MANUAL.to_owned()]);
-        decided.changed_inputs = Some(changed_inputs(newest, facts.inputs));
+        decided.changed_inputs = Some(changed_inputs(newest, facts));
     } else {
         decided.decision = Some(MergusWhyDecision::Failed);
         decided.error_code = report["error_code"].as_str().map(str::to_owned);
@@ -182,19 +184,18 @@ fn of_run(facts: &WhyFacts<'_>, run: &WhyRun<'_>) -> Option<Decided> {
 
 /// The inputs of `inputs` that changed since the newest earlier run that computed the model
 /// (MG-REQ-0740.1): a model input whose `step_id` in `run` differs from the one it had in that
-/// run, a raw input `raw.<source>__<table>` loaded with rows between that run's start and this one's; every input when
+/// run, a raw input `raw.<table>` loaded with rows between that run's start and this one's; every input when
 /// there is no such run. Sorted.
-fn changed_inputs(run: &NewestRun, inputs: &[String]) -> Vec<String> {
-    let mut changed: Vec<String> = inputs
+fn changed_inputs(run: &NewestRun, facts: &WhyFacts<'_>) -> Vec<String> {
+    let mut changed: Vec<String> = facts
+        .inputs
         .iter()
         .filter(|input| {
             let Some(earlier) = &run.earlier else {
                 return true;
             };
-            match input.strip_prefix("raw.") {
-                Some(name) => run.loaded.iter().any(|(source, table)| {
-                    name.to_lowercase() == format!("{source}__{table}").to_lowercase()
-                }),
+            match facts.loaded.get(&input.to_lowercase()) {
+                Some(table) => run.loaded.contains(table),
                 None => run.steps.get(*input).is_some_and(|step| {
                     step.status == "succeeded" && earlier.steps.get(*input) != Some(&step.step_id)
                 }),

@@ -25,6 +25,8 @@ pub enum Test {
         /// The columns.
         columns: Vec<String>,
     },
+    /// `one_row`: the table has exactly one row, as `key: []` says.
+    OneRow,
     /// `accepted_values`: only the listed values.
     AcceptedValues {
         /// The column.
@@ -69,7 +71,25 @@ impl Test {
     /// only on the changed periods (MG-REQ-0814).
     #[must_use]
     pub fn is_row_level(&self) -> bool {
-        !matches!(self, Self::RowCountChange { .. } | Self::Freshness { .. })
+        !(self.is_health() || matches!(self, Self::OneRow))
+    }
+
+    /// Whether the test says whether a table is late or its rows change a lot, and not which rows
+    /// are right: only a `mergus.toml` has it (MG-REQ-0391).
+    #[must_use]
+    pub fn is_health(&self) -> bool {
+        matches!(self, Self::RowCountChange { .. } | Self::Freshness { .. })
+    }
+
+    /// The rule of Pauta that a table that fails the test breaks: `T206` for an empty column and
+    /// `T207` for its key (MG-REQ-0600.4); `None` for a test that Pauta does not have.
+    #[must_use]
+    pub fn rule(&self) -> Option<&'static str> {
+        match self {
+            Self::NotNull { .. } => Some("T206"),
+            Self::Unique { .. } | Self::OneRow => Some("T207"),
+            _ => None,
+        }
     }
 }
 

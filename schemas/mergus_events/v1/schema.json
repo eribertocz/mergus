@@ -126,6 +126,10 @@
       "description": "One sentence that says what to do next.",
       "type": "string"
     },
+    "rule": {
+      "description": "The rule of Pauta that the diagnostic is about, such as `T203`; absent when it is about none.",
+      "type": "string"
+    },
     "next": {
       "description": "Command-line invocations that address the diagnostic; never run automatically.",
       "type": "array",
@@ -165,6 +169,14 @@
     "trace_id": {
       "description": "The W3C trace the command belongs to, of the request or the caller that started it: 32 lowercase hexadecimal characters, not all zero; absent when it was given none (MG-REQ-1458).",
       "type": "string"
+    },
+    "failed_part": {
+      "description": "Which part of the run failed, on `run_finished` of a run that failed: `loads`, so that no model was computed, or `models` (MG-REQ-0737.4).",
+      "type": "string",
+      "enum": [
+        "loads",
+        "models"
+      ]
     }
   },
   "$defs": {
@@ -284,12 +296,216 @@
           "$ref": "#/$defs/preview"
         },
         "parameters": {
-          "description": "`ls --parameters`: the parameters of the project.",
+          "description": "No command gives it: a project has no parameters since models are declarations.",
           "type": "array",
           "items": {
             "description": "One parameter.",
             "$ref": "#/$defs/declared_parameter"
           }
+        },
+        "store_open": {
+          "description": "`catalog open`: how other programs open the store.",
+          "$ref": "#/$defs/store_open"
+        },
+        "catalog_move": {
+          "description": "`catalog move`: the catalog and operations moved, or with `--dry-run` what would be.",
+          "$ref": "#/$defs/catalog_move"
+        },
+        "table_renamed": {
+          "description": "`mv`: the table that has another name, or with `--dry-run` what would change.",
+          "$ref": "#/$defs/table_renamed"
+        },
+        "loaded": {
+          "description": "`load`: the tables loaded, or with `--dry-run` those that would be.",
+          "$ref": "#/$defs/loaded"
+        },
+        "versions": {
+          "description": "`versions`: the versions of the store, the newest first.",
+          "type": "array",
+          "items": {
+            "description": "One version.",
+            "$ref": "#/$defs/store_version"
+          }
+        }
+      }
+    },
+    "store_open": {
+      "description": "The lines that open the store in other programs, with no secret in them.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "duckdb",
+        "python",
+        "server"
+      ],
+      "properties": {
+        "duckdb": {
+          "description": "The statements for DuckDB, in order.",
+          "type": "array",
+          "items": {
+            "description": "One statement.",
+            "type": "string"
+          }
+        },
+        "python": {
+          "description": "The lines for Python, in order.",
+          "type": "array",
+          "items": {
+            "description": "One line.",
+            "type": "string"
+          }
+        },
+        "server": {
+          "description": "Whether the catalog is on a server, whose user and password each reader gives.",
+          "type": "boolean"
+        }
+      }
+    },
+    "table_renamed": {
+      "description": "Another name for a table, in the files of the project and in the store.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "from",
+        "to",
+        "rows",
+        "changes",
+        "readers",
+        "lines",
+        "renamed"
+      ],
+      "properties": {
+        "from": {
+          "description": "The name it had.",
+          "type": "string"
+        },
+        "to": {
+          "description": "The name it takes.",
+          "type": "string"
+        },
+        "rows": {
+          "description": "The rows copied; 0 for a model, whose table is computed again.",
+          "type": "integer"
+        },
+        "changes": {
+          "description": "The rows of its changes copied.",
+          "type": "integer"
+        },
+        "readers": {
+          "description": "The models that read it, whose `inputs` change.",
+          "type": "array",
+          "items": {
+            "description": "The name of one model.",
+            "type": "string"
+          }
+        },
+        "lines": {
+          "description": "The lines that change.",
+          "type": "array",
+          "items": {
+            "description": "One line.",
+            "$ref": "#/$defs/changed_line"
+          }
+        },
+        "renamed": {
+          "description": "Whether it was renamed: `false` with `--dry-run`.",
+          "type": "boolean"
+        }
+      }
+    },
+    "changed_line": {
+      "description": "One line of a file that changes.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "file",
+        "line",
+        "before",
+        "after"
+      ],
+      "properties": {
+        "file": {
+          "description": "The path of the file, relative to the project root, with `/`.",
+          "type": "string"
+        },
+        "line": {
+          "description": "The line, from 1.",
+          "type": "integer"
+        },
+        "before": {
+          "description": "What it says.",
+          "type": "string"
+        },
+        "after": {
+          "description": "What it will say.",
+          "type": "string"
+        }
+      }
+    },
+    "catalog_move": {
+      "description": "A move of the catalog and operations of the project between SQLite and PostgreSQL.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "from",
+        "to",
+        "copied",
+        "kept",
+        "moved"
+      ],
+      "properties": {
+        "from": {
+          "description": "The catalog the project had: its file, or the reference of its secret.",
+          "type": "string"
+        },
+        "to": {
+          "description": "The catalog asked for, named like `from`; the same one when the project has it already.",
+          "type": "string"
+        },
+        "copied": {
+          "description": "What is copied; all zero when the project has the catalog already.",
+          "$ref": "#/$defs/copied"
+        },
+        "kept": {
+          "description": "Where the former catalog and operations are kept.",
+          "type": "array",
+          "items": {
+            "description": "One place: a file, or the reference of a secret and a schema.",
+            "type": "string"
+          }
+        },
+        "moved": {
+          "description": "Whether the project has the catalog because of this command: `false` with `--dry-run`, and when it had it already.",
+          "type": "boolean"
+        }
+      }
+    },
+    "copied": {
+      "description": "What a move of the catalog copies.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "tables",
+        "versions",
+        "files",
+        "operations"
+      ],
+      "properties": {
+        "tables": {
+          "description": "The tables of the store.",
+          "type": "integer"
+        },
+        "versions": {
+          "description": "The versions of the store.",
+          "type": "integer"
+        },
+        "files": {
+          "description": "The data files the catalog names, which stay where they are.",
+          "type": "integer"
+        },
+        "operations": {
+          "description": "The rows of the history of Mergus.",
+          "type": "integer"
         }
       }
     },
@@ -493,7 +709,7 @@
           }
         },
         "numbered": {
-          "description": "The columns stored under a numbered name.",
+          "description": "Always empty: no column is stored under a numbered name since models are declarations.",
           "type": "array",
           "items": {
             "description": "One line, as printed for a person.",
@@ -633,12 +849,16 @@
           }
         },
         "parameters": {
-          "description": "The parameters the step was run with.",
+          "description": "Always empty: a step has no parameters since models are declarations.",
           "type": "array",
           "items": {
             "description": "One parameter.",
             "$ref": "#/$defs/used_parameter"
           }
+        },
+        "version": {
+          "description": "The version of the store that `--at` names; absent without it (MG-REQ-0680.5).",
+          "$ref": "#/$defs/store_version"
         }
       }
     },
@@ -733,6 +953,60 @@
         },
         "description": {
           "description": "What it is; present for a run parameter only.",
+          "type": "string"
+        }
+      }
+    },
+    "loaded": {
+      "description": "The loads of the tables of raw.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "tables",
+        "dry_run"
+      ],
+      "properties": {
+        "tables": {
+          "description": "The tables, sorted.",
+          "type": "array",
+          "items": {
+            "description": "One table, `raw.<table>`.",
+            "type": "string"
+          }
+        },
+        "dry_run": {
+          "description": "Whether nothing was loaded: `true` with `--dry-run`.",
+          "type": "boolean"
+        }
+      }
+    },
+    "store_version": {
+      "description": "One version of the store (MG-REQ-0552).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "number",
+        "committed_at"
+      ],
+      "properties": {
+        "number": {
+          "description": "Its number.",
+          "type": "integer"
+        },
+        "committed_at": {
+          "description": "When it was committed, RFC 3339 in UTC.",
+          "type": "string"
+        },
+        "reason": {
+          "description": "What it was written for, such as `load of raw.sales`; absent for a version that another program wrote.",
+          "type": "string"
+        },
+        "by": {
+          "description": "Who wrote it; absent when it does not say.",
+          "type": "string"
+        },
+        "run_id": {
+          "description": "The run that wrote it; absent for a version that another program wrote.",
           "type": "string"
         }
       }

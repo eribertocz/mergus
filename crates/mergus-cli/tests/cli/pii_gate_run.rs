@@ -1,38 +1,23 @@
 //! MG-REQ-1035.5 and MG-REQ-1036.1: with the real binary on the demo project, whose source
-//! allows `orders.amount` with the label `pii`, `mergus plan` refuses a malformed or unknown
-//! model `pii` entry (`MG-1011`, `MG-1012`), and `mergus run` refuses the gold model that
+//! allows `orders.amount` with the label `pii`, `mergus run` refuses the gold model that
 //! publishes the column in stage 4 (`MG-1010`, exit code 1) until the model allows it. The
 //! test skips when the DuckDB extensions are not cached and cannot be downloaded, and `CI` is
 //! unset; in CI it fails instead.
 
 #![cfg(test)]
 
+use crate::new_rows_run::can_publish;
+use crate::support::{declare, published_in};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use mergus_ports::real::{RealDatabase, RealEnvironment, RealFileSystem, RealProcess};
+use mergus_catalog::CatalogStore;
+use mergus_ports::real::{RealEnvironment, RealFileSystem, RealProcess};
 use mergus_ports::{
-    Database, DatabaseLocation, Environment, Extension, FileSystem, PortError, Process,
-    ProcessCommand,
+    Environment, FileSystem, PortError, Process, ProcessCommand, quote_integer, sql,
 };
+use mergus_sim::WrittenModel;
 use serde_json::Value;
-
-/// Whether the DuckDB extensions a run loads are cached or can be downloaded. `false` skips
-/// the test, unless `CI` is set: then it fails.
-fn ready() -> bool {
-    let ci = RealEnvironment.var("CI").is_some();
-    let Some(cache_dir) = RealEnvironment.cache_dir() else {
-        assert!(!ci, "no user cache directory in CI");
-        return false;
-    };
-    let database = RealDatabase::new(&cache_dir);
-    let mut session = database.connect(&DatabaseLocation::InMemory).unwrap();
-    match session.load_extension(Extension::DuckLake) {
-        Ok(()) => true,
-        Err(PortError::ExtensionUnavailable { .. }) if !ci => false,
-        Err(error) => panic!("the DuckDB extension `ducklake`: {error}"),
-    }
-}
 
 /// Runs the real binary with `args` in `root`: its exit code, standard output and error.
 fn mergus(root: &Path, args: &[&str]) -> (Option<i32>, String, String) {
@@ -58,39 +43,41 @@ fn append(path: &Path, text: &str) {
     RealFileSystem.write(path, &contents).unwrap();
 }
 
-/// Writes the options of the gold model `orders` with `pii` as its `pii` option.
-fn orders_pii(root: &Path, pii: &str) {
-    let path = root
-        .join("models")
-        .join("gold")
-        .join("sales")
-        .join("mergus.toml");
-    let text = format!("[orders]\npii = {pii}\n");
-    RealFileSystem.write(&path, text.as_bytes()).unwrap();
+/// The columns of the demo that hold no personal data, with their types.
+const PLAIN: [(&str, &str); 2] = [("id", "int64"), ("ordered_on", "date")];
+
+/// Writes the gold model `orders`, which reads `raw.orders` with `sql` and whose `columns` have
+/// each a type and, when it says so, whether it is `personal_data`.
+fn orders(root: &Path, sql: &str, columns: &[(&str, &str, Option<bool>)]) {
+    let columns = columns.iter().map(|(name, data_type, personal)| {
+        let personal = personal.map(|it| format!(", personal_data: {it}"));
+        format!(
+            "{name}: {{type: {data_type}{}}}",
+            personal.unwrap_or_default()
+        )
+    });
+    let columns: Vec<String> = columns.collect();
+    let columns: Vec<&str> = columns.iter().map(String::as_str).collect();
+    let model = WrittenModel::sql("gold.sales.orders", &["raw.orders"], &columns, sql);
+    declare(root, &[model.at("code/models/gold/sales")]);
 }
 
-/// [`demo_with_gold`] without its gold zone, so that stage 6 is skipped and the run needs no
-/// Menura.
-fn demo() -> PathBuf {
-    let root = demo_with_gold();
-    let project = RealFileSystem.read(&root.join("project.toml")).unwrap();
-    let project = String::from_utf8(project)
-        .unwrap()
-        .replace("[gold]\nprofile = \"local\"\nlocation = \"gold\"\n", "");
-    RealFileSystem
-        .write(&root.join("project.toml"), project.as_bytes())
-        .unwrap();
-    root
+/// Writes the gold model `orders` of the demo, whose column `amount` says `personal`.
+fn amount_says(root: &Path, personal: Option<bool>) {
+    let [id, day] = PLAIN.map(|(name, data_type)| (name, data_type, None));
+    let amount = ("amount", "'decimal(18,2)'", personal);
+    let sql = "SELECT id, ordered_on, amount FROM orders\n";
+    orders(root, sql, &[id, day, amount]);
 }
 
 /// A new demo project whose source allows `orders.amount`.
-fn demo_with_gold() -> PathBuf {
+fn demo() -> PathBuf {
     let root = crate::scratch::new_in(env!("CARGO_TARGET_TMPDIR"), "mergus-cli-pii").join("demo");
     RealFileSystem.create_dir_all(&root).unwrap();
     let (code, _, stderr) = mergus(&root, &["init", "--demo", "--yes"]);
     assert_eq!(code, Some(0), "{stderr}");
     append(
-        &root.join("sources").join("shop.toml"),
+        &root.join("code/sources").join("shop.toml"),
         "\n[pii]\n\"orders.amount\" = { allow = true, reason = \"a test of the gold gate\" }\n",
     );
     root
@@ -98,94 +85,90 @@ fn demo_with_gold() -> PathBuf {
 
 #[test]
 fn mg_req_1036_1_run_refuses_gold_pii_in_stage4() {
-    if !ready() {
+    if !can_publish() {
         return;
     }
     let root = demo();
     let (code, stdout, stderr) = mergus(&root, &["run"]);
     assert_eq!(code, Some(1), "{stdout}\n{stderr}");
     assert!(stderr.contains("MG-1010"), "{stderr}");
-    assert!(stderr.contains("model `orders`"), "{stderr}");
-    assert!(
-        stderr.contains("pii = { amount = { allow = true, reason = \"<why>\" } }"),
-        "{stderr}"
-    );
+    assert!(stderr.contains("model `gold.sales.orders`"), "{stderr}");
+    let fix = "write `personal_data: true` in the column `amount` of the declaration";
+    assert!(stderr.contains(fix), "{stderr}");
 
-    orders_pii(&root, "{ amount = { allow = true, reason = \"\" } }");
-    let (code, _, stderr) = mergus(&root, &["plan"]);
-    assert_eq!(code, Some(1), "{stderr}");
-    assert!(stderr.contains("MG-1011"), "{stderr}");
-
-    orders_pii(&root, "{ amont = { none = true, reason = \"a typo\" } }");
-    let (code, _, stderr) = mergus(&root, &["plan"]);
-    assert_eq!(code, Some(1), "{stderr}");
-    assert!(stderr.contains("MG-1012"), "{stderr}");
-    assert!(stderr.contains("`amont`"), "{stderr}");
-
-    orders_pii(
-        &root,
-        "{ amount = { allow = true, reason = \"revenue reports\" } }",
-    );
+    amount_says(&root, Some(true));
     let (code, stdout, stderr) = mergus(&root, &["run"]);
     assert_eq!(code, Some(0), "{stdout}\n{stderr}");
 }
 
-/// Queries of the raw table `orders`, each with the output column that holds `amount`.
-const PERSONAL: [(&str, &str); 8] = [
+/// A query, one of its columns, and all of them with their types.
+type Unfollowed = (
+    &'static str,
+    &'static str,
+    &'static [(&'static str, &'static str)],
+);
+
+/// Queries of the raw table `orders`, each with the column that is not followed or holds
+/// `amount`, and the columns it gives.
+const PERSONAL: [Unfollowed; 7] = [
     (
-        "SELECT * RENAME (amount AS total) FROM raw.shop__orders",
+        "SELECT * RENAME (amount AS total) FROM orders",
         "total",
+        &[PLAIN[0], PLAIN[1], ("total", MONEY)],
     ),
     (
-        "SELECT o.* RENAME (o.amount AS total) FROM raw.shop__orders AS o",
+        "SELECT o.* RENAME (o.amount AS total) FROM orders AS o",
         "total",
+        &[PLAIN[0], PLAIN[1], ("total", MONEY)],
     ),
     (
-        "SELECT * FROM (SELECT 1 AS amount) FULL JOIN \
-             (SELECT amount FROM raw.shop__orders) USING (amount)",
+        "SELECT * FROM (SELECT 1::DECIMAL(18,2) AS amount) FULL JOIN \
+             (SELECT amount FROM orders) USING (amount)",
         "amount",
+        &[("amount", MONEY)],
     ),
-    ("SELECT #3 AS id, id AS n FROM raw.shop__orders", "id"),
     (
-        "SELECT CAST(o AS VARCHAR) AS whole FROM raw.shop__orders AS o",
+        "SELECT #3 AS id, id AS other FROM orders",
+        "id",
+        &[("id", MONEY), ("other", "int64")],
+    ),
+    (
+        "SELECT CAST(o AS VARCHAR) AS whole FROM orders AS o",
         "whole",
+        &[("whole", "string")],
     ),
     (
-        "SELECT list(o.amount ORDER BY o.id) AS paid FROM raw.shop__orders AS o",
+        "SELECT list(o.amount ORDER BY o.id) AS paid FROM orders AS o",
         "paid",
+        &[("paid", "{list: 'decimal(18,2)'}")],
     ),
     (
-        "SELECT id, amount AS paid FROM raw.shop__orders UNION BY NAME \
-             SELECT NULL AS paid, id FROM raw.shop__orders",
+        "SELECT id, amount AS paid FROM orders UNION BY NAME \
+             SELECT NULL AS paid, id FROM orders",
         "paid",
-    ),
-    (
-        "SELECT (SELECT max(amount)) AS most FROM raw.shop__orders GROUP BY id",
-        "most",
+        &[("id", "int64"), ("paid", MONEY)],
     ),
 ];
 
+/// The type of `amount`.
+const MONEY: &str = "'decimal(18,2)'";
+
 /// The gold model `orders`, whose code is each one of [`PERSONAL`], publishes the column
-/// `amount` of the raw table under the name beside it. No run publishes it: the gate of stage 4, or the one of
-/// stage 6 for a code that is not followed, asks for its entry.
+/// `amount` of the raw table under the name beside it. No run publishes it: the gate of stage 4,
+/// or the one of stage 6 for a code that is not followed, asks for its declaration.
 #[test]
 fn mg_req_1036_1_a_gold_column_keeps_the_labels_of_what_it_reads() {
-    if !ready() {
+    if !can_publish() {
         return;
     }
-    let root = demo_with_gold();
-    let gold = root.join("models").join("gold").join("sales");
-    for (code, published) in PERSONAL {
-        RealFileSystem
-            .write(&gold.join("orders.sql"), format!("{code}\n").as_bytes())
-            .unwrap();
-        RealFileSystem
-            .write(&gold.join("mergus.toml"), b"[orders]\n")
-            .unwrap();
+    let root = demo();
+    for (code, published, columns) in PERSONAL {
+        let columns = columns.iter().map(|(name, kind)| (*name, *kind, None));
+        orders(&root, code, &columns.collect::<Vec<_>>());
         let (status, stdout, stderr) = mergus(&root, &["run"]);
         assert_eq!(status, Some(1), "{code}: {stdout}\n{stderr}");
         assert!(stderr.contains("MG-1010"), "{code}: {stderr}");
-        let entry = format!("pii = {{ {published} = {{ allow = true, reason = \"<why>\" }} }}");
+        let entry = format!("write `personal_data: true` in the column `{published}`");
         assert!(stderr.contains(&entry), "{code}: {stderr}");
     }
 }
@@ -208,49 +191,52 @@ fn has_menura() -> bool {
     found
 }
 
-/// The entries `pii = { <column> = { <decision> = true, ... } }` of `stderr`, one per column.
-fn entries(stderr: &str, decision: &str) -> BTreeSet<String> {
-    let end = format!(" = {{ {decision} = true, reason = \"<why>\" }} }}");
-    let texts = stderr.split("pii = { ").skip(1);
+/// The columns that `stderr` says to write `personal_data: <decision>` in.
+fn entries(stderr: &str, decision: bool) -> BTreeSet<String> {
+    let start = format!("write `personal_data: {decision}` in the column `");
+    let texts = stderr.split(&start).skip(1);
     texts
-        .filter_map(|text| Some(text.split_once(&end)?.0))
-        .filter(|column| !column.contains(' '))
-        .map(str::to_owned)
+        .filter_map(|text| Some(text.split_once('`')?.0.to_owned()))
         .collect()
 }
 
-/// Following the lines of the error publishes: `allow` for the personal column, `none` for the
+/// The columns of a query that no parse follows, with `personal` as what `amount` says and the
+/// contrary what the others say.
+fn unfollowed(personal: Option<bool>) -> [(&'static str, &'static str, Option<bool>); 4] {
+    let other = personal.map(|it| !it);
+    let [id, day] = PLAIN.map(|(name, data_type)| (name, data_type, other));
+    [
+        id,
+        day,
+        ("amount", MONEY, personal),
+        ("total", "int64", other),
+    ]
+}
+
+/// Following the lines of the error publishes: `true` for the personal column, `false` for the
 /// others.
 #[test]
 fn mg_req_1036_2_the_lines_of_the_error_publish_the_model() {
-    if !ready() || !has_menura() {
+    if !can_publish() || !has_menura() {
         return;
     }
-    let root = demo_with_gold();
-    let model = root.join("models").join("gold").join("sales");
-    let code = "SELECT id, ordered_on, amount, (SELECT count(*) FROM raw.shop__orders) AS n \
-                FROM raw.shop__orders\n";
-    RealFileSystem
-        .write(&model.join("orders.sql"), code.as_bytes())
-        .unwrap();
+    let root = demo();
+    let code = "SELECT id, ordered_on, amount, (SELECT count(*) FROM orders) AS total \
+                FROM orders\n";
+    orders(&root, code, &unfollowed(None));
     let (status, stdout, stderr) = mergus(&root, &["run"]);
     assert_eq!(status, Some(1), "{stdout}\n{stderr}");
     assert!(
         stderr.contains("does not follow a subquery in the select list"),
         "{stderr}"
     );
-    let columns: BTreeSet<String> = ["amount", "id", "n", "ordered_on"]
+    let columns: BTreeSet<String> = ["amount", "id", "ordered_on", "total"]
         .map(str::to_owned)
         .into();
-    assert_eq!(entries(&stderr, "allow"), columns, "{stderr}");
-    assert_eq!(entries(&stderr, "none"), columns, "{stderr}");
+    assert_eq!(entries(&stderr, true), columns, "{stderr}");
+    assert_eq!(entries(&stderr, false), columns, "{stderr}");
 
-    let decided = |column: &String| {
-        let decision = if column == "amount" { "allow" } else { "none" };
-        format!("{column} = {{ {decision} = true, reason = \"a test\" }}")
-    };
-    let entries: Vec<String> = columns.iter().map(decided).collect();
-    orders_pii(&root, &format!("{{ {} }}", entries.join(", ")));
+    orders(&root, code, &unfollowed(Some(true)));
     let (status, stdout, stderr) = mergus(&root, &["run"]);
     assert_eq!(status, Some(0), "{stdout}\n{stderr}");
 }
@@ -258,29 +244,28 @@ fn mg_req_1036_2_the_lines_of_the_error_publish_the_model() {
 /// A gold `*` over a model whose code is not followed is refused before anything is published.
 #[test]
 fn mg_req_1036_2_a_star_over_a_model_that_is_not_followed_is_refused() {
-    if !ready() {
+    if !can_publish() {
         return;
     }
-    let root = demo_with_gold();
-    let models = root.join("models");
-    for (path, code) in [
-        (
-            models.join("stg_orders.sql"),
-            "SELECT id, ordered_on, amount, (SELECT 1) AS n FROM raw.shop__orders\n",
-        ),
-        (
-            models.join("gold").join("sales").join("orders.sql"),
-            "SELECT * FROM stg_orders\n",
-        ),
-    ] {
-        RealFileSystem.write(&path, code.as_bytes()).unwrap();
-    }
+    let root = demo();
+    let columns = unfollowed(None).map(|(name, data_type, _)| format!("{name}: {data_type}"));
+    let columns = columns.each_ref().map(String::as_str);
+    let code = "SELECT id, ordered_on, amount, (SELECT 1::BIGINT) AS total FROM orders\n";
+    let stg = ["stg: intermediate.stg_orders"];
+    let gold = WrittenModel::sql("gold.sales.orders", &stg, &columns, "SELECT * FROM stg\n");
+    declare(
+        &root,
+        &[
+            WrittenModel::sql("intermediate.stg_orders", &["raw.orders"], &columns, code),
+            gold.at("code/models/gold/sales"),
+        ],
+    );
     // The second run computes nothing: both results are there.
     for _ in 0..2 {
         let (status, stdout, stderr) = mergus(&root, &["run"]);
         assert_eq!(status, Some(1), "{stdout}\n{stderr}");
         assert!(
-            stderr.contains("does not follow a `*` over `stg_orders`"),
+            stderr.contains("does not follow a `*` over `intermediate.stg_orders`"),
             "{stderr}"
         );
         assert!(stderr.contains("the gold column `amount`"), "{stderr}");
@@ -289,14 +274,9 @@ fn mg_req_1036_2_a_star_over_a_model_that_is_not_followed_is_refused() {
 
 /// The physical table of each table of the published manifest, by name.
 fn published(root: &Path) -> BTreeMap<String, String> {
-    let catalog = root.join("gold").join("catalog");
-    let latest = RealFileSystem
-        .read(&catalog.join("envs").join("prod").join("latest"))
-        .unwrap();
-    let latest: Value = serde_json::from_slice(&latest).unwrap();
-    let id = latest["manifest_id"].as_str().unwrap();
-    let manifest = catalog.join("manifests").join(format!("{id}.json"));
-    let manifest: Value = serde_json::from_slice(&RealFileSystem.read(&manifest).unwrap()).unwrap();
+    let catalog = CatalogStore::local(&RealFileSystem, &published_in(root));
+    let id = catalog.latest("prod").unwrap().unwrap();
+    let manifest: Value = serde_json::from_slice(&catalog.read_manifest(&id).unwrap()).unwrap();
     let text = |value: &Value| value.as_str().unwrap().to_owned();
     let tables = manifest["tables"].as_array().unwrap().iter();
     tables
@@ -309,49 +289,42 @@ fn published(root: &Path) -> BTreeMap<String, String> {
 /// checked again.
 #[test]
 fn mg_req_1036_2_a_refused_result_is_not_published_later() {
-    if !ready() || !has_menura() {
+    if !can_publish() || !has_menura() {
         return;
     }
-    let root = demo_with_gold();
-    let gold = root.join("models").join("gold").join("sales");
-    let write = |name: &str, code: &str| {
-        RealFileSystem
-            .write(&gold.join(name), format!("{code}\n").as_bytes())
-            .unwrap();
-    };
+    let root = demo();
     let runs = |args: &[&str], expected: i32| {
         let (status, stdout, stderr) = mergus(&root, args);
         assert_eq!(status, Some(expected), "{args:?}: {stdout}\n{stderr}");
         let refused = stderr.contains("the gold column `amount`");
         assert_eq!(refused, expected == 1, "{stderr}");
     };
-    let none = "none = true, reason = \"a test\"";
-    let entries = format!(
-        "{{ amount = {{ allow = true, reason = \"a test\" }}, id = {{ {none} }}, \
-         ordered_on = {{ {none} }}, n = {{ {none} }} }}"
-    );
-    write(
-        "orders.sql",
-        "SELECT id, ordered_on, amount, (SELECT 1) AS n FROM raw.shop__orders",
-    );
-    write("below.sql", "SELECT count(*) AS total FROM orders");
-    orders_pii(&root, &entries);
+    let code = |total: usize| {
+        let total = quote_integer(total);
+        sql!(
+            "SELECT id, ordered_on, amount, (SELECT {total}::BIGINT) AS total FROM orders",
+            total
+        )
+        .to_string()
+    };
+    orders(&root, &code(1), &unfollowed(Some(true)));
+    let below = "SELECT count(*) AS total FROM orders";
+    let inputs = ["gold.sales.orders"];
+    let below = WrittenModel::sql("gold.sales.below", &inputs, &["total: int64"], below);
+    declare(&root, &[below]);
     runs(&["run"], 0);
     let before = published(&root);
 
-    // It is published, and its entries are gone.
-    write("mergus.toml", "[orders]");
+    // It is published, and what its columns say is gone.
+    orders(&root, &code(1), &unfollowed(None));
     runs(&["run"], 1);
 
-    write(
-        "orders.sql",
-        "SELECT id, ordered_on, amount, (SELECT 2) AS n FROM raw.shop__orders",
-    );
-    for args in [["run"].as_slice(), &["run"], &["run", "orders"]] {
+    orders(&root, &code(2), &unfollowed(None));
+    for args in [["run"].as_slice(), &["run"], &["run", "gold.sales.orders"]] {
         runs(args, 1);
         assert_eq!(published(&root), before, "{args:?}");
     }
-    runs(&["run", "below"], 0);
+    runs(&["run", "gold.sales.below"], 0);
     assert_eq!(
         published(&root)["gold.sales.orders"],
         before["gold.sales.orders"]

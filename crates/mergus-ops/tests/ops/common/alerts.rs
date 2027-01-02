@@ -1,5 +1,5 @@
 //! Helpers of the alert tests: a webhook receiver, a model graph, run journals and a bench
-//! that runs checks on a real `ops.duckdb`.
+//! that runs checks on real operations.
 
 use std::collections::{BTreeMap, VecDeque};
 use std::path::PathBuf;
@@ -126,11 +126,7 @@ pub fn journal(
             json!({"run_id": RUN, "model": model, "test": test, "kind": kind, "status": status}),
         ));
     }
-    JournalLines {
-        path: "journal".to_owned(),
-        run_id: RUN.to_owned(),
-        lines,
-    }
+    super::journal_of(RUN, &lines)
 }
 
 /// The journal of a run in which `silver.orders` failed with `MG-0701`.
@@ -155,6 +151,8 @@ pub fn findings_retried(
     let owners = [("silver.orders".to_owned(), "sales-data".to_owned())].into();
     let title = |code: &str| (code == "MG-0701").then(|| "A secret is missing".to_owned());
     let facts = RunFacts {
+        missing: &BTreeMap::new(),
+        now: mergus_ports::Clock::now(&clock()),
         exit_code,
         retries_left,
         duration_ms,
@@ -188,7 +186,7 @@ pub fn of_kind<'a>(sent: &'a [Value], kind: &str) -> &'a Value {
     sent.iter().find(|alert| alert["kind"] == kind).unwrap()
 }
 
-/// An ops database, a receiver, a clock and random numbers for the checks of one test.
+/// Operations, a receiver, a clock and random numbers for the checks of one test.
 pub struct Bench {
     pub root: PathBuf,
     pub receiver: Receiver,
@@ -225,7 +223,7 @@ impl Bench {
         findings: Findings,
         webhook: Option<&Webhook>,
     ) -> Vec<AlertWarning> {
-        let database = database(&self.root);
+        let database = database();
         let ports = AlertPorts {
             database: &database,
             files: &FILES,
@@ -256,25 +254,26 @@ impl Bench {
             .collect()
     }
 
-    /// Every value of the first column of `sql` on the ops database, as text.
+    /// Every value of the first column of `sql` on operations, as text.
     pub fn rows(&self, sql: &SqlText) -> Vec<String> {
         strings(&mut reopen(&self.root), sql)
     }
 
-    /// Seeds `ops.runs` with succeeded runs of `prod` lasting `durations`.
+    /// Seeds `runs` with succeeded runs of `prod` lasting `durations`.
     pub fn history(&self, durations: &[i64]) {
         let mut store: OpsStore = reopen(&self.root);
         for (index, duration) in durations.iter().enumerate() {
             let sql = sql!(
-                "INSERT INTO runs (run_id, command, environment, started_at, duration_ms, \
-                       status) VALUES (?, 'run', 'prod', CAST(? AS TIMESTAMP), ?, 'succeeded')"
+                "INSERT INTO {into} (run_id, command, environment, started_at, duration_ms, \
+                       status) VALUES (?, 'run', 'prod', CAST(? AS TIMESTAMP), ?, 'succeeded')",
+                into = super::table("runs")
             );
             let params = [
                 SqlValue::Text(format!("{index:032x}")),
                 SqlValue::Text(format!("2026-11-0{}T00:00:00.000Z", index + 1)),
                 SqlValue::Integer(*duration),
             ];
-            store.connection().execute(&sql, &params).unwrap();
+            store.execute(&sql, &params).unwrap();
         }
     }
 }

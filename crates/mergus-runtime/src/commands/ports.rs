@@ -5,13 +5,13 @@ use std::ops::Deref;
 use std::path::Path;
 use std::sync::Arc;
 
-use mergus_cycle::CyclePorts;
-use mergus_ops::Waiting;
+use mergus_cycle::{CycleError, CyclePorts};
 use mergus_ports::real::RealClock;
-use mergus_ports::{CancelToken, Environment, FileSystem, SqlParser};
+use mergus_ports::{CancelToken, Database, Environment, FileSystem, SqlParser, Writer};
 use mergus_security::SecretPlaces;
 use mergus_upkeep::UpkeepPorts;
 
+use crate::commands::error::CommandError;
 use crate::{Asked, Call, Interface, Person};
 
 /// The machine of one command, read through it, and who called the command.
@@ -27,6 +27,8 @@ pub(crate) struct Ports<'a> {
     pub(crate) person: Option<&'a dyn Person>,
     /// What serves the interface of a project to a browser.
     pub(crate) interface: Option<&'a dyn Interface>,
+    /// Who the versions of the store say wrote them (MG-REQ-0552.1).
+    writer: Option<&'a Writer>,
     /// The environment the command works on: `prod` until `--env` selects another
     /// (MG-REQ-1206.3).
     pub(crate) env: &'a str,
@@ -49,6 +51,7 @@ impl<'a> Ports<'a> {
             cancel_again: call.cancel_again.clone(),
             person: call.person,
             interface: call.interface,
+            writer: None,
             env: mergus_project::PROD,
         }
     }
@@ -66,11 +69,14 @@ impl<'a> Ports<'a> {
         self.machine
     }
 
-    /// What opens the ops database, waiting up to 10 seconds while another process holds it for
-    /// a moment: the finalizer of a run, or `mergus ui`, which reads it (MG-REQ-1430.3).
-    pub(crate) fn ops_waiting(&self) -> Option<Waiting<'a>> {
-        let database = self.machine.ops_database?;
-        Some(Waiting::new(database, self.machine.clock))
+    /// The DuckDB that opens operations.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`CycleError::NoDatabase`] without a cache directory for its extensions.
+    pub(crate) fn operations(&self) -> Result<&'a dyn Database, CommandError> {
+        let database = self.machine.ops_database;
+        database.ok_or_else(|| CycleError::NoDatabase.into())
     }
 
     /// The person who reads and answers the question `asked`, when there is one.
@@ -85,6 +91,17 @@ impl<'a> Ports<'a> {
     {
         Ports {
             env,
+            ..self.clone()
+        }
+    }
+
+    /// These ports, whose versions of the store say that `writer` wrote them (MG-REQ-0552.1).
+    pub(crate) fn written_by<'b>(&self, writer: &'b Writer) -> Ports<'b>
+    where
+        'a: 'b,
+    {
+        Ports {
+            writer: Some(writer),
             ..self.clone()
         }
     }
@@ -125,6 +142,7 @@ impl<'a> Ports<'a> {
             sql_parser: self.sql_parser,
             database: self.database,
             witness: self.witness,
+            writer: self.writer,
             env: self.env,
         }
     }

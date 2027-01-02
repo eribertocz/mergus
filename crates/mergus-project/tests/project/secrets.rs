@@ -36,7 +36,7 @@ fn only_secrets<T>(read: Result<T, LayoutError>) -> Result<Vec<ProjectError>, La
     }
 }
 
-/// The literal-secret problems of reading `project.toml` and `sources/*.toml`.
+/// The literal-secret problems of reading `code/project.toml` and `code/sources/*.toml`.
 fn secrets(files: &[(&str, &str)]) -> Vec<ProjectError> {
     project(files)
         .and_then(|fs| only_secrets(read_configuration(&fs, Path::new(ROOT))))
@@ -60,25 +60,25 @@ fn literal(path: &str, line: usize, key: &str) -> ProjectError {
 /// The secrets found in a source file holding `toml`.
 fn in_source(toml: &str) -> Vec<ProjectError> {
     secrets(&[
-        ("project.toml", "name = \"sales\"\n"),
-        ("sources/crm.toml", toml),
+        ("code/project.toml", "name = \"sales\"\n"),
+        ("code/sources/crm.toml", toml),
     ])
 }
 
 #[test]
 fn mg_req_0320_literal_secret_rejected() {
     let found = secrets(&[(
-        "project.toml",
-        "name = \"sales\"\n\n[gold]\nlocation = \"s3://key:hunter2@bucket/gold\"\n",
+        "code/project.toml",
+        "name = \"sales\"\n\n[warehouse]\ndata = \"s3://key:hunter2@bucket/data\"\n",
     )]);
-    assert_eq!(found, [literal("project.toml", 4, "gold.location")]);
+    assert_eq!(found, [literal("code/project.toml", 4, "warehouse.data")]);
     let error = &found[0];
     assert_eq!(error.code(), "MG-0309");
     let message = error.to_string();
     assert!(!message.contains("hunter2"), "{message}");
     assert!(message.contains("{ secret = \"<name>\" }"), "{message}");
-    assert!(message.contains("project.toml") && message.contains("line 4"));
-    assert!(message.contains("gold.location"), "{message}");
+    assert!(message.contains("code/project.toml") && message.contains("line 4"));
+    assert!(message.contains("warehouse.data"), "{message}");
 }
 
 #[test]
@@ -93,7 +93,7 @@ fn mg_req_0363_literal_secrets_detected() {
 fn url_passwords() {
     assert_eq!(
         in_source("url = \"postgres://app:pa55@db.local:5432/crm\"\n"),
-        [literal("sources/crm.toml", 1, "url")]
+        [literal("code/sources/crm.toml", 1, "url")]
     );
     assert_eq!(in_source("url = \"postgres://app@db.local/crm\"\n"), []);
     assert_eq!(in_source("url = \"https://db.local/a:b@c\"\n"), []);
@@ -106,7 +106,7 @@ fn private_keys() {
     let end = "PRIVATE KEY-----";
     assert_eq!(
         in_source(&format!("cert = \"\"\"\n{begin} RSA {end}\nMIIE\n\"\"\"\n")),
-        [literal("sources/crm.toml", 1, "cert")]
+        [literal("code/sources/crm.toml", 1, "cert")]
     );
     assert_eq!(
         in_source(&format!("cert = \"{begin} CERTIFICATE-----\\n{end}\"\n")),
@@ -127,7 +127,7 @@ fn secret_keys() {
     ] {
         assert_eq!(
             in_source(&format!("{key} = \"x\"\n")),
-            [literal("sources/crm.toml", 1, key)],
+            [literal("code/sources/crm.toml", 1, key)],
             "{key}"
         );
     }
@@ -144,8 +144,8 @@ fn arrays_and_references() {
     assert_eq!(
         in_source("tokens = [\"a\"]\napi_key = [\"\", \"b\"]\nauth = { token = \"c\" }\n"),
         [
-            literal("sources/crm.toml", 2, "api_key[1]"),
-            literal("sources/crm.toml", 3, "auth.token"),
+            literal("code/sources/crm.toml", 2, "api_key[1]"),
+            literal("code/sources/crm.toml", 3, "auth.token"),
         ]
     );
     assert_eq!(
@@ -157,19 +157,19 @@ fn arrays_and_references() {
     assert_eq!(
         in_source("auth = { secret = \"Hunter2\" }\nbox = { secret = \"crm\", x = 1 }\n"),
         [
-            literal("sources/crm.toml", 1, "auth.secret"),
-            literal("sources/crm.toml", 2, "box.secret"),
+            literal("code/sources/crm.toml", 1, "auth.secret"),
+            literal("code/sources/crm.toml", 2, "box.secret"),
         ]
     );
     assert_eq!(
         in_source("[auth]\nsecret = \"hunter\"\n"),
-        [literal("sources/crm.toml", 2, "auth.secret")]
+        [literal("code/sources/crm.toml", 2, "auth.secret")]
     );
     assert_eq!(
         in_source("password = \"Secret:crm\"\ntoken = \"secret:crm\"\n"),
         [
-            literal("sources/crm.toml", 1, "password"),
-            literal("sources/crm.toml", 2, "token"),
+            literal("code/sources/crm.toml", 1, "password"),
+            literal("code/sources/crm.toml", 2, "token"),
         ]
     );
 }
@@ -177,14 +177,16 @@ fn arrays_and_references() {
 #[test]
 fn mg_req_0363_folder_files_are_checked() {
     let fs = project(&[
-        ("project.toml", "name = \"sales\"\n"),
-        ("models/sales/orders.sql", "select 1\n"),
-        ("models/sales/mergus.toml", "[all]\ntoken = \"abc\"\n"),
+        ("code/project.toml", "name = \"sales\"\n"),
+        ("code/models/sales/mergus.toml", "[all]\ntoken = \"abc\"\n"),
     ])
     .unwrap();
     let layout = read_layout(&fs, Path::new(ROOT)).unwrap();
     let found = only_secrets(read_model_options(&fs, Path::new(ROOT), &layout)).unwrap();
-    assert_eq!(found, [literal("models/sales/mergus.toml", 2, "all.token")]);
+    assert_eq!(
+        found,
+        [literal("code/models/sales/mergus.toml", 2, "all.token")]
+    );
 }
 
 /// The texts to hide of an argument of the command line, with what holds it.
@@ -223,4 +225,21 @@ fn mg_req_0363_the_secrets_of_an_argument() {
     );
     let key = ["-----BEGIN RSA ", "PRIVATE KEY-----"].concat();
     assert_eq!(of(None, &key), [key.clone(), key]);
+}
+
+/// MG-REQ-0532.1: a catalog that is neither the word `sqlite` nor a secret is told as any wrong
+/// value is.
+#[test]
+fn mg_req_0532_1_a_wrong_word_for_a_catalog_is_not_a_wrong_secret() {
+    let text = "name = \"shop\"\n[warehouse]\ncatalog = \"sqlit\"\n";
+    let files = project(&[("code/project.toml", text)]).unwrap();
+    let Err(LayoutError::Invalid(problems)) = read_configuration(&files, Path::new(ROOT)) else {
+        panic!("the catalog is read");
+    };
+    assert!(!problems.is_empty());
+    for problem in &problems {
+        assert_eq!(problem.code(), "MG-0305");
+        let told = problem.to_string();
+        assert!(!told.contains("is not a secret reference"), "{told}");
+    }
 }

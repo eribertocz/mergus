@@ -55,7 +55,7 @@ pub(crate) fn read(ports: &Ports<'_>, run_id: &str) -> Result<Whole, Halt> {
 /// # Errors
 ///
 /// Halts with every problem of the project, and when it cannot be read.
-fn read_with(
+pub(crate) fn read_with(
     ports: &Ports<'_>,
     root: &Path,
     python: Option<&dyn Python>,
@@ -134,7 +134,8 @@ fn interpreter(
     {
         return Ok(None);
     }
-    let scratch = scratch_dir(&read.root, run_id);
+    let work = project::work_of(ports.environment, ports.files, &read.root)?;
+    let scratch = scratch_dir(&work, run_id);
     let env = child_environment(&scratch.display().to_string(), ports.environment);
     python::ready(ports, &read.root, env).map(Some)
 }

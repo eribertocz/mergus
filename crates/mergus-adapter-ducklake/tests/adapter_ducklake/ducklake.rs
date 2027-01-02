@@ -1,22 +1,23 @@
 //! MG-REQ-0286 and MG-REQ-0288 on the simulated `Database`: it answers each statement with the
 //! result recorded for it, and a wrapper logs every call the adapter makes.
 
-use std::sync::{Arc, Mutex};
+mod logged;
+
+use std::sync::Arc;
 use std::time::Duration;
 
 use arrow::array::{ArrayRef, AsArray, Int64Array, RecordBatch, RecordBatchIterator, StringArray};
 use arrow::datatypes::{DataType, Field, Int64Type, Schema};
 use mergus_adapter::{AdapterError, BatchStream, Retention, StorageAdapter, VersionRef, WriteMode};
 use mergus_adapter_ducklake::DuckLakeAdapter;
-use mergus_ports::{
-    Database, DatabaseConnection, DatabaseLocation, DuckLakeAccess, DuckLakeCatalog, Extension,
-    LoadedExtension, PortError, SqlText, SqlValue, Timestamp,
-};
-use mergus_sim::{ClockFaults, DatabaseFaults, SimClock, SimDatabase};
+use mergus_ports::{DuckLakeCatalog, SqlValue, Timestamp};
+use mergus_sim::{ClockFaults, SimClock, SimDatabase};
+
+use logged::Logged;
 
 const SNAPSHOT_EXISTS: &str =
     "SELECT count(*) AS found FROM ducklake_snapshots(?) WHERE snapshot_id = ?";
-const READ_ORDERS: &str = "SELECT * FROM \"lake\".\"orders\" AT (VERSION => ?)";
+const READ_ORDERS: &str = "SELECT * FROM \"lake\".\"main\".\"orders\" AT (VERSION => ?)";
 const CREATE_STAGE: &str = "CREATE TABLE \"mergus_stage_0\" (\"id\" BIGINT)";
 const LATEST: &str = "SELECT max(snapshot_id) AS snapshot_id FROM ducklake_snapshots(?)";
 const SNAPSHOTS: &str = "SELECT snapshot_id, epoch_us(snapshot_time) AS micros \
@@ -24,113 +25,23 @@ const SNAPSHOTS: &str = "SELECT snapshot_id, epoch_us(snapshot_time) AS micros \
 const EXPIRE: &str = "CALL ducklake_expire_snapshots(?, versions => [?])";
 const CLEANUP: &str = "CALL ducklake_cleanup_old_files(?, cleanup_all => true)";
 
+/// The query of the last snapshot that the connection committed.
+const COMMITTED: &str = "SELECT CAST(id AS BIGINT) AS id FROM ducklake_last_committed_snapshot(?)";
+
 /// The statements `commit` runs to publish the rows staged for `orders` with append.
-const COMMIT_APPEND: [&str; 6] = [
+const COMMIT_APPEND: [&str; 8] = [
     "BEGIN TRANSACTION",
-    "CREATE TABLE IF NOT EXISTS \"lake\".\"orders\" AS SELECT * FROM \"mergus_stage_0\" LIMIT 0",
-    "SELECT column_name FROM (DESCRIBE \"lake\".\"orders\")",
-    "INSERT INTO \"lake\".\"orders\" BY NAME SELECT * FROM \"mergus_stage_0\"",
+    "CREATE SCHEMA IF NOT EXISTS \"lake\".\"main\"",
+    "CREATE TABLE IF NOT EXISTS \"lake\".\"main\".\"orders\" AS SELECT * FROM \"mergus_stage_0\" LIMIT 0",
+    "SELECT column_name FROM (DESCRIBE \"lake\".\"main\".\"orders\")",
+    "INSERT INTO \"lake\".\"main\".\"orders\" BY NAME SELECT * FROM \"mergus_stage_0\"",
+    VIEWS,
     "COMMIT",
     "DROP TABLE \"mergus_stage_0\"",
 ];
 
-/// A `Database` that logs the SQL of every call of its connections, then delegates.
-#[derive(Clone)]
-struct Logged {
-    inner: SimDatabase,
-    log: Arc<Mutex<Vec<String>>>,
-}
-
-#[cfg(test)]
-impl Logged {
-    fn new() -> Self {
-        Self {
-            inner: SimDatabase::new(1, DatabaseFaults::default()),
-            log: Arc::default(),
-        }
-    }
-
-    fn take_log(&self) -> Vec<String> {
-        std::mem::take(&mut *self.log.lock().unwrap())
-    }
-}
-
-#[cfg(test)]
-impl Database for Logged {
-    fn connect(
-        &self,
-        location: &DatabaseLocation,
-    ) -> Result<Box<dyn DatabaseConnection>, PortError> {
-        Ok(Box::new(LoggedConnection {
-            inner: self.inner.connect(location)?,
-            log: Arc::clone(&self.log),
-        }))
-    }
-}
-
-struct LoggedConnection {
-    inner: Box<dyn DatabaseConnection>,
-    log: Arc<Mutex<Vec<String>>>,
-}
-
-#[cfg(test)]
-impl LoggedConnection {
-    fn push(&self, entry: String) {
-        self.log.lock().unwrap().push(entry);
-    }
-}
-
-#[cfg(test)]
-impl DatabaseConnection for LoggedConnection {
-    fn connect_again(&mut self) -> Result<Box<dyn DatabaseConnection>, PortError> {
-        Ok(Box::new(Self {
-            inner: self.inner.connect_again()?,
-            log: Arc::clone(&self.log),
-        }))
-    }
-
-    fn execute(&mut self, sql: &SqlText, params: &[SqlValue]) -> Result<usize, PortError> {
-        self.push(sql.to_string());
-        self.inner.execute(sql, params)
-    }
-
-    fn query_arrow(
-        &mut self,
-        sql: &SqlText,
-        params: &[SqlValue],
-    ) -> Result<Vec<RecordBatch>, PortError> {
-        self.push(sql.to_string());
-        self.inner.query_arrow(sql, params)
-    }
-
-    fn append_arrow(&mut self, table: &str, batch: &RecordBatch) -> Result<(), PortError> {
-        self.push(format!("append to {table}"));
-        self.inner.append_arrow(table, batch)
-    }
-
-    fn attach_ducklake(&mut self, catalog: &DuckLakeCatalog) -> Result<(), PortError> {
-        self.push(format!("catalog {} attached", catalog.alias));
-        self.inner.attach_ducklake(catalog)
-    }
-
-    fn attach_ducklake_encrypted(
-        &mut self,
-        catalog: &DuckLakeCatalog,
-        access: &DuckLakeAccess,
-    ) -> Result<(), PortError> {
-        self.push(format!("catalog {} attached encrypted", catalog.alias));
-        self.inner.attach_ducklake_encrypted(catalog, access)
-    }
-
-    fn load_extension(&mut self, extension: Extension) -> Result<(), PortError> {
-        self.push(format!("extension {extension:?} loaded"));
-        self.inner.load_extension(extension)
-    }
-
-    fn loaded_extensions(&self) -> Vec<LoadedExtension> {
-        self.inner.loaded_extensions()
-    }
-}
+/// The query of the names given to the tables of the store: none here.
+const VIEWS: &str = "SELECT schema_name || '.' || view_name, sql FROM duckdb_views() WHERE NOT internal AND database_name = ?";
 
 #[cfg(test)]
 fn catalog() -> DuckLakeCatalog {
@@ -138,6 +49,8 @@ fn catalog() -> DuckLakeCatalog {
         alias: "lake".to_owned(),
         metadata: "metadata.ducklake".to_owned(),
         data_path: "data/".to_owned(),
+        encrypted: false,
+        writer: None,
     }
 }
 
@@ -221,15 +134,22 @@ fn mg_req_0286_write_invisible_before_commit() {
     }
     let held: ArrayRef = Arc::new(StringArray::from(vec!["id"]));
     let held = vec![RecordBatch::try_from_iter([("column_name", held)]).unwrap()];
-    database.inner.record_query(COMMIT_APPEND[2], vec![], held);
-    let latest = vec![int_batch(&[("snapshot_id", vec![2])])];
+    database.inner.record_query(COMMIT_APPEND[3], vec![], held);
     database
         .inner
-        .record_query(LATEST, vec![text("lake")], latest);
+        .record_query(VIEWS, vec![text("lake")], Vec::new());
+    // The connection committed nothing before, and nothing by this one either as this database
+    // tells it: the version is then the latest one.
+    let committed = |id: Vec<i64>| vec![int_batch(&[("id", id)])];
+    let (of_lake, latest) = (vec![text("lake")], int_batch(&[("snapshot_id", vec![2])]));
+    let inner = &database.inner;
+    inner.record_query(COMMITTED, of_lake.clone(), committed(Vec::new()));
+    inner.record_query(LATEST, of_lake, vec![latest]);
     database.take_log();
     assert_eq!(adapter.commit().unwrap(), VersionRef::new("2"));
-    let mut expected: Vec<&str> = COMMIT_APPEND.to_vec();
-    expected.push(LATEST);
+    let mut expected = vec![COMMITTED];
+    expected.extend(COMMIT_APPEND);
+    expected.extend([COMMITTED, LATEST]);
     assert_eq!(database.take_log(), expected);
 }
 
@@ -241,6 +161,10 @@ fn mg_req_0286_failed_commit_publishes_nothing() {
     adapter
         .write("orders", WriteMode::Replace, orders(vec![5]))
         .unwrap();
+    let committed = int_batch(&[("id", vec![1])]);
+    database
+        .inner
+        .record_query(COMMITTED, vec![text("lake")], vec![committed]);
     // The transaction starts, then the catalog refuses the table: the adapter rolls back.
     database
         .inner
@@ -249,7 +173,7 @@ fn mg_req_0286_failed_commit_publishes_nothing() {
     database.take_log();
     assert!(matches!(adapter.commit(), Err(AdapterError::Storage(_))));
     let log = database.take_log();
-    assert_eq!(log.first().map(String::as_str), Some(COMMIT_APPEND[0]));
+    assert_eq!(log[..2], [COMMITTED, COMMIT_APPEND[0]]);
     assert_eq!(log.last().map(String::as_str), Some("ROLLBACK"));
     assert!(
         !log.iter().any(|statement| statement == "COMMIT"),
@@ -364,7 +288,7 @@ fn mg_req_0511_timestamps_and_decimals_are_stored_natively() {
             .contains(&DataType::Decimal128(39, 0))
     );
 
-    let create = "CREATE TABLE \"mergus_stage_0\" (\"at\" TIMESTAMPTZ, \"local\" TIMESTAMP, \
+    let create = "CREATE TABLE \"mergus_stage_0\" (\"at\" TIMESTAMP WITH TIME ZONE, \"local\" TIMESTAMP, \
                   \"amount\" DECIMAL(18,2))";
     database.inner.record_execute(create, Vec::new(), 0);
     let at: ArrayRef =

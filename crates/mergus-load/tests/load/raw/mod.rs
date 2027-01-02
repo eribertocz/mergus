@@ -15,7 +15,7 @@ use arrow::array::{
 };
 use arrow::datatypes::{DataType, Field, Int64Type, Schema, SchemaRef, TimeUnit};
 use mergus_adapter::{VersionRef, WriteMode};
-use mergus_load::{RawError, RawLoad, write_raw};
+use mergus_load::{LOADS, RawError, RawLoad, Watermarks, load_raw};
 use mergus_ports::Timestamp;
 use mergus_source::DeclaredTable;
 
@@ -86,6 +86,7 @@ fn load(key: &[&str], id: &str, at: i64, rows: RecordBatch, deleted: Vec<RecordB
         source: "erp".to_owned(),
         table: DeclaredTable {
             name: "sales".to_owned(),
+            raw_name: "sales".to_owned(),
             key: key.iter().map(|column| (*column).to_owned()).collect(),
             incremental: None,
         },
@@ -95,6 +96,18 @@ fn load(key: &[&str], id: &str, at: i64, rows: RecordBatch, deleted: Vec<RecordB
         rows: vec![rows],
         deleted,
     }
+}
+
+#[cfg(test)]
+/// Loads `load` into `adapter`, the store at the version `previous`; its mark is not looked at.
+fn write_raw(
+    adapter: &mut Memory,
+    load: &RawLoad,
+    previous: Option<&VersionRef>,
+) -> Result<VersionRef, RawError> {
+    let clock = registry::clock_at(FIRST_AT);
+    let marks = Watermarks::default();
+    load_raw((adapter, None), &clock, load, previous, &marks)
 }
 
 #[cfg(test)]
@@ -136,7 +149,7 @@ fn mg_req_0511_raw_keeps_native_types() {
         None,
     )
     .unwrap();
-    for table in ["erp__sales", "erp__sales__changes"] {
+    for table in ["raw.sales", "raw.sales__changes"] {
         let stored = adapter.latest(table);
         // Every source column keeps its name, its Arrow type and its values: no text blob.
         for field in schema().fields() {
@@ -181,7 +194,7 @@ fn mg_req_0512_raw_metadata_columns() {
         vec![keys(&[2])],
     );
     write_raw(&mut adapter, &second, Some(&version)).unwrap();
-    for table in ["erp__sales", "erp__sales__changes"] {
+    for table in ["raw.sales", "raw.sales__changes"] {
         assert_metadata_schema(&adapter.latest(table), table);
     }
     metadata_values(&adapter);
@@ -214,7 +227,7 @@ fn assert_metadata_schema(stored: &RecordBatch, table: &str) {
 /// deleted.
 #[cfg(test)]
 fn metadata_values(adapter: &Memory) {
-    let changes = adapter.latest("erp__sales__changes");
+    let changes = adapter.latest("raw.sales__changes");
     assert_eq!(ints(&changes, "sale_id"), [1, 2, 3, 2]);
     assert_eq!(
         texts(&changes, "_load_id"),
@@ -235,7 +248,7 @@ fn metadata_values(adapter: &Memory) {
         times(&changes, "_deleted_at"),
         [None, None, None, Some(SECOND_AT)]
     );
-    let current = adapter.latest("erp__sales");
+    let current = adapter.latest("raw.sales");
     assert_eq!(flags(&current, "_deleted"), [false, false]);
     assert_eq!(times(&current, "_deleted_at"), [None, None]);
 }
@@ -253,11 +266,13 @@ fn mg_req_0518_current_and_changes_views() {
     let version = write_raw(&mut adapter, &first, None).unwrap();
     // MG-REQ-0518.1: one commit appends to `__changes` and replaces the current table.
     assert_eq!(adapter.commits(), 1);
+    // Its mark is in the same commit (MG-REQ-0542.1).
     assert_eq!(
         adapter.writes,
         [
-            ("erp__sales__changes".to_owned(), WriteMode::Append),
-            ("erp__sales".to_owned(), WriteMode::Replace)
+            ("raw.sales__changes".to_owned(), WriteMode::Append),
+            ("raw.sales".to_owned(), WriteMode::Replace),
+            (LOADS.to_owned(), WriteMode::Append)
         ]
     );
 
@@ -278,7 +293,7 @@ fn mg_req_0518_current_and_changes_views() {
 /// The tables after sales 1, 2 and 3, then a load where 2 changes, 4 is new and 3 is deleted.
 #[cfg(test)]
 fn current_and_changes(adapter: &Memory) {
-    let current = adapter.latest("erp__sales");
+    let current = adapter.latest("raw.sales");
     let mut rows: Vec<(i64, String)> = ints(&current, "sale_id")
         .into_iter()
         .zip(texts(&current, "_load_id"))
@@ -294,7 +309,7 @@ fn current_and_changes(adapter: &Memory) {
     );
 
     // Every version and the delete; MG-REQ-0518.2: the delete carries the last known values.
-    let changes = adapter.latest("erp__sales__changes");
+    let changes = adapter.latest("raw.sales__changes");
     assert_eq!(ints(&changes, "sale_id"), [1, 2, 3, 2, 4, 3]);
     assert_eq!(
         flags(&changes, "_deleted"),
@@ -310,7 +325,7 @@ fn current_and_changes(adapter: &Memory) {
     assert_eq!(times(&deleted, "_deleted_at"), [Some(SECOND_AT)]);
 }
 
-/// MG-REQ-0518.3: a key returned twice fails, names it, and writes nothing.
+/// MG-REQ-0518.3: a key returned twice fails, names it, and writes nothing but its mark.
 #[cfg(test)]
 fn repeated_key_writes_nothing(adapter: &mut Memory, version: &VersionRef) {
     let twice = load(
@@ -339,8 +354,8 @@ fn repeated_key_writes_nothing(adapter: &mut Memory, version: &VersionRef) {
         message.contains("erp") && message.contains("sales") && message.contains("sale_id = 5"),
         "{message}"
     );
-    assert_eq!(adapter.commits(), 2);
-    assert_eq!(adapter.writes.len(), 4);
+    assert_eq!(adapter.commits(), 3);
+    assert_eq!(adapter.writes[6..], [(LOADS.to_owned(), WriteMode::Append)]);
 }
 
 #[test]
@@ -350,9 +365,9 @@ fn mg_req_0518_without_key_current_is_the_latest_load() {
     let version = write_raw(&mut adapter, &first, None).unwrap();
     let second = load(&[], "l2", SECOND_AT, sales(&[(7, 70)]), Vec::new());
     write_raw(&mut adapter, &second, Some(&version)).unwrap();
-    assert_eq!(ints(&adapter.latest("erp__sales"), "sale_id"), [7]);
+    assert_eq!(ints(&adapter.latest("raw.sales"), "sale_id"), [7]);
     assert_eq!(
-        ints(&adapter.latest("erp__sales__changes"), "sale_id"),
+        ints(&adapter.latest("raw.sales__changes"), "sale_id"),
         [1, 1, 7]
     );
 }

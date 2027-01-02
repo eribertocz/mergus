@@ -1,0 +1,822 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:pauta:1:model",
+  "title": "Pauta 1 · model file (*.model.yaml)",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "pauta": {
+      "const": 1,
+      "description": "Version of the format."
+    },
+    "name": {
+      "type": "string",
+      "pattern": "^[^.\\s/\\\\:*?\"<>|\\u0000-\\u001f]{1,63}(\\.[^.\\s/\\\\:*?\"<>|\\u0000-\\u001f]{1,63})+$",
+      "description": "Name of the table it creates: group.table."
+    },
+    "description": {
+      "type": "string",
+      "minLength": 1,
+      "description": "What the table contains."
+    },
+    "owner": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Who answers for the table."
+    },
+    "tags": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "uniqueItems": true,
+      "description": "Tags to find it."
+    },
+    "external": {
+      "const": true,
+      "description": "Someone outside the project fills the table."
+    },
+    "inputs": {
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/name"
+      },
+      "additionalProperties": {
+        "oneOf": [
+          {
+            "$ref": "#/$defs/table"
+          },
+          {
+            "$ref": "#/$defs/input"
+          }
+        ]
+      },
+      "description": "Tables it reads. On the left, the name the code uses."
+    },
+    "code": {
+      "$ref": "#/$defs/code"
+    },
+    "columns": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": {
+        "$ref": "#/$defs/name"
+      },
+      "additionalProperties": {
+        "oneOf": [
+          {
+            "$ref": "#/$defs/type"
+          },
+          {
+            "$ref": "#/$defs/column"
+          }
+        ]
+      },
+      "description": "Columns it delivers."
+    },
+    "key": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/name"
+      },
+      "minItems": 0,
+      "uniqueItems": true,
+      "description": "Columns that identify a row. [] means a single row."
+    },
+    "stored": {
+      "type": "boolean",
+      "default": true,
+      "description": "true: it is stored. false: it is calculated when read."
+    },
+    "repeatable": {
+      "type": "boolean",
+      "default": true,
+      "description": "false: the calculation uses randomness, the current time or something from outside."
+    },
+    "parts": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "by": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/name"
+            },
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/name"
+              },
+              "minItems": 1,
+              "uniqueItems": true
+            }
+          ],
+          "description": "Columns of the result that separate the parts."
+        },
+        "every": {
+          "enum": [
+            "hour",
+            "day",
+            "week",
+            "month",
+            "quarter",
+            "year"
+          ],
+          "description": "Size of each part, if separated by time."
+        },
+        "before": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 0,
+          "description": "Previous parts each part needs to read."
+        },
+        "after": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 0,
+          "description": "Following parts each part needs to read."
+        },
+        "timezone": {
+          "type": "string",
+          "default": "UTC",
+          "description": "IANA time zone of the edges, for timestamptz columns."
+        }
+      },
+      "required": [
+        "by"
+      ],
+      "dependentRequired": {
+        "before": [
+          "every"
+        ],
+        "after": [
+          "every"
+        ],
+        "timezone": [
+          "every"
+        ]
+      },
+      "description": "Calculate by parts.",
+      "if": {
+        "required": [
+          "every"
+        ],
+        "properties": {
+          "every": {
+            "const": "hour"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "timezone": false
+        }
+      }
+    },
+    "history": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "by": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/name"
+            },
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/name"
+              },
+              "minItems": 1,
+              "uniqueItems": true
+            }
+          ],
+          "description": "Columns that identify what changes."
+        },
+        "valid_from": {
+          "$ref": "#/$defs/name",
+          "description": "Column with the start of each version."
+        },
+        "valid_to": {
+          "$ref": "#/$defs/name",
+          "description": "Column with the end of each version; empty in the current one."
+        },
+        "deleted": {
+          "enum": [
+            "close",
+            "keep"
+          ],
+          "default": "close",
+          "description": "What to do with what disappears from the input."
+        }
+      },
+      "required": [
+        "by",
+        "valid_from",
+        "valid_to"
+      ],
+      "description": "Keep every version of each row."
+    },
+    "checks": {
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "type": {
+                "const": "allowed"
+              },
+              "severity": {
+                "enum": [
+                  "error",
+                  "warn"
+                ],
+                "default": "error",
+                "description": "error: does not publish. warn: publishes and warns."
+              },
+              "column": {
+                "$ref": "#/$defs/name"
+              },
+              "values": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "type",
+              "column",
+              "values"
+            ]
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "type": {
+                "const": "range"
+              },
+              "severity": {
+                "enum": [
+                  "error",
+                  "warn"
+                ],
+                "default": "error",
+                "description": "error: does not publish. warn: publishes and warns."
+              },
+              "column": {
+                "$ref": "#/$defs/name"
+              },
+              "min": {
+                "type": [
+                  "number",
+                  "string"
+                ]
+              },
+              "max": {
+                "type": [
+                  "number",
+                  "string"
+                ]
+              }
+            },
+            "required": [
+              "type",
+              "column"
+            ],
+            "anyOf": [
+              {
+                "required": [
+                  "min"
+                ]
+              },
+              {
+                "required": [
+                  "max"
+                ]
+              }
+            ]
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "type": {
+                "const": "reference"
+              },
+              "severity": {
+                "enum": [
+                  "error",
+                  "warn"
+                ],
+                "default": "error",
+                "description": "error: does not publish. warn: publishes and warns."
+              },
+              "columns": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/name"
+                },
+                "minItems": 1,
+                "uniqueItems": true
+              },
+              "to": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "table": {
+                    "$ref": "#/$defs/table"
+                  },
+                  "columns": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/name"
+                    },
+                    "minItems": 1,
+                    "uniqueItems": true
+                  }
+                },
+                "required": [
+                  "table",
+                  "columns"
+                ]
+              }
+            },
+            "required": [
+              "type",
+              "columns",
+              "to"
+            ]
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "type": {
+                "const": "rows"
+              },
+              "severity": {
+                "enum": [
+                  "error",
+                  "warn"
+                ],
+                "default": "error",
+                "description": "error: does not publish. warn: publishes and warns."
+              },
+              "min": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "max": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "anyOf": [
+              {
+                "required": [
+                  "min"
+                ]
+              },
+              {
+                "required": [
+                  "max"
+                ]
+              }
+            ]
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "type": {
+                "const": "query"
+              },
+              "severity": {
+                "enum": [
+                  "error",
+                  "warn"
+                ],
+                "default": "error",
+                "description": "error: does not publish. warn: publishes and warns."
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "code": {
+                "allOf": [
+                  {
+                    "$ref": "#/$defs/code"
+                  },
+                  {
+                    "properties": {
+                      "python": false
+                    }
+                  }
+                ]
+              }
+            },
+            "required": [
+              "type",
+              "name",
+              "code"
+            ]
+          }
+        ]
+      },
+      "description": "Checks on the data, before publishing."
+    },
+    "examples": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "given": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/$defs/rows"
+            }
+          },
+          "expect": {
+            "$ref": "#/$defs/rows"
+          }
+        },
+        "required": [
+          "name",
+          "given",
+          "expect"
+        ]
+      },
+      "description": "Tests of the calculation with little data."
+    },
+    "extensions": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[a-z0-9-]+(\\.[a-z0-9-]+)+$"
+      },
+      "additionalProperties": {
+        "type": "object"
+      },
+      "description": "What belongs to each tool, under a reversed domain."
+    },
+    "requires": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "uniqueItems": true,
+      "description": "Extensions without which the table would come out different."
+    }
+  },
+  "required": [
+    "pauta",
+    "name",
+    "columns"
+  ],
+  "allOf": [
+    {
+      "if": {
+        "required": [
+          "external"
+        ]
+      },
+      "then": {
+        "properties": {
+          "inputs": false,
+          "code": false,
+          "stored": false,
+          "repeatable": false,
+          "parts": false,
+          "history": false,
+          "checks": false,
+          "examples": false,
+          "requires": false
+        }
+      },
+      "else": {
+        "required": [
+          "code"
+        ]
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "stored"
+        ],
+        "properties": {
+          "stored": {
+            "const": false
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "parts": false,
+          "history": false
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "repeatable"
+        ],
+        "properties": {
+          "repeatable": {
+            "const": false
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "parts": false,
+          "examples": false,
+          "stored": {
+            "const": true
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "parts"
+        ]
+      },
+      "then": {
+        "required": [
+          "inputs"
+        ],
+        "properties": {
+          "history": false
+        }
+      },
+      "else": {
+        "properties": {
+          "inputs": {
+            "additionalProperties": {
+              "properties": {
+                "part": false,
+                "whole": false
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "history"
+        ]
+      },
+      "then": {
+        "properties": {
+          "key": false
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "name": {
+      "type": "string",
+      "pattern": "^[^.\\s/\\\\:*?\"<>|\\u0000-\\u001f]{1,63}$"
+    },
+    "table": {
+      "$ref": "#/properties/name"
+    },
+    "input": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "from": {
+          "$ref": "#/$defs/table",
+          "description": "The real table."
+        },
+        "part": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/name"
+            },
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/name"
+              },
+              "minItems": 1,
+              "uniqueItems": true
+            }
+          ],
+          "description": "Columns of this table that correspond to parts.by. By default, the same ones."
+        },
+        "whole": {
+          "const": true,
+          "description": "It is read whole in each part."
+        }
+      },
+      "required": [
+        "from"
+      ],
+      "not": {
+        "required": [
+          "part",
+          "whole"
+        ]
+      }
+    },
+    "code": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": {
+        "pattern": "^[a-z][a-z0-9_-]*$"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/path"
+      },
+      "description": "One file per engine or language. Only Python accepts the long form.",
+      "properties": {
+        "python": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/path"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "file": {
+                  "$ref": "#/$defs/path"
+                },
+                "function": {
+                  "type": "string",
+                  "minLength": 1,
+                  "default": "model"
+                },
+                "includes": {
+                  "type": "array",
+                  "items": {
+                    "allOf": [
+                      {
+                        "$ref": "#/$defs/path"
+                      },
+                      {
+                        "pattern": "(^|/)[A-Za-z_][A-Za-z0-9_]*\\.py$"
+                      }
+                    ]
+                  },
+                  "minItems": 1,
+                  "uniqueItems": true,
+                  "description": "Other .py files of the project that the code imports by name."
+                }
+              },
+              "required": [
+                "file"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "path": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "oneOf": [
+        {
+          "enum": [
+            "boolean",
+            "int8",
+            "int16",
+            "int32",
+            "int64",
+            "float32",
+            "float64",
+            "string",
+            "binary",
+            "date",
+            "time",
+            "timestamp",
+            "timestamptz",
+            "uuid",
+            "json"
+          ]
+        },
+        {
+          "type": "string",
+          "pattern": "^decimal\\(([1-9]|[12][0-9]|3[0-8]),([0-9]|[12][0-9]|3[0-8])\\)$"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "list": {
+              "$ref": "#/$defs/type"
+            }
+          },
+          "required": [
+            "list"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "struct": {
+              "type": "object",
+              "minProperties": 1,
+              "propertyNames": {
+                "$ref": "#/$defs/name"
+              },
+              "additionalProperties": {
+                "$ref": "#/$defs/type"
+              }
+            }
+          },
+          "required": [
+            "struct"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "map": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "key": {
+                  "$ref": "#/$defs/type"
+                },
+                "value": {
+                  "$ref": "#/$defs/type"
+                }
+              },
+              "required": [
+                "key",
+                "value"
+              ]
+            }
+          },
+          "required": [
+            "map"
+          ]
+        }
+      ]
+    },
+    "column": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "$ref": "#/$defs/type"
+        },
+        "required": {
+          "type": "boolean",
+          "default": false,
+          "description": "It can never be empty."
+        },
+        "personal_data": {
+          "type": "boolean",
+          "description": "Its values are about a person who can be identified. Without it, nobody has said."
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1
+        },
+        "renamed_from": {
+          "$ref": "#/$defs/name",
+          "description": "Previous name of the column."
+        }
+      },
+      "required": [
+        "type"
+      ]
+    },
+    "rows": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    }
+  }
+}

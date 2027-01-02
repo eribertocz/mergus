@@ -3,7 +3,7 @@
 //! source, whose rows grow: each column looks personal by its name, by its values, or not
 //! at all, and is decided `block`, `pseudonymize`, `allow`, `none`, or not at all.
 //! After every load, every column of raw is either not personal or decided so that it may be
-//! written. The source is a real DuckDB in memory; raw and ops are storage adapters in memory.
+//! written. The source is a real DuckDB in memory; the store is a storage adapter in memory.
 
 #![cfg(test)]
 
@@ -29,6 +29,7 @@ use serde_json::{Map, Value, json};
 use memory::Memory;
 
 use crate::simulation::{Campaign, simulate};
+use crate::work::Work;
 
 /// The columns a table may gain, each with what makes it personal, and its values by row.
 const COLUMNS: [(&str, Looks); 6] = [
@@ -108,8 +109,8 @@ struct UnclassifiedPii;
 
 /// Raw, ops and the key of pseudonyms, kept across the loads of a run.
 struct World {
-    raw: Memory,
-    ops: Memory,
+    store: Memory,
+    work: Work,
     key: PiiKey,
     seed: u64,
 }
@@ -140,8 +141,8 @@ impl Scenario for UnclassifiedPii {
         let variable = SecretRef::from_name(PII_KEY).unwrap().variable();
         let environment = SimEnvironment::new([(variable, "k".repeat(32))], None);
         World {
-            raw: Memory::default(),
-            ops: Memory::default(),
+            store: Memory::default(),
+            work: Work::default(),
             key: pii_key("prod", &environment, &SimKeychain::new()).unwrap(),
             seed,
         }
@@ -151,8 +152,8 @@ impl Scenario for UnclassifiedPii {
         world
             .load(load)
             .map_err(|error| Violation::new(format!("the load failed: {error}")))?;
-        for table in ["erp__customers", "erp__customers__changes"] {
-            let schema = world.raw.latest(table).schema();
+        for table in ["raw.customers", "raw.customers__changes"] {
+            let schema = world.store.latest(table).schema();
             for field in schema.fields() {
                 let Some((_, looks)) = COLUMNS.iter().find(|(name, _)| name == field.name()) else {
                     continue;
@@ -191,7 +192,7 @@ fn source(load: &Load) -> Source {
     Source {
         name: "erp".to_owned(),
         file: ConfigFile {
-            path: "sources/erp.toml".to_owned(),
+            path: "code/sources/erp.toml".to_owned(),
             canonical: value.to_string(),
             value,
         },
@@ -253,7 +254,7 @@ impl World {
         let source = source(load);
         let mut attached = attached(load);
         let table = declared_tables(&source).remove(0);
-        let hours = i128::try_from(self.ops.commits()).unwrap();
+        let hours = i128::try_from(self.store.commits()).unwrap();
         let clock = SimClock::new(
             self.seed,
             Timestamp::from_unix_nanos(hours * 3_600_000_000_000),
@@ -265,17 +266,16 @@ impl World {
             source: &source,
             table: &table,
             chunk_rows: load.chunk.and_then(NonZeroU32::new),
-            raw_version: version(self.raw.commits()),
-            ops_version: version(self.ops.commits()),
+            version: version(self.store.commits()),
             pii_key: Some(&self.key),
         };
         let mut stores = Stores {
-            raw: &mut self.raw,
-            ops: &mut self.ops,
+            store: &mut self.store,
             clock: &clock,
             random: &random,
             cancel: None,
             witness: None,
+            parts: self.work.parts(),
         };
         load_table(&mut stores, &mut attached, &table_load).map(|_| ())
     }

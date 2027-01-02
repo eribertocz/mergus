@@ -4,7 +4,7 @@ Extract from databases (ADBC) and files.
 
 ## What it does
 
-- Checks the source files `sources/*.toml` that `mergus-project` has read and validated
+- Checks the source files `code/sources/*.toml` that `mergus-project` has read and validated
   against their schema (MG-REQ-0376), and returns every problem in one pass, each with its
   `MG-####` code, its file, its line and the key at fault:
   - `MG-0401`, an error: an incremental table declares no `key` (MG-REQ-0414);
@@ -26,7 +26,7 @@ Extract from databases (ADBC) and files.
 
 - Reads the tables a source declares under `[tables.<name>]`, and no other (MG-REQ-0402),
   from an attached source, and names the raw tables each lands in:
-  `raw.<source>__<table>` and `raw.<source>__<table>__changes` (MG-REQ-0403). The select
+  `raw.<table>` and `raw.<table>__changes` (MG-REQ-0387.2). The select
   list is the caller's column list, with the key and incremental columns added; the
   incremental filter `"<incremental>" >= ?` is sent to the source with the caller's mark
   (MG-REQ-0404). A table without `incremental`, or read without a mark, is read completely
@@ -85,12 +85,12 @@ Extract from databases (ADBC) and files.
     a warning (`ImpactUnknown`) with the reason, and its tables show `unknown`
     (MG-REQ-0432.2).
 - Reads an incremental table chunk by chunk with `IncrementalReader`, whose position moves
-  past a chunk only when the caller says it committed it (MG-REQ-0413, MG-REQ-0418). With
+  past a chunk only when the caller says it kept it (MG-REQ-0413, MG-REQ-0469). With
   the watermark of the last load, the read starts at `watermark − overlap` for a `DATE`,
   `TIMESTAMP` (read as UTC) or `TIMESTAMPTZ` column, the overlap counted in whole days rounded
   up for a `DATE`, and at the watermark for any other (MG-REQ-0412.2); the overlap is the
   table's, else the source's, else `1h`. A resumed read
-  starts after the key the caller gives (MG-REQ-0418.2).
+  starts after the key the caller gives (MG-REQ-0469.2).
 - Detects deletes as declared (MG-REQ-0415): `{ column = "<name>" }` splits each chunk into kept and
   deleted rows, `true` or any non-NULL value of a non-boolean column being a delete, and a
   source without the column is `MG-0411`, before any row is read; `compare` reads the key and

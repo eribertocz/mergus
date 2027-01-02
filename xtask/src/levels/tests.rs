@@ -98,7 +98,11 @@ fn repository(name: &str, more: &str) -> PathBuf {
         "tests/slt/shop/shop.slt",
         "\nquery I\nSELECT 1\n----\n1\n",
     );
-    write(&root, "tests/slt/shop/project.toml", "name = \"shop\"\n");
+    write(
+        &root,
+        "tests/slt/shop/code/project.toml",
+        "name = \"shop\"\n",
+    );
     write(&root, "crates/mergus-demo/Cargo.toml", "");
     write(&root, "crates/mergus-demo/src/lib.rs", SOURCE);
     write(&root, "fuzz/Cargo.toml", "[[bin]]\nname = \"words\"\n");
@@ -132,7 +136,14 @@ fn mg_req_0105_every_output_has_a_snapshot() {
     );
     assert!(findings(test_levels(&root)).contains("snapshot `plan` of `plan` is not committed"));
     write(&root, "tests/slt/empty/empty.slt", "# nothing\n");
-    assert!(findings(test_levels(&root)).contains("tests/slt/empty is not a project"));
+    write(&root, "tests/slt/quiet/quiet.slt", "# nothing\n");
+    write(&root, "tests/slt/quiet/code/project.toml", "name = \"a\"\n");
+    write(&root, "tests/slt/bare/bare.slt", "\nquery I\nSELECT 1\n");
+    let found = findings(test_levels(&root));
+    for case in ["empty", "quiet", "bare"] {
+        let expected = format!("tests/slt/{case} is not a project");
+        assert!(found.contains(&expected), "{expected}\n{found}");
+    }
 
     let some = entry("plan", "ignored") + &entry("events", "slt") + &entry("other", "absent");
     let found = findings(test_levels(&repository("levels-missing", &some)));

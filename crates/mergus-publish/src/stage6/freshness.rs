@@ -35,9 +35,9 @@ pub(super) fn members(
     let mut members = Members::new();
     for model in &read.models {
         let name = model.options.name.as_str();
-        let Some(table) = published.get(name) else {
+        if !published.contains(name) {
             continue;
-        };
+        }
         let newest = lineage
             .raw(name)
             .iter()
@@ -45,14 +45,9 @@ pub(super) fn members(
             .max();
         let fresh = fresh_text(model);
         let judged = freshness(newest, fresh.as_deref(), now).map_err(|error| {
-            super::failed(
-                PublicationStep::Commit,
-                table,
-                super::INTERNAL,
-                error.text(),
-            )
+            super::failed(PublicationStep::Commit, name, super::INTERNAL, error.text())
         })?;
-        members.insert(table.clone(), judged.freshness);
+        members.insert(name.to_owned(), judged.freshness);
     }
     Ok(members)
 }
@@ -81,26 +76,51 @@ mod tests {
 
     use super::*;
 
+    // size: one project and the time of each of its tables
     /// MG-REQ-0259.1 and .2: the data of a gold table is that of the newest raw table its
     /// lineage reads; one that reads none has no time, and one without a target has none.
     #[test]
     fn mg_req_0259_a_table_has_the_time_of_its_newest_raw_table() {
         let files = SimFileSystem::new();
         for (path, text) in [
-            ("project.toml", "name = \"sales\"\n"),
+            ("code/project.toml", "name = \"sales\"\n"),
             (
-                "sources/erp.toml",
+                "code/sources/erp.toml",
                 "kind = \"database\"\nconnection = { secret = \"erp\" }\n[tables.orders]\n\
                  [tables.items]\n",
             ),
-            ("models/lines.sql", "SELECT * FROM raw.erp__items"),
             (
-                "models/gold/sales/orders.sql",
-                "SELECT o.* FROM raw.erp__orders o JOIN lines i ON true",
+                "code/sources/items.model.yaml",
+                "pauta: 1\nname: raw.items\nexternal: true\ncolumns: {id: int64}\n",
             ),
-            ("models/gold/sales/days.sql", "SELECT 1 AS day"),
             (
-                "models/gold/sales/mergus.toml",
+                "code/models/lines.model.yaml",
+                "pauta: 1\nname: intermediate.lines\ninputs: {items: raw.items}\n\
+                 code: {duckdb: lines.sql}\ncolumns: {id: int64}\n",
+            ),
+            ("code/models/lines.sql", "SELECT * FROM items"),
+            (
+                "code/sources/orders.model.yaml",
+                "pauta: 1\nname: raw.orders\nexternal: true\ncolumns: {id: int64}\n",
+            ),
+            (
+                "code/models/gold/sales/orders.model.yaml",
+                "pauta: 1\nname: gold.sales.orders\n\
+                 inputs: {lines: intermediate.lines, raw_orders: raw.orders}\n\
+                 code: {duckdb: orders.sql}\ncolumns: {id: int64}\n",
+            ),
+            (
+                "code/models/gold/sales/orders.sql",
+                "SELECT o.* FROM raw_orders o JOIN lines i ON true",
+            ),
+            (
+                "code/models/gold/sales/days.model.yaml",
+                "pauta: 1\nname: gold.sales.days\ncode: {duckdb: days.sql}\n\
+                 columns: {day: int32}\n",
+            ),
+            ("code/models/gold/sales/days.sql", "SELECT 1 AS day"),
+            (
+                "code/models/gold/sales/mergus.toml",
                 "[orders]\nfresh = \"6 hours\"\n",
             ),
         ] {
@@ -117,7 +137,7 @@ mod tests {
         };
         let read = read_project(&ports, Path::new("/p")).unwrap();
         let at = |hours: i128| Timestamp::from_unix_nanos(hours * 3_600_000_000_000);
-        let extracted = [("orders", 1), ("items", 2)]
+        let extracted = [("gold.sales.orders", 1), ("items", 2)]
             .map(|(table, hours)| (("erp".to_owned(), table.to_owned()), at(hours)));
         let found = members(&read, &extracted.into(), at(3)).unwrap();
         let expected = |data_as_of: Option<&str>, fresh: Option<&str>| Freshness {

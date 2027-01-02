@@ -9,3 +9,5 @@ mod failures;
 mod roots;
 #[cfg(test)]
 mod sends;
+#[cfg(test)]
+mod unopened;

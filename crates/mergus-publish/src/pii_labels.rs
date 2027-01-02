@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use mergus_contracts::generated::mergus_manifest_v1::{PiiColumn, PiiColumnLabelsItem};
 use mergus_plan::{ColumnLineage, GateError, column_lineage};
 use mergus_ports::{PortError, SqlParser};
-use mergus_project::{ModelOptions, Publication, ReadProject, Source};
+use mergus_project::{ModelOptions, ReadProject, Source};
 use mergus_security::{
     LabelModel, ModelPii, PiiLabel, PiiOptionError, TableLabels, gold_gate, project_labels,
 };
@@ -25,7 +25,7 @@ pub struct ProjectPii {
 }
 
 /// One model, as its labels need it.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct PiiModel<'a> {
     /// Its effective options.
     pub options: &'a ModelOptions,
@@ -33,6 +33,8 @@ pub struct PiiModel<'a> {
     pub code: &'a str,
     /// The tables it reads: a model bare, a raw table as `raw.<table>`.
     pub inputs: &'a [String],
+    /// The table of each name that its code reads.
+    pub tables: BTreeMap<String, String>,
 }
 
 impl ProjectPii {
@@ -53,6 +55,7 @@ impl ProjectPii {
                 options: &model.options,
                 code: &model.code,
                 inputs: &model.inputs,
+                tables: model.tables(),
             })
             .collect();
         Self::of(&models, &read.configuration.sources, parser, columns)
@@ -78,13 +81,13 @@ impl ProjectPii {
         for model in models {
             match ModelPii::of(model.options) {
                 Ok(pii) => {
-                    let gold = model.options.publication != Publication::Intermediate;
+                    let gold = model.options.is_published();
                     entries.insert(model.options.name.clone(), (pii, gold));
                 }
                 Err(found) => errors.extend(found),
             }
             let found = lineage(parser, &model.options.path, model.code)?;
-            lineages.push(found.qualified(model.inputs));
+            lineages.push(found.qualified(&model.tables));
         }
         if !errors.is_empty() {
             return Ok(Err(errors));
@@ -111,7 +114,7 @@ impl ProjectPii {
     }
 
     /// The labels of the table `name`: a model by name, a raw table as
-    /// `raw.<source>__<table>`.
+    /// `raw.<table>`.
     #[must_use]
     pub fn labels(&self, name: &str) -> Option<&TableLabels> {
         self.tables.get(name)
@@ -183,7 +186,7 @@ impl ProjectPii {
     }
 
     /// The checks of step 1 of stage 6 for the models that are not resolved, and for the
-    /// labelled columns stored under a numbered name (MG-REQ-0639), on their real output columns
+    /// labelled columns stored under a name that DuckDB numbered inside the query, on their real output columns
     /// `columns`, by model: `MG-1012` for each `pii` entry that names none of
     /// them (MG-REQ-1035.7), and the gold gate's `MG-1010` for a gold one (MG-REQ-1036.2).
     #[must_use]

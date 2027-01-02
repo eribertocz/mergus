@@ -7,22 +7,21 @@ use std::path::Path;
 
 use std::collections::BTreeSet;
 
-use mergus_adapter_ducklake::{Profile, Zone, resolve_location, zone_storage};
-use mergus_catalog::{CatalogError, CatalogStore, ChainError, ManifestId, manifest_hash, stale_at};
+use mergus_catalog::{CatalogError, CatalogStore, ChainError, ManifestId, manifest_hash};
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
 use mergus_contracts::{Text, Told, canonical_json, displayed, text};
-use mergus_ports::{FileSystem, Timestamp};
+use mergus_ports::FileSystem;
 use mergus_project::Configuration;
 use serde_json::Value;
 
-use crate::Previous;
+use crate::{Previous, published_in};
 
 /// What the walk of a manifest chain found: how many manifests it read, and every manifest
 /// that breaks the chain (MG-REQ-1054.4).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ManifestChain {
-    /// How many manifests the walk read: 0 when the project has no gold or the environment
-    /// no pointer.
+    /// How many manifests the walk read: 0 when the environment has no
+    /// pointer.
     pub length: usize,
     /// Every manifest that does not verify, or that is missing, from the pointer back.
     pub broken: Vec<BrokenManifest>,
@@ -40,8 +39,6 @@ pub struct BrokenManifest {
 /// Why the manifest chain cannot be read at all.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum ManifestChainError {
-    /// The gold is of profile `cloud`, whose catalog this release does not read.
-    CloudGold,
     /// The pointer or a manifest cannot be read.
     Unreadable {
         /// The environment.
@@ -54,7 +51,6 @@ pub enum ManifestChainError {
 impl Told for ManifestChainError {
     fn text(&self) -> Text {
         match self {
-            Self::CloudGold => text!("publish-cloud-gold"),
             Self::Unreadable {
                 environment,
                 reason,
@@ -65,61 +61,41 @@ impl Told for ManifestChainError {
 
 displayed!(ManifestChainError);
 
-/// Walks the manifest chain of `environment` in the gold that `configuration` declares, its
-/// relative location resolved against `root`.
+/// Walks the manifest chain of `environment` in the store that `configuration` gives the
+/// project at `root`.
 ///
 /// # Errors
 ///
-/// Fails with [`ManifestChainError::CloudGold`] for a `cloud` gold, and with
-/// [`ManifestChainError::Unreadable`] when the pointer or a manifest cannot be read.
+/// Fails with [`ManifestChainError::Unreadable`] when the pointer or a manifest cannot be read.
 pub fn manifest_chain(
     files: &dyn FileSystem,
     root: &Path,
     configuration: &Configuration,
     environment: &str,
 ) -> Result<ManifestChain, ManifestChainError> {
-    let Some(gold) = zone_storage(configuration)
-        .into_iter()
-        .find(|storage| storage.zone == Zone::Gold)
-    else {
-        return Ok(ManifestChain::default());
-    };
-    if gold.profile == Profile::Cloud {
-        return Err(ManifestChainError::CloudGold);
-    }
     let unreadable = |error: CatalogError| ManifestChainError::Unreadable {
         environment: environment.to_owned(),
         reason: error.text(),
     };
-    let catalog = CatalogStore::local(files, &resolve_location(root, &gold.location));
+    let catalog = published_in(files, &configuration.warehouse(root));
     let head = catalog.latest(environment).map_err(unreadable)?;
-    walk(&catalog, head).map_err(unreadable)
+    chain_from(&catalog, head).map_err(unreadable)
 }
 
 /// The current manifest of `environment`, the one its pointer `envs/<name>/latest` names in
-/// the gold that `configuration` declares, its relative location resolved against `root`;
-/// `None` when the project has no gold or the pointer does not exist (MG-REQ-1229).
+/// the store that `configuration` gives the project at `root`; `None` when the pointer does
+/// not exist (MG-REQ-1229).
 ///
 /// # Errors
 ///
-/// Fails with [`ManifestChainError::CloudGold`] for a `cloud` gold, and with
-/// [`ManifestChainError::Unreadable`] when the pointer or the manifest cannot be read.
+/// Fails with [`ManifestChainError::Unreadable`] when the pointer or the manifest cannot be read.
 pub fn current_manifest(
     files: &dyn FileSystem,
     root: &Path,
     configuration: &Configuration,
     environment: &str,
 ) -> Result<Option<MergusManifest>, ManifestChainError> {
-    let Some(gold) = zone_storage(configuration)
-        .into_iter()
-        .find(|storage| storage.zone == Zone::Gold)
-    else {
-        return Ok(None);
-    };
-    if gold.profile == Profile::Cloud {
-        return Err(ManifestChainError::CloudGold);
-    }
-    let catalog = CatalogStore::local(files, &resolve_location(root, &gold.location));
+    let catalog = published_in(files, &configuration.warehouse(root));
     let current =
         Previous::read(&catalog, environment).map_err(|error| ManifestChainError::Unreadable {
             environment: environment.to_owned(),
@@ -128,22 +104,14 @@ pub fn current_manifest(
     Ok(current.map(|current| current.manifest().clone()))
 }
 
-/// The names of the tables of `manifest` older than their freshness target at `now`, as
-/// `mergus_catalog::stale_at` judges them (MG-REQ-1121.2, MG-REQ-0259.3).
-#[must_use]
-pub fn stale_tables(manifest: &MergusManifest, now: Timestamp) -> BTreeSet<String> {
-    manifest
-        .tables
-        .iter()
-        .filter(|table| stale_at(&table.freshness, now))
-        .map(|table| table.name.clone())
-        .collect()
-}
-
 /// Walks the chain back from `head`, recording every manifest that breaks it. A manifest
 /// whose content does not verify still names its predecessor, so the walk goes on; it stops
 /// at a manifest that is missing, unreadable as JSON, or met twice.
-fn walk(
+///
+/// # Errors
+///
+/// Fails when the store cannot be read.
+pub fn chain_from(
     catalog: &CatalogStore<'_>,
     head: Option<ManifestId>,
 ) -> Result<ManifestChain, CatalogError> {

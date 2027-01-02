@@ -46,20 +46,20 @@ fn mg_req_0687_py_model_is_polars_only() {
             "MG-0644",
             Some(line),
             format!(
-                "`models/sql_steps.py` line {line}: step `{step}` returns SQL, and a `.py` model \
+                "`code/models/sql_steps.py` line {line}: step `{step}` returns SQL, and a `.py` model \
                  is Polars only; write that query as a `.sql` model, and read that model here"
             ),
         )
     };
     let found = problems("sql_steps");
     assert_eq!(summary(&found), [sql(9, "totals"), sql(16, "branches")]);
-    assert_eq!(found[0].path(), "models/sql_steps.py");
+    assert_eq!(found[0].path(), "code/models/sql_steps.py");
     assert_eq!(found[0].column(), None);
 
     // Imports of a model, wherever they are written: the standard library, `polars` and the
     // modules of `lib/`, with their submodules, are allowed.
-    let lib = [("rates", "lib/rates"), ("slow", "lib/slow")];
-    let path = "models/foreign_imports.py";
+    let lib = [("rates", "code/lib/rates"), ("slow", "code/lib/slow")];
+    let path = "code/models/foreign_imports.py";
     let expected = [
         foreign(path, (2, 1), "numpy"),
         foreign(path, (5, 1), "pandas.api.types"),
@@ -75,7 +75,7 @@ fn mg_req_0687_py_model_is_polars_only() {
         (
             "MG-0645",
             Some(2),
-            "`models/foreign_imports.py` line 2 column 1: module `numpy` cannot be imported; \
+            "`code/models/foreign_imports.py` line 2 column 1: module `numpy` cannot be imported; \
              import only `polars`, the standard library of Python and the modules of `lib/`, by \
              name"
                 .to_owned()
@@ -85,10 +85,10 @@ fn mg_req_0687_py_model_is_polars_only() {
     // When `lib/` has the module, the fix is the right line.
     assert_eq!(
         messages[2].2,
-        "`models/foreign_imports.py` line 6 column 1: module `.` cannot be imported; a module of \
+        "`code/models/foreign_imports.py` line 6 column 1: module `.` cannot be imported; a module of \
          `lib/` is imported by name: write `import rates`"
     );
-    let lib = [("helpers", "lib/helpers"), ("rates", "lib/rates")];
+    let lib = [("helpers", "code/lib/helpers"), ("rates", "code/lib/rates")];
     let expected = [
         foreign(path, (2, 1), "numpy"),
         foreign(path, (5, 1), "pandas.api.types"),
@@ -103,8 +103,8 @@ fn mg_req_0687_py_model_is_polars_only() {
     assert_eq!(without[1], foreign(path, (3, 1), "rates"));
 
     // A `lib` module follows the same rule, whether a model imports it or not.
-    let lib = [("foreign", "lib/foreign"), ("rates", "lib/rates")];
-    let path = "lib/foreign.py";
+    let lib = [("foreign", "code/lib/foreign"), ("rates", "code/lib/rates")];
+    let path = "code/lib/foreign.py";
     assert_foreign(
         lib_modules::read("plain", &lib),
         &[

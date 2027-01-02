@@ -119,6 +119,9 @@ pub struct Table {
     /// The labelled columns of the table and their labels, sorted by column, no column twice; absent when no column is labelled (MG-REQ-1037.1).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pii: Option<Vec<PiiColumn>>,
+    /// The tables of raw it comes from whose rows are of an earlier load than the others, sorted by `table`; absent when there is none (MG-REQ-0755.3).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub older_inputs: Option<Vec<OlderInput>>,
 }
 
 /// The publication level of the table.
@@ -276,9 +279,19 @@ pub enum PiiColumnLabelsItem {
     Pseudonymized,
 }
 
+/// A table of raw whose rows are of an earlier load than the others (MG-REQ-0755.3).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OlderInput {
+    /// The table, `raw.<table>`.
+    pub table: String,
+    /// When its rows were loaded, RFC 3339 in UTC.
+    pub loaded_at: String,
+}
+
 impl crate::Contract for MergusManifest {
     const NAME: &'static str = "mergus_manifest";
     const VERSION: u32 = 1;
-    const SEMANTIC_VERSION: &'static str = "1.5.0";
+    const SEMANTIC_VERSION: &'static str = "1.6.0";
     const SCHEMA: &'static str = include_str!("../../../../schemas/mergus_manifest/v1/schema.json");
 }

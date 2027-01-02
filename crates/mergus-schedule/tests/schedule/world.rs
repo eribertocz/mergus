@@ -21,6 +21,8 @@ pub struct World {
     pub sources: Mutex<Vec<SourceCheck>>,
     pub lease: Option<Lease>,
     pub alive: BTreeSet<String>,
+    /// The tick from which none of `alive` is so any more.
+    pub all_ended_at: Option<usize>,
     /// Called at each tick, with its number from 1.
     pub on_tick: Option<Box<dyn Fn(usize)>>,
     /// Called at each source check, while it runs.
@@ -40,6 +42,7 @@ pub struct World {
 pub fn cron(name: &str, expression: &str) -> Trigger {
     Trigger {
         name: name.to_owned(),
+        load: None,
         kind: TriggerKind::Cron(Cron::parse(expression).unwrap()),
     }
 }
@@ -49,6 +52,7 @@ pub fn cron(name: &str, expression: &str) -> Trigger {
 pub fn source(name: &str, source: &str, minutes: u64) -> Trigger {
     Trigger {
         name: name.to_owned(),
+        load: None,
         kind: TriggerKind::Source {
             source: source.to_owned(),
             every: std::time::Duration::from_secs(minutes * 60),
@@ -114,6 +118,7 @@ impl ScheduleWorld for World {
     }
 
     fn run_alive(&self, run_id: &str) -> bool {
-        self.alive.contains(run_id)
+        let ended = self.all_ended_at;
+        ended.is_none_or(|tick| *self.ticks.borrow() < tick) && self.alive.contains(run_id)
     }
 }

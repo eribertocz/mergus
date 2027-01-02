@@ -1,16 +1,16 @@
 ---
 source: crates/mergus-cycle/tests/cycle/project/shared.rs
 ---
+loaded []
 planned
-  Step { model: "daily", model_id: "mdl_lr4nc2rcf47ihsl7", fingerprint: "<hash 0>", inputs: [], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["daily"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
-  Step { model: "orders", model_id: "mdl_76ws4jngudanb3dn", fingerprint: "<hash 1>", inputs: [], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "gold.trade.daily", model_id: "mdl_yxaxkucd6syfvy65", fingerprint: "<hash 0>", inputs: [], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["gold.trade.daily"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "gold.trade.orders", model_id: "mdl_h5k7en6d3j4usw22", fingerprint: "<hash 1>", inputs: [], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["gold.trade.orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
 gated 8
 executing 2
 executed
-loaded []
 $ run []
-  Step { model: "daily", model_id: "mdl_lr4nc2rcf47ihsl7", fingerprint: "<hash 0>", inputs: [], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["daily"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
-  Step { model: "orders", model_id: "mdl_76ws4jngudanb3dn", fingerprint: "<hash 1>", inputs: [], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "gold.trade.daily", model_id: "mdl_yxaxkucd6syfvy65", fingerprint: "<hash 0>", inputs: [], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["gold.trade.daily"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "gold.trade.orders", model_id: "mdl_h5k7en6d3j4usw22", fingerprint: "<hash 1>", inputs: [], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["gold.trade.orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
 named {}
 withheld Some(None)
 RunReport {
@@ -21,9 +21,9 @@ RunReport {
     ),
     warnings: [],
 }
-$ StepRequest { model: "large", step: None, offset: 0, limit: 10 }
+$ StepRequest { model: "gold.trade.large", step: None, offset: 0, limit: 10, at: None }
 PreviewedStep {
-    step: "_step1",
+    step: "gold.trade.large",
     page: Page {
         columns: [
             ResultColumn {
@@ -45,190 +45,183 @@ PreviewedStep {
         ],
         row_count: 2,
     },
-    parameters: [],
     warnings: [],
 }
+loaded []
 planned
-  Step { model: "apart", model_id: "mdl_mvlphmc4z5qvpbil", fingerprint: "<hash 2>", inputs: [], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["apart"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
-  Step { model: "daily", model_id: "mdl_lr4nc2rcf47ihsl7", fingerprint: "<hash 0>", inputs: [], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["daily"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
-  Step { model: "orders", model_id: "mdl_76ws4jngudanb3dn", fingerprint: "<hash 1>", inputs: [], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 3, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
-  Step { model: "large", model_id: "mdl_dbxje2iix57iwzhc", fingerprint: "<hash 3>", inputs: ["orders"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 4, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["large"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "gold.trade.apart", model_id: "mdl_glyft3g27wok23dc", fingerprint: "<hash 2>", inputs: [], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["gold.trade.apart"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "gold.trade.daily", model_id: "mdl_yxaxkucd6syfvy65", fingerprint: "<hash 0>", inputs: [], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["gold.trade.daily"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "gold.trade.orders", model_id: "mdl_h5k7en6d3j4usw22", fingerprint: "<hash 1>", inputs: [], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 3, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["gold.trade.orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "gold.trade.large", model_id: "mdl_i72fhjp7y6h5wzii", fingerprint: "<hash 3>", inputs: ["gold.trade.orders"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 4, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["gold.trade.large"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
 gated 8
 executing 4
-started apart
-finished apart true
-tested Test(TestResult { model: "apart", test: "relationship.id = \"orders.id\"", action: Warn, failing_rows: 1, total_rows: 1, examples: NoKey })
-tested FailingRows { model: "apart", test: "relationship.id = \"orders.id\"", rows: [{"id": String("9")}] }
-started large
-finished large true
+started gold.trade.apart
+finished gold.trade.apart true
+started gold.trade.large
+finished gold.trade.large true
 executed
-read {"column_name": String("id"), "input_column": String("id"), "input_table": String("orders"), "model": String("large")}
-loaded []
+read {"column_name": String("id"), "input_column": String("id"), "input_table": String("gold.trade.orders"), "model": String("gold.trade.large")}
 $ run []
-  Step { model: "apart", model_id: "mdl_mvlphmc4z5qvpbil", fingerprint: "<hash 2>", inputs: [], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["apart"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
-  Step { model: "daily", model_id: "mdl_lr4nc2rcf47ihsl7", fingerprint: "<hash 0>", inputs: [], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["daily"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
-  Step { model: "orders", model_id: "mdl_76ws4jngudanb3dn", fingerprint: "<hash 1>", inputs: [], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 3, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
-  Step { model: "large", model_id: "mdl_dbxje2iix57iwzhc", fingerprint: "<hash 3>", inputs: ["orders"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 4, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["large"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
-named {"orders": "<directory>/shop/.mergus/work/runs/00000000000000000000000000000002/pinned/orders.arrow"}
-withheld Some(Some(MixedRun { reused: ["daily", "orders"], computed: ["apart", "large"] }))
+  Step { model: "gold.trade.apart", model_id: "mdl_glyft3g27wok23dc", fingerprint: "<hash 2>", inputs: [], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["gold.trade.apart"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "gold.trade.daily", model_id: "mdl_yxaxkucd6syfvy65", fingerprint: "<hash 0>", inputs: [], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["gold.trade.daily"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "gold.trade.orders", model_id: "mdl_h5k7en6d3j4usw22", fingerprint: "<hash 1>", inputs: [], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 3, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["gold.trade.orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "gold.trade.large", model_id: "mdl_i72fhjp7y6h5wzii", fingerprint: "<hash 3>", inputs: ["gold.trade.orders"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 4, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["gold.trade.large"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+named {}
+withheld Some(Some(MixedRun { reused: ["gold.trade.daily", "gold.trade.orders"], computed: ["gold.trade.apart", "gold.trade.large"] }))
 RunReport {
     outcome: Ok(
         Finished {
             rows: {
-                "apart": 1,
-                "large": 2,
+                "gold.trade.apart": 1,
+                "gold.trade.large": 2,
             },
         },
     ),
     warnings: [],
 }
+loaded []
 planned
-  Step { model: "apart", model_id: "mdl_mvlphmc4z5qvpbil", fingerprint: "<hash 2>", inputs: [], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["apart"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
-  Step { model: "daily", model_id: "mdl_lr4nc2rcf47ihsl7", fingerprint: "<hash 0>", inputs: [], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["daily"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
-  Step { model: "orders", model_id: "mdl_76ws4jngudanb3dn", fingerprint: "<hash 1>", inputs: [], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 3, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
-  Step { model: "large", model_id: "mdl_dbxje2iix57iwzhc", fingerprint: "<hash 3>", inputs: ["orders"], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 4, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["large"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "gold.trade.apart", model_id: "mdl_glyft3g27wok23dc", fingerprint: "<hash 2>", inputs: [], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["gold.trade.apart"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "gold.trade.daily", model_id: "mdl_yxaxkucd6syfvy65", fingerprint: "<hash 0>", inputs: [], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["gold.trade.daily"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "gold.trade.orders", model_id: "mdl_h5k7en6d3j4usw22", fingerprint: "<hash 1>", inputs: [], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 3, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["gold.trade.orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "gold.trade.large", model_id: "mdl_i72fhjp7y6h5wzii", fingerprint: "<hash 3>", inputs: ["gold.trade.orders"], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 4, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["gold.trade.large"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
 gated 8
 planned
-  Step { model: "apart", model_id: "mdl_mvlphmc4z5qvpbil", fingerprint: "<hash 2>", inputs: [], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["apart"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
-  Step { model: "daily", model_id: "mdl_lr4nc2rcf47ihsl7", fingerprint: "<hash 0>", inputs: [], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["daily"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
-  Step { model: "orders", model_id: "mdl_76ws4jngudanb3dn", fingerprint: "<hash 1>", inputs: [], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 3, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
-  Step { model: "large", model_id: "mdl_dbxje2iix57iwzhc", fingerprint: "<hash 3>", inputs: ["orders"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 4, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["large"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "gold.trade.apart", model_id: "mdl_glyft3g27wok23dc", fingerprint: "<hash 2>", inputs: [], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["gold.trade.apart"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "gold.trade.daily", model_id: "mdl_yxaxkucd6syfvy65", fingerprint: "<hash 0>", inputs: [], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["gold.trade.daily"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "gold.trade.orders", model_id: "mdl_h5k7en6d3j4usw22", fingerprint: "<hash 1>", inputs: [], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 3, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["gold.trade.orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "gold.trade.large", model_id: "mdl_i72fhjp7y6h5wzii", fingerprint: "<hash 3>", inputs: ["gold.trade.orders"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 4, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["gold.trade.large"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
 executing 4
-started apart
-finished apart true
-tested Test(TestResult { model: "apart", test: "relationship.id = \"orders.id\"", action: Warn, failing_rows: 1, total_rows: 1, examples: NoKey })
-tested FailingRows { model: "apart", test: "relationship.id = \"orders.id\"", rows: [{"id": String("9")}] }
-started large
-finished large true
+started gold.trade.apart
+finished gold.trade.apart true
+started gold.trade.large
+finished gold.trade.large true
 executed
-read {"column_name": String("id"), "input_column": String("id"), "input_table": String("orders"), "model": String("large")}
-loaded []
+read {"column_name": String("id"), "input_column": String("id"), "input_table": String("gold.trade.orders"), "model": String("gold.trade.large")}
 $ run []
-  Step { model: "apart", model_id: "mdl_mvlphmc4z5qvpbil", fingerprint: "<hash 2>", inputs: [], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["apart"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
-  Step { model: "daily", model_id: "mdl_lr4nc2rcf47ihsl7", fingerprint: "<hash 0>", inputs: [], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["daily"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
-  Step { model: "orders", model_id: "mdl_76ws4jngudanb3dn", fingerprint: "<hash 1>", inputs: [], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 3, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
-  Step { model: "large", model_id: "mdl_dbxje2iix57iwzhc", fingerprint: "<hash 3>", inputs: ["orders"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 4, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["large"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
-named {"orders": "<directory>/shop/.mergus/work/runs/00000000000000000000000000000003/pinned/orders.arrow"}
-withheld Some(Some(MixedRun { reused: ["daily", "orders"], computed: ["apart", "large"] }))
+  Step { model: "gold.trade.apart", model_id: "mdl_glyft3g27wok23dc", fingerprint: "<hash 2>", inputs: [], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["gold.trade.apart"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "gold.trade.daily", model_id: "mdl_yxaxkucd6syfvy65", fingerprint: "<hash 0>", inputs: [], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["gold.trade.daily"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "gold.trade.orders", model_id: "mdl_h5k7en6d3j4usw22", fingerprint: "<hash 1>", inputs: [], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 3, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["gold.trade.orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "gold.trade.large", model_id: "mdl_i72fhjp7y6h5wzii", fingerprint: "<hash 3>", inputs: ["gold.trade.orders"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 4, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["gold.trade.large"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+named {}
+withheld Some(Some(MixedRun { reused: ["gold.trade.daily", "gold.trade.orders"], computed: ["gold.trade.apart", "gold.trade.large"] }))
 RunReport {
     outcome: Ok(
         Finished {
             rows: {
-                "apart": 1,
-                "large": 2,
+                "gold.trade.apart": 1,
+                "gold.trade.large": 2,
             },
         },
     ),
     warnings: [],
 }
+loaded []
 planned
-  Step { model: "large", model_id: "mdl_dbxje2iix57iwzhc", fingerprint: "<hash 4>", inputs: ["orders"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["large"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "gold.trade.large", model_id: "mdl_i72fhjp7y6h5wzii", fingerprint: "<hash 4>", inputs: ["gold.trade.orders"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["gold.trade.large"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
 gated 8
 executing 1
-started large
-finished large true
+started gold.trade.large
+finished gold.trade.large true
 executed
-read {"column_name": String("id"), "input_column": String("id"), "input_table": String("orders"), "model": String("large")}
-loaded []
-$ run ["large"]
-  Step { model: "large", model_id: "mdl_dbxje2iix57iwzhc", fingerprint: "<hash 4>", inputs: ["orders"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["large"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+read {"column_name": String("id"), "input_column": String("id"), "input_table": String("gold.trade.orders"), "model": String("gold.trade.large")}
+$ run ["gold.trade.large"]
+  Step { model: "gold.trade.large", model_id: "mdl_i72fhjp7y6h5wzii", fingerprint: "<hash 4>", inputs: ["gold.trade.orders"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["gold.trade.large"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
 named {}
 withheld Some(None)
 RunReport {
     outcome: Ok(
         Finished {
             rows: {
-                "large": 3,
+                "gold.trade.large": 3,
             },
         },
     ),
     warnings: [],
 }
+loaded []
 planned
-  Step { model: "apart", model_id: "mdl_mvlphmc4z5qvpbil", fingerprint: "<hash 5>", inputs: [], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["apart"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "gold.trade.apart", model_id: "mdl_glyft3g27wok23dc", fingerprint: "<hash 5>", inputs: [], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["gold.trade.apart"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
 gated 8
 executing 1
-started apart
-finished apart true
+started gold.trade.apart
+finished gold.trade.apart true
 executed
-loaded []
-$ run ["apart"]
-  Step { model: "apart", model_id: "mdl_mvlphmc4z5qvpbil", fingerprint: "<hash 5>", inputs: [], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["apart"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
-named {"orders": "<directory>/shop/.mergus/work/runs/00000000000000000000000000000005/pinned/orders.arrow"}
+$ run ["gold.trade.apart"]
+  Step { model: "gold.trade.apart", model_id: "mdl_glyft3g27wok23dc", fingerprint: "<hash 5>", inputs: [], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["gold.trade.apart"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+named {}
 withheld Some(None)
 RunReport {
     outcome: Ok(
         Finished {
             rows: {
-                "apart": 1,
+                "gold.trade.apart": 1,
             },
         },
     ),
     warnings: [],
 }
-planned
-  Step { model: "apart", model_id: "mdl_mvlphmc4z5qvpbil", fingerprint: "<hash 5>", inputs: [], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["apart"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
-  Step { model: "daily", model_id: "mdl_lr4nc2rcf47ihsl7", fingerprint: "<hash 0>", inputs: [], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["daily"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
-  Step { model: "orders", model_id: "mdl_76ws4jngudanb3dn", fingerprint: "<hash 1>", inputs: [], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 3, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
-  Step { model: "large", model_id: "mdl_dbxje2iix57iwzhc", fingerprint: "<hash 6>", inputs: ["orders"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 4, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["large"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
-gated 8
-executing 4
-started large
-finished large true
-executed
-read {"column_name": String("id"), "input_column": String("id"), "input_table": String("orders"), "model": String("large")}
 loaded []
+planned
+  Step { model: "gold.trade.apart", model_id: "mdl_glyft3g27wok23dc", fingerprint: "<hash 5>", inputs: [], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["gold.trade.apart"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "gold.trade.daily", model_id: "mdl_yxaxkucd6syfvy65", fingerprint: "<hash 0>", inputs: [], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["gold.trade.daily"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "gold.trade.orders", model_id: "mdl_h5k7en6d3j4usw22", fingerprint: "<hash 1>", inputs: [], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 3, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["gold.trade.orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "gold.trade.large", model_id: "mdl_i72fhjp7y6h5wzii", fingerprint: "<hash 6>", inputs: ["gold.trade.apart"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 4, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["gold.trade.large"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+gated 8
+planned
+  Step { model: "gold.trade.apart", model_id: "mdl_glyft3g27wok23dc", fingerprint: "<hash 5>", inputs: [], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["gold.trade.apart"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "gold.trade.daily", model_id: "mdl_yxaxkucd6syfvy65", fingerprint: "<hash 0>", inputs: [], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["gold.trade.daily"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "gold.trade.orders", model_id: "mdl_h5k7en6d3j4usw22", fingerprint: "<hash 1>", inputs: [], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 3, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["gold.trade.orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "gold.trade.large", model_id: "mdl_i72fhjp7y6h5wzii", fingerprint: "<hash 6>", inputs: ["gold.trade.apart"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 4, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["gold.trade.large"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+executing 4
+started gold.trade.apart
+finished gold.trade.apart true
+started gold.trade.large
+finished gold.trade.large true
+executed
+read {"column_name": String("id"), "input_column": String("id"), "input_table": String("gold.trade.apart"), "model": String("gold.trade.large")}
 $ run []
-  Step { model: "apart", model_id: "mdl_mvlphmc4z5qvpbil", fingerprint: "<hash 5>", inputs: [], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["apart"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
-  Step { model: "daily", model_id: "mdl_lr4nc2rcf47ihsl7", fingerprint: "<hash 0>", inputs: [], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["daily"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
-  Step { model: "orders", model_id: "mdl_76ws4jngudanb3dn", fingerprint: "<hash 1>", inputs: [], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 3, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
-  Step { model: "large", model_id: "mdl_dbxje2iix57iwzhc", fingerprint: "<hash 6>", inputs: ["orders"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 4, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["large"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "gold.trade.apart", model_id: "mdl_glyft3g27wok23dc", fingerprint: "<hash 5>", inputs: [], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["gold.trade.apart"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "gold.trade.daily", model_id: "mdl_yxaxkucd6syfvy65", fingerprint: "<hash 0>", inputs: [], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["gold.trade.daily"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "gold.trade.orders", model_id: "mdl_h5k7en6d3j4usw22", fingerprint: "<hash 1>", inputs: [], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 3, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["gold.trade.orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "gold.trade.large", model_id: "mdl_i72fhjp7y6h5wzii", fingerprint: "<hash 6>", inputs: ["gold.trade.apart"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 4, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["gold.trade.large"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
 named {}
-withheld Some(Some(MixedRun { reused: ["daily", "orders"], computed: ["large"] }))
+withheld Some(Some(MixedRun { reused: ["gold.trade.daily", "gold.trade.orders"], computed: ["gold.trade.apart", "gold.trade.large"] }))
 RunReport {
     outcome: Ok(
         Finished {
             rows: {
-                "large": 3,
+                "gold.trade.apart": 1,
+                "gold.trade.large": 1,
             },
         },
     ),
     warnings: [],
 }
-planned
-  Step { model: "apart", model_id: "mdl_mvlphmc4z5qvpbil", fingerprint: "<hash 5>", inputs: [], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["apart"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
-  Step { model: "daily", model_id: "mdl_lr4nc2rcf47ihsl7", fingerprint: "<hash 0>", inputs: [], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["daily"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
-  Step { model: "orders", model_id: "mdl_76ws4jngudanb3dn", fingerprint: "<hash 1>", inputs: [], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 3, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
-  Step { model: "large", model_id: "mdl_dbxje2iix57iwzhc", fingerprint: "<hash 7>", inputs: ["apart"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 4, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["large"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
-gated 8
-planned
-  Step { model: "apart", model_id: "mdl_mvlphmc4z5qvpbil", fingerprint: "<hash 5>", inputs: [], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["apart"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
-  Step { model: "daily", model_id: "mdl_lr4nc2rcf47ihsl7", fingerprint: "<hash 0>", inputs: [], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["daily"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
-  Step { model: "orders", model_id: "mdl_76ws4jngudanb3dn", fingerprint: "<hash 1>", inputs: [], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 3, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
-  Step { model: "large", model_id: "mdl_dbxje2iix57iwzhc", fingerprint: "<hash 7>", inputs: ["apart"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 4, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["large"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
-executing 4
-started apart
-finished apart true
-tested Test(TestResult { model: "apart", test: "relationship.id = \"orders.id\"", action: Warn, failing_rows: 1, total_rows: 1, examples: NoKey })
-tested FailingRows { model: "apart", test: "relationship.id = \"orders.id\"", rows: [{"id": String("8")}] }
-started large
-finished large true
-executed
-read {"column_name": String("id"), "input_column": String("id"), "input_table": String("apart"), "model": String("large")}
 loaded []
+planned
+  Step { model: "gold.trade.apart", model_id: "mdl_glyft3g27wok23dc", fingerprint: "<hash 5>", inputs: [], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["gold.trade.apart"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "gold.trade.daily", model_id: "mdl_yxaxkucd6syfvy65", fingerprint: "<hash 0>", inputs: [], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["gold.trade.daily"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "gold.trade.orders", model_id: "mdl_h5k7en6d3j4usw22", fingerprint: "<hash 1>", inputs: [], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 3, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["gold.trade.orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "gold.trade.large", model_id: "mdl_i72fhjp7y6h5wzii", fingerprint: "<hash 7>", inputs: ["gold.trade.apart"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 4, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["gold.trade.large"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+gated 8
+executing 4
+started gold.trade.large
+finished gold.trade.large true
+executed
+read {"column_name": String("id"), "input_column": String("id"), "input_table": String("gold.trade.apart"), "model": String("gold.trade.large")}
 $ run []
-  Step { model: "apart", model_id: "mdl_mvlphmc4z5qvpbil", fingerprint: "<hash 5>", inputs: [], action: Compute, reason: NoResult, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["apart"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
-  Step { model: "daily", model_id: "mdl_lr4nc2rcf47ihsl7", fingerprint: "<hash 0>", inputs: [], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["daily"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
-  Step { model: "orders", model_id: "mdl_76ws4jngudanb3dn", fingerprint: "<hash 1>", inputs: [], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 3, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
-  Step { model: "large", model_id: "mdl_dbxje2iix57iwzhc", fingerprint: "<hash 7>", inputs: ["apart"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 4, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["large"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
-named {"orders": "<directory>/shop/.mergus/work/runs/00000000000000000000000000000007/pinned/orders.arrow"}
-withheld Some(Some(MixedRun { reused: ["daily", "orders"], computed: ["apart", "large"] }))
+  Step { model: "gold.trade.apart", model_id: "mdl_glyft3g27wok23dc", fingerprint: "<hash 5>", inputs: [], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 1, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["gold.trade.apart"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "gold.trade.daily", model_id: "mdl_yxaxkucd6syfvy65", fingerprint: "<hash 0>", inputs: [], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 2, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["gold.trade.daily"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "gold.trade.orders", model_id: "mdl_h5k7en6d3j4usw22", fingerprint: "<hash 1>", inputs: [], action: Skip, reason: ResultAvailable, refresh: Full, parallel_group: 3, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["gold.trade.orders"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+  Step { model: "gold.trade.large", model_id: "mdl_i72fhjp7y6h5wzii", fingerprint: "<hash 7>", inputs: ["gold.trade.apart"], action: Compute, reason: NoResult, refresh: Full, parallel_group: 4, incremental: None, segments: Some([Segment { index: 0, engine: Duckdb, steps: ["gold.trade.large"], polars_level: None, polars_reason: None }]), boundaries: Some([]), periods: None }
+named {}
+withheld Some(Some(MixedRun { reused: ["gold.trade.daily", "gold.trade.orders"], computed: ["gold.trade.large"] }))
 RunReport {
     outcome: Ok(
         Finished {
             rows: {
-                "apart": 1,
-                "large": 1,
+                "gold.trade.large": 1,
             },
         },
     ),

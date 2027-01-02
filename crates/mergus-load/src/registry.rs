@@ -1,6 +1,5 @@
-//! The load registry, `ops.loads` (MG-REQ-0514). Until `mergus-ops` exists, it is written
-//! through the storage adapter of the ops zone by [`record_load`] alone, so that `mergus-ops`
-//! can take it over.
+//! The marks of the loads, `mergus.loads` of the store (MG-REQ-0542): one row for each load,
+//! written in the commit of its last rows, so that no moment has one without the other.
 
 use std::fmt::Write as _;
 use std::sync::Arc;
@@ -15,29 +14,28 @@ use mergus_ports::{Clock, Random, Timestamp};
 
 use mergus_security::Witness;
 
-use crate::RawError;
-use crate::leak::check_ops_rows;
-use crate::registry_read::table_loads;
+use crate::leak::check_marks;
 
-/// The table of the load registry inside the ops catalog: `ops.loads`.
-pub const LOADS: &str = "loads";
+/// The table of the marks of the loads.
+pub const LOADS: &str = "mergus.loads";
 
 /// The time zone of `started_at`.
 const UTC: &str = "UTC";
 
-/// How a load read its table: the `mode` of `ops.loads`.
+/// How a load read its table: the `mode` of `mergus.loads`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum LoadMode {
     /// Every row of the table.
     Full,
     /// The rows from the last watermark.
     Incremental,
-    /// A source with `raw = false`: nothing was written to raw (MG-REQ-0517.1).
+    /// A source with `raw = false`: nothing was written to raw (MG-REQ-0517.1). Only
+    /// operations has the row of such a load.
     RawOff,
 }
 
 impl LoadMode {
-    /// The value of the mode in `ops.loads`.
+    /// The value of the mode in `mergus.loads`.
     #[must_use]
     pub fn name(self) -> &'static str {
         match self {
@@ -48,7 +46,7 @@ impl LoadMode {
     }
 }
 
-/// How a load ended: the `result` of `ops.loads`.
+/// How a load ended: the `result` of `mergus.loads`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum LoadResult {
     /// The load was written.
@@ -58,7 +56,7 @@ pub enum LoadResult {
 }
 
 impl LoadResult {
-    /// The value of the result in `ops.loads`.
+    /// The value of the result in `mergus.loads`.
     #[must_use]
     pub fn name(self) -> &'static str {
         match self {
@@ -68,7 +66,7 @@ impl LoadResult {
     }
 }
 
-/// One row of `ops.loads` (MG-REQ-0514).
+/// One row of `mergus.loads` (MG-REQ-0514).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LoadRecord {
     /// The load's id, a UUID version 7 from [`new_load_id`].
@@ -99,42 +97,46 @@ pub struct LoadRecord {
     pub deletes_checked_at: Option<Timestamp>,
 }
 
-/// Appends `record` to `ops.loads` through `ops`, the adapter of the ops zone, and commits.
-/// Returns the version of the commit.
-///
-/// # Errors
-///
-/// Returns the [`AdapterError`] of the write or of the commit.
-pub fn record_load(
-    ops: &mut dyn StorageAdapter,
-    record: &LoadRecord,
-) -> Result<VersionRef, AdapterError> {
-    checked_record_load(ops, None, record)
+/// Writes `record` through `store`, for the commit of the last rows of its load
+/// (MG-REQ-0542.1), checked first for a secret value `witness` saw (MG-REQ-0145). It takes the
+/// place of the row of its load at the version `known`, when it is given.
+pub(crate) fn write_record(
+    store: &mut dyn StorageAdapter,
+    witness: Option<&Witness>,
+    (record, known): (&LoadRecord, Option<&VersionRef>),
+) -> Result<(), AdapterError> {
+    let batch = row(record).map_err(|error| AdapterError::Storage(Box::new(error)))?;
+    check_marks(witness, LOADS, &batch)?;
+    let stream = |batch: RecordBatch| {
+        let schema = batch.schema();
+        Box::new(RecordBatchIterator::new([Ok(batch)], schema))
+    };
+    match known {
+        None => store.write(LOADS, WriteMode::Append, stream(batch)),
+        Some(version) => {
+            let key = ["load_id".to_owned()];
+            let replaced = stream(batch.clone());
+            store.write_rows(LOADS, Some(version), &key, replaced, stream(batch))
+        }
+    }
 }
 
-/// [`record_load`], its row checked first for a secret value `witness` saw (MG-REQ-0145).
-pub(crate) fn checked_record_load(
-    ops: &mut dyn StorageAdapter,
+/// [`write_record`] of a load that failed, in a commit of its own (MG-REQ-0542.1).
+pub(crate) fn record_load(
+    store: &mut dyn StorageAdapter,
     witness: Option<&Witness>,
     record: &LoadRecord,
 ) -> Result<VersionRef, AdapterError> {
-    let batch = row(record).map_err(|error| AdapterError::Storage(Box::new(error)))?;
-    check_ops_rows(witness, LOADS, &batch)?;
-    let schema = batch.schema();
-    ops.write(
-        LOADS,
-        WriteMode::Append,
-        Box::new(RecordBatchIterator::new([Ok(batch)], schema)),
-    )?;
-    ops.commit()
+    write_record(store, witness, (record, None))?;
+    store.commit()
 }
 
-/// The schema of `ops.loads`, in the order of MG-REQ-0514.
+/// The schema of `mergus.loads`, in the order of MG-REQ-0514.
 fn schema() -> SchemaRef {
     let text = |name: &str, nullable: bool| Field::new(name, DataType::Utf8, nullable);
     Arc::new(Schema::new(vec![
         text("load_id", false),
-        text("source", false),
+        text("connection", false),
         text("table", false),
         text("mode", false),
         Field::new("rows", DataType::Int64, false),
@@ -148,7 +150,7 @@ fn schema() -> SchemaRef {
     ]))
 }
 
-/// `record` as a batch of one row of `ops.loads`.
+/// `record` as a batch of one row of `mergus.loads`.
 pub(crate) fn row(record: &LoadRecord) -> Result<RecordBatch, ArrowError> {
     let text = |value: &str| Arc::new(StringArray::from(vec![value])) as ArrayRef;
     let optional =
@@ -174,24 +176,6 @@ pub(crate) fn row(record: &LoadRecord) -> Result<RecordBatch, ArrowError> {
             Arc::new(checked),
         ],
     )
-}
-
-/// The `watermark_after` of the last load of `table` of `source` recorded in `ops.loads` at
-/// `version`, where the next load starts (MG-REQ-0514.2): the row with the greatest
-/// `started_at`, then the greatest `load_id`, whatever order the rows are read in. `None`
-/// when no load of the table is recorded, or the last one has no watermark.
-///
-/// # Errors
-///
-/// Returns [`RawError::Registry`] when `ops.loads` cannot be read at `version`.
-pub fn last_watermark(
-    ops: &dyn StorageAdapter,
-    version: &VersionRef,
-    source: &str,
-    table: &str,
-) -> Result<Option<String>, RawError> {
-    let loads = table_loads(ops, version, source, table)?;
-    Ok(loads.last.and_then(|last| last.watermark_after))
 }
 
 /// The type of `started_at`: a `TIMESTAMPTZ` in UTC.
@@ -254,8 +238,7 @@ mod tests {
 
     use super::*;
 
-    /// A load of a clock that went back has an id after the last one all the same
-    /// (MG-REQ-0418.2).
+    /// A load of a clock that went back has an id after the last one all the same.
     #[test]
     fn mg_req_0514_a_load_id_is_after_the_last() {
         let clock = |hours: i128| {

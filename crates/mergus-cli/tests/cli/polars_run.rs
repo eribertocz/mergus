@@ -4,13 +4,24 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::support::{declare, work_of};
 use mergus_ports::real::{RealEnvironment, RealFileSystem, RealProcess, RealPython};
 use mergus_ports::{Environment, FileSystem, Process, ProcessCommand, Python};
+use mergus_sim::WrittenModel;
 use serde_json::Value;
 
 const PROJECT: &str = "name = \"sales\"\n";
 
 const STG: &str = "SELECT 10.0::DOUBLE AS amount UNION ALL SELECT 2.5::DOUBLE AS amount";
+
+/// What the models of the tests read.
+const INPUTS: [&str; 1] = ["intermediate.stg_sales"];
+
+/// The model `intermediate.stg_sales`, whose query is [`STG`].
+#[cfg(test)]
+fn stg_sales() -> WrittenModel {
+    WrittenModel::sql(INPUTS[0], &[], &["amount: float64"], STG)
+}
 
 /// A `.py` model of two Polars steps: `rated` reads the model `stg_sales`, and `sales_usd`,
 /// the model's result, reads the step `rated`. `unused` is read by no step of the result.
@@ -105,15 +116,17 @@ fn run(root: &Path) -> (Vec<Value>, Option<i32>, String) {
 #[test]
 fn mg_req_0704_polars_step_executes_in_run() {
     let root = scratch("polars-run");
-    write(&root.join("project.toml"), PROJECT);
-    write(&root.join("models").join("stg_sales.sql"), STG);
-    write(&root.join("models").join("sales_usd.py"), MODEL);
+    write(&root.join("code/project.toml"), PROJECT);
+    let columns = ["amount: float64", "rate: float64", "amount_usd: float64"];
+    let sales = ("sales_usd", MODEL);
+    let sales = WrittenModel::python("intermediate.sales_usd", &INPUTS, &columns, sales);
+    declare(&root, &[stg_sales(), sales]);
     let Some(interpreter) = polars_python(&root) else {
         return;
     };
     // The managed environment is a download: the run uses the Python that was found.
     write(
-        &root.join("project.toml"),
+        &root.join("code/project.toml"),
         &format!("{PROJECT}[python]\ninterpreter = '{interpreter}'\n"),
     );
     let (events, code, stderr) = run(&root);
@@ -131,18 +144,16 @@ fn mg_req_0704_polars_step_executes_in_run() {
         .filter(|event| event["engine"] == "polars")
         .collect();
     assert_eq!(polars.len(), 1, "{events:?}");
-    assert_eq!(polars[0]["model"], "sales_usd");
+    assert_eq!(polars[0]["model"], "intermediate.sales_usd");
     let finished = of("step_finished")
         .into_iter()
-        .find(|event| event["model"] == "sales_usd")
+        .find(|event| event["model"] == "intermediate.sales_usd")
         .unwrap();
     assert_eq!(finished["step_id"], polars[0]["step_id"]);
     assert_eq!(finished["status"], "succeeded", "{finished}");
     assert_eq!(finished["rows"], 2, "{finished}");
     let id = finished["step_id"].as_str().unwrap();
-    let result = root
-        .join(".mergus")
-        .join("work")
+    let result = work_of(&root)
         .join("candidates")
         .join(id)
         .join("result.arrow");
@@ -164,31 +175,40 @@ def numbered(stg_sales):
 def counted(numbered):
     seen = numbered.select(pl.len().alias("n"), pl.col("i").sum().alias("sum"),
                            pl.col("i").n_unique().alias("distinct"))
-    return seen.filter(pl.col("n") == 200_000, pl.col("sum") == 19_999_900_000,
+    seen = seen.filter(pl.col("n") == 200_000, pl.col("sum") == 19_999_900_000,
                        pl.col("distinct") == 200_000)
+    return seen.cast(pl.Int64)
 "#;
 
 #[test]
 fn mg_req_0679_a_run_counts_rows_no_column_of_which_is_read() {
     let root = scratch("polars-counting");
-    write(&root.join("project.toml"), PROJECT);
-    write(
-        &root.join("models").join("stg_sales.sql"),
-        "SELECT range AS id, range * 2 AS amount FROM range(200000)",
+    write(&root.join("code/project.toml"), PROJECT);
+    let ids = "SELECT range AS id, range * 2 AS amount FROM range(200000)";
+    let columns = ["id: int64", "amount: int64"];
+    let seen = ["\"n\": int64", "sum: int64", "distinct: int64"];
+    let counted = ("counted", COUNTING);
+    declare(
+        &root,
+        &[
+            WrittenModel::sql(INPUTS[0], &[], &columns, ids),
+            WrittenModel::python("intermediate.counted", &INPUTS, &seen, counted),
+        ],
     );
-    write(&root.join("models").join("counted.py"), COUNTING);
     let Some(interpreter) = polars_python(&root) else {
         return;
     };
     write(
-        &root.join("project.toml"),
+        &root.join("code/project.toml"),
         &format!("{PROJECT}[python]\ninterpreter = '{interpreter}'\n"),
     );
     let (events, code, stderr) = run(&root);
     assert_eq!(code, Some(0), "{events:?}\n{stderr}");
     let rows: Vec<&Value> = events
         .iter()
-        .filter(|event| event["type"] == "step_finished" && event["model"] == "counted")
+        .filter(|event| {
+            event["type"] == "step_finished" && event["model"] == "intermediate.counted"
+        })
         .map(|event| &event["rows"])
         .collect();
     assert_eq!(rows, [1], "{events:?}");
@@ -197,7 +217,7 @@ fn mg_req_0679_a_run_counts_rows_no_column_of_which_is_read() {
 /// The candidate of every step of the run in `root` is complete; nothing is left in scratch.
 #[cfg(test)]
 fn work_zone(root: &Path) {
-    let candidates = root.join(".mergus").join("work").join("candidates");
+    let candidates = work_of(root).join("candidates");
     let complete = RealFileSystem
         .list_dir(&candidates)
         .unwrap()
@@ -205,7 +225,7 @@ fn work_zone(root: &Path) {
         .filter(|entry| RealFileSystem.exists(&entry.join("complete.json")).unwrap())
         .count();
     assert_eq!(complete, 2);
-    let runs = root.join(".mergus").join("work").join("runs");
+    let runs = work_of(root).join("runs");
     assert!(RealFileSystem.list_dir(&runs).unwrap().is_empty());
 }
 
@@ -261,13 +281,15 @@ def steps(stg_sales):
 #[test]
 fn mg_req_0688_9_a_step_changes_no_other_process() {
     let root = scratch("polars-processes");
-    write(&root.join("models").join("stg_sales.sql"), STG);
-    write(&root.join("models").join("steps.py"), ON_PROCESSES);
+    let columns = ["amount: float64", "rate: float64"];
+    let steps = ("steps", ON_PROCESSES);
+    let steps = WrittenModel::python("intermediate.steps", &INPUTS, &columns, steps);
+    declare(&root, &[stg_sales(), steps]);
     let Some(interpreter) = polars_python(&root) else {
         return;
     };
     write(
-        &root.join("project.toml"),
+        &root.join("code/project.toml"),
         &format!("{PROJECT}[python]\ninterpreter = '{interpreter}'\n"),
     );
     let (events, code, stderr) = run(&root);

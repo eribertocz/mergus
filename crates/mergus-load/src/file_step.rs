@@ -1,42 +1,25 @@
-//! The load id, start and mode of a file load, the unfinished load it resumes
+//! The load id, start and mode of a file load, the files an unfinished load it goes on from kept
 //! (MG-REQ-0453.4), and its failure (MG-REQ-0514.1).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::cell::RefCell;
 
-use mergus_adapter::{BatchStream, VersionRef};
-use mergus_ports::Timestamp;
+use arrow::array::RecordBatch;
+use mergus_adapter::{AdapterError, VersionRef};
+use mergus_ports::{CancelToken, PortError, Timestamp};
 use mergus_source::RawColumn;
 
-use crate::chunk_rows::{extracted_at, load_ids};
-use crate::file_current::texts;
 use crate::file_error::FileLoadError;
 use crate::file_load::FileLoad;
 use crate::file_names::stage_names;
 use crate::file_registry::{FileRecord, stage_files};
-use crate::file_rows::FILE_COLUMNS;
-use crate::raw_reads::read;
+use crate::parts::{Begun, PartFiles, Parts, what_is_read};
 use crate::raw_rows::Metadata;
-use crate::registry::checked_record_load;
-use crate::registry::micros;
+use crate::registry::{micros, write_record};
+use crate::registry_read::TableLoads;
 use crate::{LoadMode, LoadRecord, LoadResult, RawError, Stores};
 
-/// The files whose rows a load committed, with the number of their rows.
-pub(crate) type Committed = BTreeMap<String, i64>;
-
-/// A load of `__changes` with no row in `ops.loads`, and the files it committed.
-#[derive(Clone, Debug)]
-pub(crate) struct Resume {
-    /// Its load id.
-    pub(crate) load_id: String,
-    /// Its `_extracted_at`.
-    pub(crate) extracted_at: Timestamp,
-    /// The files whose rows it committed, with the number of their rows.
-    pub(crate) files: Committed,
-}
-
-/// The identity of one file load.
-#[derive(Clone, Debug)]
-pub(crate) struct FileStep {
+/// The identity of one file load, with the files it read.
+pub(crate) struct FileStep<'a> {
     /// The source.
     pub(crate) source: String,
     /// The declared table.
@@ -47,35 +30,73 @@ pub(crate) struct FileStep {
     pub(crate) extracted_at: Timestamp,
     /// Its mode (MG-REQ-0453.6).
     pub(crate) mode: LoadMode,
-    /// The files an unfinished load it resumes committed; `None` for a new load.
-    pub(crate) resumed: Option<Committed>,
+    /// Whether it goes on from the files an unfinished load read.
+    pub(crate) resumed: bool,
+    /// The files read, which are not in the store yet (MG-REQ-0469.1).
+    pub(crate) parts: RefCell<Parts<'a>>,
+    /// The latest version of the store, when `mergus.loads` holds there the row of this load, as
+    /// one that failed.
+    known: Option<VersionRef>,
+    /// The hash of what its declaration reads.
+    what: String,
+    /// The last load of the table that ended well.
+    after: Option<String>,
 }
 
-impl FileStep {
-    /// The step of `load`: the unfinished load `resume` with its id and start, else a new one,
-    /// after `last`, the last recorded load of the table.
+impl<'a> FileStep<'a> {
+    /// The step of `load` after `loads`, those of its table: the unfinished load whose files the
+    /// work folder keeps, with its id and start, else a new one (MG-REQ-0453.4).
     pub(crate) fn new(
         stores: &Stores<'_>,
+        kept: PartFiles<'a>,
         load: &FileLoad<'_>,
-        mode: LoadMode,
-        (resume, last): (Option<Resume>, &str),
-    ) -> Self {
-        let (load_id, extracted_at, resumed) = match resume {
-            Some(resume) => (resume.load_id, resume.extracted_at, Some(resume.files)),
-            None => (
-                crate::registry::load_id_after(stores.clock, stores.random, last),
-                stores.clock.now(),
-                None,
+        (mode, loads): (LoadMode, &TableLoads),
+    ) -> Result<Self, PortError> {
+        let (source, table) = (load.source.name.clone(), load.table.name.clone());
+        let after = loads.ok_order.last().map(|(_, load_id)| load_id.clone());
+        let what = what_is_read(load.source, &table, load.pii_key);
+        let mut parts = Parts::open(kept, &source, &table);
+        let resumed = parts.resumed(&what, after.as_deref())?.cloned();
+        let (load_id, extracted_at) = match &resumed {
+            Some(begun) => (
+                begun.load_id.clone(),
+                Timestamp::from_unix_nanos(i128::from(begun.extracted_at) * 1_000),
             ),
+            None => {
+                let last = loads.recorded.last().cloned().unwrap_or_default();
+                let load_id = crate::registry::load_id_after(stores.clock, stores.random, &last);
+                (load_id, stores.clock.now())
+            }
         };
-        Self {
-            source: load.source.name.clone(),
-            table: load.table.name.clone(),
+        let known = load.version.clone();
+        Ok(Self {
+            source,
+            table,
+            known: known.filter(|_| loads.recorded.contains(&load_id)),
             load_id,
             extracted_at,
             mode,
-            resumed,
+            resumed: resumed.is_some(),
+            parts: RefCell::new(parts),
+            what,
+            after,
+        })
+    }
+
+    /// Keeps `rows`, those of the file `path` whose bytes have the hash `hash`, until the load is
+    /// in the store; the first file says what the load is.
+    pub(crate) fn keep(&self, path: (&str, &str), rows: &RecordBatch) -> Result<(), PortError> {
+        let mut parts = self.parts.borrow_mut();
+        if parts.begun().is_none() {
+            parts.begin(Begun {
+                load_id: self.load_id.clone(),
+                extracted_at: micros(self.extracted_at),
+                what: self.what.clone(),
+                after: self.after.clone(),
+                ..Begun::default()
+            })?;
         }
+        parts.add_file(path, rows)
     }
 
     /// The metadata of its rows.
@@ -86,7 +107,7 @@ impl FileStep {
         }
     }
 
-    /// Its row of `ops.loads`, ending now.
+    /// Its row of `mergus.loads`, ending now.
     pub(crate) fn record(&self, stores: &Stores<'_>, rows: i64, result: LoadResult) -> LoadRecord {
         let elapsed = micros(stores.clock.now()).saturating_sub(micros(self.extracted_at));
         LoadRecord {
@@ -105,8 +126,9 @@ impl FileStep {
         }
     }
 
-    /// Writes its `ops.load_files` rows `files`, its `ops.raw_columns` rows `given` and its
-    /// `ops.loads` row, `ok`, in one commit of the ops store (MG-REQ-0455.4, MG-REQ-0458).
+    /// Writes its `mergus.load_files` rows `files`, its `mergus.raw_columns` rows `given` and
+    /// its `mergus.loads` row, `ok`, and commits them with its last rows (MG-REQ-0455.4,
+    /// MG-REQ-0458, MG-REQ-0542.1).
     pub(crate) fn register(
         &self,
         stores: &mut Stores<'_>,
@@ -116,62 +138,44 @@ impl FileStep {
     ) -> Result<VersionRef, RawError> {
         let record = self.record(stores, rows, LoadResult::Ok);
         let load = [self.load_id.as_str(), &self.source, &self.table];
-        stage_files((stores.ops, stores.witness), load, files).map_err(RawError::Registry)?;
-        stage_names((stores.ops, stores.witness), load, given).map_err(RawError::Registry)?;
-        checked_record_load(stores.ops, stores.witness, &record).map_err(RawError::Registry)
+        stage_files((stores.store, stores.witness), load, files).map_err(RawError::Registry)?;
+        stage_names((stores.store, stores.witness), load, given).map_err(RawError::Registry)?;
+        self.write(stores, &record).map_err(RawError::Registry)?;
+        let version = stores.store.commit()?;
+        // The load is in the store: parts that stay are those of a load that another followed,
+        // which the next one deletes (MG-REQ-0469.4).
+        self.parts.borrow_mut().clear().ok();
+        Ok(version)
+    }
+
+    /// Writes `record`, its row of `mergus.loads`, in place of the one that says that it failed
+    /// before, when there is one: a load has one row (MG-REQ-0542.1).
+    fn write(&self, stores: &mut Stores<'_>, record: &LoadRecord) -> Result<(), AdapterError> {
+        write_record(stores.store, stores.witness, (record, self.known.as_ref()))
     }
 }
 
-/// The latest load of `rows`, those of `__changes` after the last recorded load, with no row
-/// in `ops.loads`, by `_extracted_at` then load id, with the files it committed
-/// (MG-REQ-0418.2).
-pub(crate) fn unfinished(
-    rows: BatchStream,
-    recorded: &BTreeSet<String>,
-) -> Result<Option<Resume>, RawError> {
-    let failed = |error| RawError::Rows {
-        table: "__changes".to_owned(),
-        error,
-    };
-    let mut loads: BTreeMap<(i64, String), Committed> = BTreeMap::new();
-    for batch in rows {
-        let batch = read(batch)?;
-        let ids = load_ids(&batch).map_err(failed)?;
-        let files = texts(&batch, FILE_COLUMNS[0]).map_err(failed)?;
-        let at = extracted_at(&batch).map_err(failed)?;
-        for (row, (id, file)) in ids.into_iter().zip(files).enumerate() {
-            if recorded.contains(&id) {
-                continue;
-            }
-            let committed = loads.entry((at[row], id)).or_default();
-            if let Some(file) = file {
-                *committed.entry(file).or_default() += 1;
-            }
-        }
-    }
-    Ok(loads.pop_last().map(|((micros, load_id), files)| Resume {
-        load_id,
-        extracted_at: Timestamp::from_unix_nanos(i128::from(micros) * 1_000),
-        files,
-    }))
-}
-
-/// Records `step` as failed with the code of `error` when it committed nothing, or when a
-/// file gave a key twice, and returns `error`. A load that committed a file stays unfinished,
-/// for the next load to resume (MG-REQ-0418.2, MG-REQ-0514.1, MG-REQ-0518.3).
+/// Records `step` as failed with the code of `error`, and returns `error`. The files it read stay
+/// for the next load to go on from (MG-REQ-0453.4), unless one gave a key twice or they cannot be
+/// read back. A load that was cancelled did not fail (MG-REQ-0514.1, MG-REQ-0518.3).
 pub(crate) fn fail(
     stores: &mut Stores<'_>,
-    step: &FileStep,
-    committed: bool,
+    step: &FileStep<'_>,
     error: FileLoadError,
 ) -> FileLoadError {
-    let repeated = matches!(error, FileLoadError::Raw(RawError::RepeatedKey { .. }));
-    if (committed && !repeated) || matches!(error, FileLoadError::Cancelled) {
+    // The failure of the load is the error reported, here and below; what it had written and
+    // not committed is forgotten, or nothing more is committed.
+    if error.spoils_parts() {
+        step.parts.borrow_mut().clear().ok();
+    }
+    let cancelled = stores.cancel.is_some_and(CancelToken::is_cancelled);
+    if stores.store.discard().is_err() || cancelled || matches!(error, FileLoadError::Cancelled) {
         return error;
     }
     let mut record = step.record(stores, 0, LoadResult::Failed);
     record.error_code = error.code().map(str::to_owned);
-    // The failure of the load is the error reported; its row is a best effort.
-    checked_record_load(stores.ops, stores.witness, &record).ok();
+    if step.write(stores, &record).is_ok() {
+        stores.store.commit().ok();
+    }
     error
 }

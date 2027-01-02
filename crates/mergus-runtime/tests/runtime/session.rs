@@ -1,12 +1,15 @@
+// size: one harness: a machine with every port, and how what it writes is compared
 //! What each command gives to an edge (MG-REQ-0116): a machine, the commands called on it with
 //! typed arguments, one after the other, and all that each one says, gives and writes, compared
 //! whole with a snapshot.
 
 mod authoring;
+mod failing;
 mod git;
 mod keyed;
 mod loaded;
 mod metrics;
+mod raw_first;
 mod reading;
 mod running;
 mod scheduling;
@@ -21,16 +24,16 @@ use mergus_ports::real::{
     RealDatabase, RealEnvironment, RealFileSystem, RealRandom, RealSqlParser,
 };
 use mergus_ports::{
-    Database, DatabaseConnection, DatabaseLocation, DuckLakeCatalog, Environment as _, FileSystem,
-    PortError, Random as _, Timestamp,
+    Database, DatabaseLocation, DuckLakeCatalog, Environment as _, FileSystem, PortError,
+    Random as _, Timestamp,
 };
 use mergus_runtime::{
     Answer, Argument, Asked, Call, CancelToken, CommandError, Done, Listener, Message, Outcome,
     Person, Ports, Stopped, Transcript,
 };
 use mergus_sim::{
-    ClockFaults, NetworkFaults, SimClock, SimEnvironment, SimFileSystem, SimKeychain, SimNetwork,
-    SimPythonInstaller, SimRandom, SimSpawner,
+    ClockFaults, NetworkFaults, SeenDatabase, SimClock, SimEnvironment, SimFileSystem, SimKeychain,
+    SimNetwork, SimOperations, SimPythonInstaller, SimRandom, SimSpawner,
 };
 use serde_json::Value;
 
@@ -124,17 +127,10 @@ impl Person for Answering {
     }
 }
 
-/// The ops tables of a machine, in one real file.
-struct Ops {
-    file: PathBuf,
-    database: RealDatabase,
-}
-
-impl Database for Ops {
-    fn connect(&self, _: &DatabaseLocation) -> Result<Box<dyn DatabaseConnection>, PortError> {
-        let file = DatabaseLocation::File(self.file.clone());
-        self.database.connect(&file)
-    }
+/// The place `part` has in the work folder of the project at [`ROOT`] (MG-REQ-0540.1).
+pub fn work(part: &str) -> PathBuf {
+    let cache = Path::new("/home/ana/.cache").join("mergus");
+    mergus_project::work_folder(&cache, Path::new(ROOT)).join(part)
 }
 
 /// A machine with a project.
@@ -145,10 +141,10 @@ struct Machine {
     random: SimRandom,
     keychain: SimKeychain,
     environment: SimEnvironment,
-    /// The real directory of the ops tables and of gold.
+    /// The real directory of operations and of the store.
     directory: PathBuf,
     database: RealDatabase,
-    ops: Ops,
+    ops: SimOperations,
     git: Git,
     spawner: SimSpawner,
     /// Who answers.
@@ -189,10 +185,10 @@ impl Machine {
             environment: SimEnvironment::new([("PATH", "/usr/bin"), git::MENURA], None)
                 .with_current_dir(ROOT)
                 .with_cache_dir("/home/ana/.cache"),
-            ops: Ops {
-                file: directory.join("ops.duckdb"),
-                database: RealDatabase::new(&directory),
-            },
+            ops: SimOperations::in_file(
+                Box::new(RealDatabase::new(&cache)),
+                &directory.join("operations.sqlite"),
+            ),
             database: RealDatabase::new(&cache),
             directory,
             git: Git::on_main(),
@@ -214,10 +210,12 @@ impl Machine {
         let mut connection = self.database.connect(&DatabaseLocation::InMemory).unwrap();
         let probe = DuckLakeCatalog {
             alias: "probe".to_owned(),
-            metadata: self.directory.join("probe.ducklake").display().to_string(),
+            metadata: format!("sqlite:{}", self.directory.join("probe.sqlite").display()),
             data_path: format!("{}/", self.directory.join("probe").display()),
+            encrypted: false,
+            writer: None,
         };
-        match connection.attach_ducklake(&probe) {
+        match connection.attach_ducklake(&probe, &mergus_ports::DuckLakeAccess::default()) {
             Ok(()) => true,
             Err(error @ PortError::ExtensionUnavailable { .. }) => {
                 assert!(RealEnvironment.var("CI").is_none(), "{error}");
@@ -245,16 +243,16 @@ impl Machine {
         }
     }
 
-    /// The directory of gold, as `project.toml` writes it.
+    /// The directory of gold, as `code/project.toml` writes it.
     fn gold(&self) -> String {
         let gold = self.directory.join("gold").display().to_string();
         gold.replace('\\', "/")
     }
 
-    /// The files of the project, without what Mergus keeps in `.mergus/`.
+    /// The files of the project, without what Mergus keeps in `mergus/`.
     fn project(&self) -> BTreeMap<PathBuf, Vec<u8>> {
         let mut files = files_of(&self.files, Path::new(ROOT));
-        files.retain(|path, _| !path.starts_with(Path::new(ROOT).join(".mergus")));
+        files.retain(|path, _| !path.starts_with(Path::new(ROOT).join("mergus")));
         files
     }
 
@@ -270,26 +268,29 @@ impl Machine {
             person: Some(&self.person),
             ..Call::default()
         };
-        let ports = Ports {
-            environment: &self.environment,
-            files: &self.files,
-            clock: &self.clock,
-            random: &self.random,
-            sql_parser: &RealSqlParser::new(),
-            keychain: &self.keychain,
-            database: Some(&self.database),
-            ops_database: Some(&self.ops),
-            spawner: &Interrupting(&self.spawner, call.cancel.clone()),
-            python: &SimPythonInstaller::new(&self.files),
-            process: &self.git,
-            network: &SimNetwork::new(7, NetworkFaults::default(), clock.into()),
-            witness: None,
-        };
         if self.cancelled {
             call.cancel.cancel();
         }
         writeln!(self.story.borrow_mut(), "\n$ {}", words.join(" ")).unwrap();
-        let ended = command(&ports, &call, &mut Written(&self.story));
+        // Its files are seen once its databases are closed.
+        let ended = {
+            let ports = Ports {
+                environment: &self.environment,
+                files: &self.files,
+                clock: &self.clock,
+                random: &self.random,
+                sql_parser: &RealSqlParser::new(),
+                keychain: &self.keychain,
+                database: Some(&SeenDatabase::at_once(&self.database, &self.files)),
+                ops_database: Some(&SeenDatabase::new(&self.ops, &self.files)),
+                spawner: &Interrupting(&self.spawner, call.cancel.clone()),
+                python: &SimPythonInstaller::new(&self.files),
+                process: &self.git,
+                network: &SimNetwork::new(7, NetworkFaults::default(), clock.into()),
+                witness: None,
+            };
+            command(&ports, &call, &mut Written(&self.story))
+        };
         let done = ended.unwrap_or_else(|stopped| *stopped.0);
         self.tell(&done);
         done

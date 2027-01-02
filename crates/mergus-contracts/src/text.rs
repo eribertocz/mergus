@@ -200,12 +200,13 @@ impl Text {
     /// ```
     /// use mergus_contracts::text;
     ///
-    /// let unknown = |closest| text!("project-unknown", name = "min").suggesting(closest);
-    /// let said = "`--param`: `[parameters]` of `project.toml` declares no `min`";
+    /// let unknown = |closest| text!("project-unknown-key", path = "a.toml", line = 2, key = "evry")
+    ///     .suggesting(closest);
+    /// let said = "`a.toml` line 2: unknown key `evry`";
     /// assert_eq!(unknown(None).to_string(), said);
     /// assert_eq!(
-    ///     unknown(Some("min_id")).to_string(),
-    ///     format!("{said}; did you mean `min_id`?")
+    ///     unknown(Some("every")).to_string(),
+    ///     format!("{said}; did you mean `every`?")
     /// );
     /// ```
     #[must_use]

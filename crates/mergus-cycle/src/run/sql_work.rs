@@ -2,22 +2,48 @@
 
 use arrow::datatypes::SchemaRef;
 use mergus_contracts::{Text, Told, text};
-use mergus_engine_duckdb::{Boundary, EngineError, Segment, Table, Transport, run_segment};
-use mergus_load::SqlCatalog;
+use mergus_engine_duckdb::{
+    Boundary, EngineError, Segment, Table, Transport, View, run_segment, run_shaped_segment,
+};
+use mergus_load::{RAW, SqlCatalog};
 use mergus_plan::StepFailure;
+use std::cell::RefCell;
 use std::path::PathBuf;
+use std::sync::{Arc, OnceLock};
 
-use mergus_ports::{Database, FileSystem, PostgresSource, SqlText, SqlValue};
+use mergus_ports::{Database, FileSystem, PostgresSource, ResultColumn, SqlText, said_of};
+use mergus_project::{Declaration, Fault, Rule, check_result, code_alone};
 
 use super::{ModelWork, StepContext};
+use crate::preview::carried_result;
 
 /// The variable of a message that names a catalog.
 const CATALOG: &str = "catalog";
 
-/// One input of a [`SqlWork`].
+/// A name that the SQL of a [`SqlWork`] reads a table by (MG-REQ-0388).
+#[derive(Clone, Debug, PartialEq)]
+pub struct SqlRead {
+    /// The name.
+    pub name: String,
+    /// The table.
+    pub table: String,
+    /// The columns that the SQL sees of it.
+    pub columns: SchemaRef,
+}
+
+/// The columns that a query has to give, when only its data say which ones it gives.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Shaped {
+    /// Those of a declaration, whose code it is.
+    Declared(Box<Declaration>),
+    /// Any, told here: it is a step of a preview, which declares none.
+    Any(Arc<OnceLock<Vec<ResultColumn>>>),
+}
+
+/// The result of a model that a [`SqlWork`] reads.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SqlInput {
-    /// The name the SQL reads it by.
+    /// The model.
     pub name: String,
     /// Its declared columns and their types.
     pub schema: SchemaRef,
@@ -26,16 +52,15 @@ pub struct SqlInput {
     pub boundary: Option<Boundary>,
 }
 
-/// One table a [`SqlWork`] reads in place, as `raw.<name>`, from a source with `raw = false`
-/// or a catalog attached under another name (MG-REQ-0517.1).
+/// One raw table that a [`SqlWork`] reads: of the store, or of a source with `raw = false`
+/// (MG-REQ-0517.1).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct InPlaceTable {
-    /// The name the SQL reads it by, without `raw.`: `<source>__<table>`.
+    /// Its name in lowercase, `raw.<table>`.
     pub name: String,
-    /// The name its source or catalog is attached as.
-    pub alias: String,
-    /// The table of the source or catalog.
-    pub table: String,
+    /// Where it is: the name its store or source is attached as, then its schema when it has
+    /// one, and its name there.
+    pub place: Vec<String>,
 }
 
 /// A DuckDB file source a [`SqlWork`] reads in place.
@@ -72,8 +97,7 @@ pub struct InPlace {
     pub tables: Vec<InPlaceTable>,
 }
 
-/// A model of one DuckDB segment: its SQL, bound parameters, macros, inputs and declared
-/// output, run by [`run_segment`] in its own session.
+/// A model of one DuckDB segment: its SQL, its inputs and its declared output, run by [`run_segment`] in its own session.
 pub struct SqlWork<'a> {
     /// The database the segment's session opens on.
     pub database: &'a dyn Database,
@@ -81,14 +105,19 @@ pub struct SqlWork<'a> {
     pub files: &'a dyn FileSystem,
     /// The step's SQL.
     pub sql: SqlText,
-    /// The values bound to its parameters, in order (MG-REQ-0007).
-    pub params: Vec<SqlValue>,
-    /// The project's macro texts, in the order they are loaded.
-    pub macros: Vec<String>,
-    /// Its inputs.
+    /// The columns that it has to give, when only its data say which ones it gives
+    /// (MG-REQ-0630.5).
+    pub shaped: Option<Shaped>,
+    /// The file of the text of the person, which its errors name; `None` for a query that nobody
+    /// wrote.
+    pub path: Option<String>,
+    /// Whether no message may hold a value that it reads: it reads or gives personal data.
+    pub personal: bool,
+    /// The names that its SQL reads.
+    pub reads: Vec<SqlRead>,
+    /// The results that it reads.
     pub inputs: Vec<SqlInput>,
-    /// The DuckLake catalogs its SQL reads directly: raw's when it reads `raw.<table>`.
-    /// Each is attached encrypted and read-only, at the run's
+    /// The store its SQL reads raw from, when it does, attached read-only at the run's
     /// [`StepContext::raw_snapshot`].
     pub catalogs: Vec<SqlCatalog>,
     /// The sources its SQL reads in place (MG-REQ-0517.1).
@@ -100,9 +129,29 @@ pub struct SqlWork<'a> {
 impl ModelWork for SqlWork<'_> {
     fn run(&self, context: &StepContext<'_>) -> Result<(), StepFailure> {
         let segment = self.segment(context)?;
-        let run = |on: &dyn Database| run_segment(on, self.files, &segment, context.cancel);
+        let faults = RefCell::new(Vec::new());
+        let run = |on: &dyn Database| {
+            let (query, by_columns): (_, &dyn Fn(&[ResultColumn]) -> _) = match &self.shaped {
+                None => return run_segment(on, self.files, &segment, context.cancel),
+                Some(Shaped::Declared(declaration)) => (&code_alone(declaration), &|given| {
+                    let found = check_result(declaration, given);
+                    let is_expected = found.is_empty();
+                    faults.replace(found);
+                    is_expected.then(|| (self.sql.clone(), self.output.clone()))
+                }),
+                Some(Shaped::Any(told)) => (&self.sql, &|given| {
+                    told.get_or_init(|| given.to_vec());
+                    Some(carried_result(&self.sql, given))
+                }),
+            };
+            let shaped = (&segment, (query, by_columns));
+            run_shaped_segment(on, self.files, shaped, context.cancel)
+        };
         let ran = context.on(self.database, run);
-        ran.map_err(|error| self.failure(context, &error))
+        ran.map_err(|error| match faults.take().first() {
+            Some(fault) => broken(context.model, fault.rule.code(), fault),
+            None => self.failure(context, &error),
+        })
     }
 }
 
@@ -139,12 +188,11 @@ impl InPlace {
         files.chain(postgres).collect()
     }
 
-    /// Each table read in place as the segment takes it: `(name, alias, table)`.
-    fn views(&self) -> Vec<(String, String, String)> {
-        self.tables
-            .iter()
-            .map(|table| (table.name.clone(), table.alias.clone(), table.table.clone()))
-            .collect()
+    /// Where the raw table `name` is, when it is one of these.
+    fn place(&self, name: &str) -> Option<Vec<String>> {
+        let name = name.to_lowercase();
+        let found = self.tables.iter().find(|table| table.name == name);
+        found.map(|table| table.place.clone())
     }
 }
 
@@ -161,13 +209,11 @@ impl SqlWork<'_> {
         let catalogs = self.catalogs.iter().map(|raw| raw.catalog.clone());
         Ok(Segment {
             sql: self.sql.clone(),
-            params: self.params.clone(),
-            macros: self.macros.clone(),
             catalogs: catalogs.collect(),
             snapshot: context.raw_snapshot,
             duckdb_files: self.in_place.files(),
             postgres: self.in_place.postgres_sources(),
-            in_place: self.in_place.views(),
+            views: self.reads.iter().map(|read| self.view(read)).collect(),
             inputs: self.tables(context)?,
             output: Table {
                 name: context.model.to_owned(),
@@ -180,9 +226,45 @@ impl SqlWork<'_> {
         })
     }
 
-    /// The failure of the step of `context` because of `error`, without a secret.
+    /// The view of `read`: over the raw table where it is, or over the result of the model.
+    fn view(&self, read: &SqlRead) -> View {
+        let place = self.in_place.place(&read.table);
+        View {
+            name: read.name.clone(),
+            place: place.unwrap_or_else(|| vec![held(&read.table)]),
+            columns: read.columns.clone(),
+        }
+    }
+
+    /// The failure of the step of `context` because of `error`, without a secret, and without
+    /// what DuckDB says of the values when they may be of personal data. A text that fails when it
+    /// runs breaks `T202`, at the line that DuckDB says.
     pub(super) fn failure(&self, context: &StepContext<'_>, error: &EngineError) -> StepFailure {
+        let says_values = matches!(
+            error,
+            EngineError::Sql { .. } | EngineError::Unrepresentable { .. }
+        );
+        let fault = |line, detail| Fault {
+            rule: Rule::T202,
+            path: self.path.clone().unwrap_or_default(),
+            line,
+            column: None,
+            detail,
+        };
+        if self.personal && says_values {
+            let detail = text!("cycle-not-told");
+            return broken(context.model, "MG-0708", &fault(None, detail));
+        }
+        if let (EngineError::Sql { message, .. }, Some(_)) = (error, &self.path) {
+            let said = self.redact(message).to_string();
+            let (said, line) = said_of(&said);
+            // The query starts at the second line of what DuckDB computes.
+            let line = line.and_then(|line| line.checked_sub(1));
+            let detail = text!("cycle-not-computed", error = said);
+            return broken(context.model, "MG-0708", &fault(line, detail));
+        }
         StepFailure {
+            rule: None,
             name: context.model.to_owned(),
             code: Self::code(error),
             message: self.redact(&error.text()),
@@ -206,6 +288,7 @@ impl SqlWork<'_> {
         let result = |name: &String| {
             let path = context.inputs.get(name).cloned();
             path.ok_or_else(|| StepFailure {
+                rule: None,
                 name: context.model.to_owned(),
                 code: None,
                 message: text!("cycle-internal", detail = text!("cycle-no-result", name)),
@@ -220,7 +303,7 @@ impl SqlWork<'_> {
                 },
             };
             Ok(Table {
-                name: input.name.clone(),
+                name: held(&input.name),
                 schema: input.schema.clone(),
                 boundary,
             })
@@ -228,18 +311,13 @@ impl SqlWork<'_> {
         self.inputs.iter().map(table).collect()
     }
 
-    /// `message` with the resolved connection of each of its catalogs replaced by the
-    /// catalog's name (MG-REQ-0515.2), and each catalog the segment could not attach named
-    /// by that name rather than its alias; then with the connection of each PostgreSQL
+    /// `message` with each catalog the segment could not attach named by the catalog's name
+    /// rather than its alias (MG-REQ-0515.2); then with the connection of each PostgreSQL
     /// source it reads in place replaced by the source's name; last with the alias each
-    /// source it reads in place is attached as replaced by the source's name, and the alias
-    /// each catalog is attached as by `raw`, the name its SQL reads it by (MG-REQ-0517.1).
+    /// source it reads in place is attached as replaced by the source's name, and the schema
+    /// raw of the store by `raw` (MG-REQ-0517.1).
     /// An alias is replaced only as a whole word, never inside a longer name.
     fn redact(&self, message: &Text) -> Text {
-        let message = self
-            .catalogs
-            .iter()
-            .fold(message.clone(), |message, raw| raw.redact(&message));
         message.rewritten(&|name, text| {
             let not_attached = self.catalogs.iter().find(|raw| raw.catalog.alias == text);
             match not_attached {
@@ -260,18 +338,35 @@ impl SqlWork<'_> {
                 message.replace(source.postgres.connection.as_str(), &source.shown)
             });
         // The longest first, so that an alias that begins another is not replaced inside it.
+        let stores: Vec<String> = self
+            .catalogs
+            .iter()
+            .map(|store| format!("{}.{RAW}", store.catalog.alias))
+            .collect();
         let mut aliases = self.in_place.aliases();
-        aliases.extend(
-            self.catalogs
-                .iter()
-                .map(|raw| (raw.catalog.alias.as_str(), mergus_load::RAW_ALIAS)),
-        );
+        aliases.extend(stores.iter().map(|raw| (raw.as_str(), RAW)));
         aliases.retain(|(alias, name)| !alias.is_empty() && alias != name);
         aliases.sort_by_key(|(alias, _)| std::cmp::Reverse(alias.len()));
         aliases.into_iter().fold(message, |message, (alias, name)| {
             replace_word(&message, alias, name)
         })
     }
+}
+
+/// The failure of `model` because its code breaks `fault`, with the code `code`.
+fn broken(model: &str, code: &'static str, fault: &Fault) -> StepFailure {
+    StepFailure {
+        name: model.to_owned(),
+        code: Some(code),
+        rule: Some(fault.rule.to_string()),
+        message: fault.text(),
+    }
+}
+
+/// The name that a segment holds the result of the model `name` by: no name of a query has a
+/// space, so none is hidden by it.
+fn held(name: &str) -> String {
+    format!("result {name}")
 }
 
 /// `message` with each occurrence of `word` that is a whole word replaced by `by`: one that

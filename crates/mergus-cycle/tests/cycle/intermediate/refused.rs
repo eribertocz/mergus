@@ -1,10 +1,9 @@
-//! A raw catalog that cannot be attached: the failure keeps its kind (MG-REQ-0153), and never
+//! A store that cannot be attached: the failure keeps its kind (MG-REQ-0153), and never
 //! DuckDB's text, which can hold the connection of the catalog.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
-use mergus_plan::{StoredTable, physical_name};
 use mergus_ports::{
     Database, DatabaseConnection, DatabaseLocation, Operation, Place, PortError, PortName,
 };
@@ -52,8 +51,9 @@ fn failures() -> [(PortError, &'static str); 8] {
         ),
         (place().failed(SECRET), "the connection failed"),
         (
-            PortError::UnencryptedCatalog {
+            PortError::OtherEncryption {
                 catalog: connection,
+                encrypted: true,
             },
             "encrypted",
         ),
@@ -61,29 +61,27 @@ fn failures() -> [(PortError, &'static str); 8] {
 }
 
 #[test]
-fn mg_req_0153_a_raw_catalog_not_attached_keeps_the_kind_of_its_failure() {
+fn mg_req_0153_a_store_not_attached_keeps_the_kind_of_its_failure() {
     let Some(store) = Store::new() else {
         return;
     };
     let plan = store.plan("prod", &BTreeMap::new());
     let steps = &plan.document().steps;
-    let codes = steps.iter().find(|step| step.model == "codes").unwrap();
-    let table = physical_name("codes", plan.definition("codes").unwrap());
-    let row = StoredTable {
-        fingerprint: codes.fingerprint.clone(),
-        kept: false,
-    };
-    let stored = BTreeMap::from([(table, row)]);
+    let codes = steps
+        .iter()
+        .find(|step| step.model == "intermediate.codes")
+        .unwrap();
+    let table = plan.table("intermediate.codes").unwrap();
+    let stored = BTreeMap::from([(table, codes.fingerprint.clone())]);
     let plan = store.plan("prod", &stored);
     for (error, part) in failures() {
         let database = Refusing(error);
-        let raw = store.open_on(&database, "prod").unwrap();
-        let message = raw.mark_used(&plan, &stored).unwrap_err().message;
+        let raw = store.open_on(&database);
+        let wanted = BTreeSet::from(["intermediate.codes".to_owned()]);
+        let files = raw.stored_files(&plan, &stored, &wanted, &store.dir);
+        let message = files.unwrap_err().message;
         assert!(message.to_string().contains(part), "{part}: {message}");
-        assert!(
-            message.to_string().contains("catalog.ducklake"),
-            "{message}"
-        );
+        assert!(message.to_string().contains("catalog.sqlite"), "{message}");
         assert!(!message.to_string().contains(SECRET), "{message}");
     }
 }

@@ -65,7 +65,7 @@ impl Candidates<'_> {
         let (document, at) = match read(&complete) {
             Ok(found) => found,
             Err(PortError::NotFound(_)) => return Ok(None),
-            Err(error) => return Err(RunError::work(self.root, &complete, &error)),
+            Err(error) => return Err(RunError::work(&complete, &error)),
         };
         let model = serde_json::from_slice::<serde_json::Value>(&document)
             .ok()
@@ -75,7 +75,7 @@ impl Candidates<'_> {
         let files = match self.files.list_dir(&added) {
             Ok(files) => files,
             Err(PortError::NotFound(_)) => return Ok(Some(owners)),
-            Err(error) => return Err(RunError::work(self.root, &added, &error)),
+            Err(error) => return Err(RunError::work(&added, &error)),
         };
         for file in files {
             let entry = self.files.entry(&file).map_err(self.failed(&file))?;
@@ -154,7 +154,7 @@ impl Candidates<'_> {
         let mark = dir.join(FAILED);
         match self.files.remove_file(&mark) {
             Ok(()) | Err(PortError::NotFound(_)) => Ok(()),
-            Err(error) => Err(RunError::work(self.root, &mark, &error)),
+            Err(error) => Err(RunError::work(&mark, &error)),
         }
     }
 }
@@ -182,7 +182,7 @@ pub(super) fn discard<'f>(
     if fingerprints.peek().is_none() {
         return Ok(());
     }
-    let read = other_run_alive(candidates.files, candidates.root, run_id)?;
+    let read = other_run_alive(candidates.files, candidates.work, run_id)?;
     fingerprints.try_for_each(|fingerprint| {
         if read {
             candidates.fail(fingerprint)

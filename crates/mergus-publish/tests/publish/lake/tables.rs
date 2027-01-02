@@ -5,18 +5,24 @@ use mergus_ports::{FileSystem, sql};
 use serde_json::{Value, json};
 
 use super::{Lake, PROD, orphans, published};
+use crate::small_project::at;
 
 /// `a` has periods and a column that is never null; `b` names rows of `a` and has none.
-const FILES: [(&str, &str); 3] = [
+const FILES: [(&str, &str); 4] = [
     (
-        "models/gold/sales/a.sql",
+        "code/models/gold/sales/a.model.yaml",
+        "pauta: 1\nname: gold.sales.a\ncode: {duckdb: a.sql}\n\
+         columns: {id: {type: int32, required: true}, at: date}\n",
+    ),
+    (
+        "code/models/gold/sales/a.sql",
         "SELECT unnest([1, 2]) AS id, unnest([DATE '2026-01-01', DATE '2026-01-02']) AS at",
     ),
-    ("models/gold/sales/b.sql", "SELECT 10 AS id, 1 AS a_id"),
     (
-        "models/gold/sales/mergus.toml",
-        "[a]\nchecks = { not_null = [\"id\"] }\npartition_by = \"date_trunc('day', at)\"\n",
+        "code/models/gold/sales/b.model.yaml",
+        "pauta: 1\nname: gold.sales.b\ncode: {duckdb: b.sql}\ncolumns: {id: int32, a_id: int32}\n",
     ),
+    ("code/models/gold/sales/b.sql", "SELECT 10 AS id, 1 AS a_id"),
 ];
 
 /// The summary by day of `a`, which counts its rows, with its check.
@@ -54,8 +60,7 @@ fn age_first_period(lake: &Lake) {
     let mut relations = state["relations"].as_array_mut().unwrap().iter_mut();
     let table = relations.find(|it| it["source"] == "gold.sales.a").unwrap();
     table["partitions"]["versions"][0]["version"]["snapshot"] = "0".into();
-    let path = ["catalog", "ducklake%3Aprod", "state"].iter();
-    let path = path.fold(lake.gold.clone(), |path, part| path.join(part));
+    let path = at("mergus/published/catalog/ducklake%3Aprod/state");
     let path = path.join([id.snapshot.as_str(), ".json"].concat());
     assert!(lake.files.exists(&path).unwrap());
     lake.files
@@ -73,13 +78,16 @@ fn mg_req_0719_a_run_publishes_and_the_next_ones_keep_its_tables() {
     };
     lake.menura.0 = vec![orphans(), summary()];
     let recorded = lake.publish("run1", PROD, &[]);
-    assert_eq!(recorded, ["a not_null = \"id\" 0", "orphans passed 0"]);
-    let names = ["a", "a_daily", "b"];
+    assert_eq!(
+        recorded,
+        ["gold.sales.a not_null = \"id\" 0", "orphans passed 0"]
+    );
+    let names = ["gold.sales.a", "a_daily", "gold.sales.b"];
     assert_eq!(lake.names(PROD), names.map(published));
     let first = names.map(|name| lake.entry(PROD, name));
     let slashes = |text: &str| text.replace('\\', "/");
-    let file = lake.gold.join("catalog.ducklake").display().to_string();
-    let location = ["ducklake:", &slashes(&file)].concat();
+    let file = lake.gold.join("catalog.sqlite").display().to_string();
+    let location = ["ducklake:sqlite:", &slashes(&file)].concat();
     assert_eq!(slashes(&first[0].location), location);
     let built = build(&lake);
     assert_eq!(built["integrity_check"]["status"], "passed", "{built}");
@@ -98,9 +106,9 @@ fn mg_req_0719_a_run_publishes_and_the_next_ones_keep_its_tables() {
     assert_ne!(token, "0");
     let expected = [("2026-01-01", "0"), ("2026-01-02", token)];
     let expected = expected.map(|(day, token)| (day.to_owned(), token.to_owned()));
-    assert_eq!(lake.periods(PROD, "a"), expected);
-    assert_eq!(lake.never_null(PROD, "a"), ["id"]);
-    assert_eq!(lake.never_null(PROD, "b"), Vec::<String>::new());
+    assert_eq!(lake.periods(PROD, "gold.sales.a"), expected);
+    assert_eq!(lake.never_null(PROD, "gold.sales.a"), ["id"]);
+    assert_eq!(lake.never_null(PROD, "gold.sales.b"), Vec::<String>::new());
 
     // The summary changed, its base did not, and its check finds a row.
     lake.menura.0[1]["definition_hash"] = "3".repeat(64).into();
@@ -120,17 +128,21 @@ fn mg_req_0211_2_documents_without_a_table_take_their_own_snapshot() {
         return;
     };
     lake.menura.0.push(orphans());
-    lake.write("models/gold/sales/b.sql", "SELECT 10 AS id, 7 AS a_id");
+    lake.write("code/models/gold/sales/b.sql", "SELECT 10 AS id, 7 AS a_id");
     let recorded = lake.publish("run1", PROD, &[]);
-    assert_eq!(recorded, ["a not_null = \"id\" 0", "orphans failed 1"]);
+    assert_eq!(
+        recorded,
+        ["gold.sales.a not_null = \"id\" 0", "orphans failed 1"]
+    );
     let first = lake.manifest(PROD);
     lake.menura.0.clear();
-    lake.remove("models/gold/sales/b.sql");
+    lake.remove("code/models/gold/sales/b.sql");
+    lake.remove("code/models/gold/sales/b.model.yaml");
     lake.publish("run2", PROD, &[]);
-    assert_eq!(lake.names(PROD), [published("a")]);
+    assert_eq!(lake.names(PROD), [published("gold.sales.a")]);
     let second = lake.manifest(PROD);
     let (before, now) = (first.schema_document_id, second.schema_document_id);
     assert_ne!(before.snapshot, now.snapshot);
     assert_eq!(now.snapshot, second.state_document_id.snapshot);
-    assert_eq!(lake.never_null(PROD, "a"), ["id"]);
+    assert_eq!(lake.never_null(PROD, "gold.sales.a"), ["id"]);
 }

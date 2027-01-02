@@ -48,14 +48,16 @@ pub enum ExtractError {
 
 impl ExtractError {
     /// Returns the `MG-####` code of the error (MG-REQ-0008); that of its port error for a port
-    /// failure, `None` when it has none (MG-REQ-0153).
+    /// failure (MG-REQ-0153), and that of a source that cannot be read when it has none, such as
+    /// one whose table is gone; `None` when it was cancelled.
     #[must_use]
     pub fn code(&self) -> Option<&'static str> {
         match self {
             Self::MissingDeleteColumn { .. } => Some("MG-0411"),
             Self::DeletesNotRunnable { .. } => Some("MG-0413"),
             Self::NullKeys { .. } => Some("MG-0420"),
-            Self::Port(error) => error.code(),
+            Self::Port(PortError::Cancelled) => None,
+            Self::Port(error) => error.code().or(Some("MG-0408")),
         }
     }
 }

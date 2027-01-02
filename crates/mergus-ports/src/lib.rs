@@ -15,6 +15,7 @@ mod archive;
 mod clock;
 mod column;
 mod database;
+mod disk;
 mod download;
 mod ducklake;
 mod environment;
@@ -23,7 +24,6 @@ mod extension;
 mod file_system;
 mod keychain;
 mod lock;
-mod macros;
 mod message;
 mod moved;
 mod network;
@@ -56,15 +56,15 @@ pub use archive::program_in;
 pub use clock::{Clock, MonotonicTime, Timestamp};
 pub use column::{ResultColumn, is_column_type};
 pub use database::{Database, DatabaseConnection, DatabaseLocation, SqlValue};
+pub use disk::Disk;
 pub use download::{Undownloaded, download, host_of};
-pub use ducklake::{DuckLakeAccess, DuckLakeCatalog};
+pub use ducklake::{DuckLakeAccess, DuckLakeCatalog, Writer, catalog_tables};
 pub use environment::Environment;
-pub use error::PortError;
+pub use error::{PortError, said_of};
 pub use extension::{Extension, LoadedExtension};
 pub use file_system::{Entry, EntryKind, FileLock, FileSystem, SeekRead};
 pub use keychain::Keychain;
 pub use lock::{RefusedAccess, SessionLock};
-pub use macros::{CatalogMacro, MacroRun};
 pub use message::{Message, Said};
 pub use moved::{check_place, name_new_place, placed_elsewhere};
 pub use network::{Connection, HttpRequest, HttpResponse, Network};
@@ -81,7 +81,7 @@ pub use python_installer::{PythonInstallError, PythonInstaller, PythonVersions};
 pub use quote::{
     quote_identifier, quote_integer, quote_literal, quote_postgres_identifier, quote_qualified,
 };
-pub use random::Random;
+pub use random::{RETRIES, Random, retry_wait};
 pub use resources::{Resources, SessionLimit};
 pub use session::PostgresSource;
 pub use source::{SourceConnector, SourceReader};
@@ -90,7 +90,9 @@ pub use sql_parser::SqlParser;
 pub use sql_text::SqlText;
 #[doc(hidden)]
 pub use sql_text::check_placeholders;
-pub use tls::{verified_catalog, verified_connection};
+pub use tls::{
+    is_local, verified_catalog, verified_connection, verified_secret, without_credentials,
+};
 
 /// Whether a run is cancelled (MG-REQ-0708.1). Every clone shares one flag: it is set once,
 /// by the CLI on Ctrl-C, and read anywhere, so the run cycle and the engines it calls see the

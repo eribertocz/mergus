@@ -50,6 +50,7 @@ pub fn test_candidates(
     let mut results = Vec::new();
     for table in tables {
         let failed = |error: QueryError| StepFailure {
+            rule: None,
             name: table.model.to_owned(),
             code: Some(error.code()),
             message: error.told(table.model),
@@ -76,6 +77,7 @@ pub fn test_candidates(
             let result = TestResult {
                 model: table.model.to_owned(),
                 test: entry.text.clone(),
+                rule: test.rule(),
                 action: entry.check.action,
                 failing_rows,
                 total_rows,
@@ -107,7 +109,7 @@ impl QueryError {
                 model,
                 access = access.message().text::<Text, _>()
             ),
-            Self::Port(error @ (PortError::Failed(_) | PortError::Refused(_))) => {
+            Self::Port(error @ (PortError::Failed(_) | PortError::Refused { .. })) => {
                 text!(
                     "publish-tests-not-computed",
                     model,
@@ -125,7 +127,7 @@ impl QueryError {
     fn code(&self) -> &'static str {
         match self {
             Self::Port(PortError::LockRefused { .. }) => LOCK_REFUSED,
-            Self::Port(PortError::Failed(_) | PortError::Refused(_)) => NOT_COMPUTED,
+            Self::Port(PortError::Failed(_) | PortError::Refused { .. }) => NOT_COMPUTED,
             Self::Port(_) => GOLD_STORAGE,
             Self::Compile(_) | Self::Shape(_) => INTERNAL,
         }

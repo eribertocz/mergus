@@ -11,6 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use mergus_contracts::{Text, text};
 use mergus_project::{Effective, ReadModel, ReadProject};
 
+use crate::compute::is_raw;
 use crate::{CycleError, named_model};
 
 /// The selected models, by name, each with the reasons it is selected, sorted.
@@ -84,6 +85,60 @@ pub fn select(
         }
     }
     Ok(selected)
+}
+
+/// The lowercase names of the raw tables that a run of `words` loads (MG-REQ-0757.1): `None`, every
+/// one, without a selection; those that a selected model and what it comes from read, where a word
+/// asks for what it comes from; every table of a source that a word names; and none for a model
+/// alone. `exclude` and `changed` are those of [`select`], which made `selected`.
+///
+/// # Errors
+///
+/// Fails as [`select`] does.
+pub(crate) fn raw_reached(
+    project: &ReadProject,
+    (words, exclude): (&[&str], Option<&str>),
+    changed: &BTreeSet<String>,
+    selected: &Selected,
+) -> Result<Option<BTreeSet<String>>, CycleError> {
+    let words = split(words);
+    if words.is_empty() {
+        return Ok(exclude.map(|_| raw_inputs(project, selected.keys())));
+    }
+    let mut reached = BTreeSet::new();
+    for word in words {
+        let selectors: Vec<Selector> = word
+            .split(',')
+            .map(|part| parse(word, part))
+            .collect::<Result<_, _>>()?;
+        if selectors.iter().any(|selector| selector.upstream) {
+            let of_word = intersection((project, changed), word)?;
+            let models = of_word.keys().filter(|name| selected.contains_key(*name));
+            reached.extend(raw_inputs(project, models));
+        }
+        let tables = project.configuration.loaded_tables();
+        for selector in &selectors {
+            if let Method::Source(source) = &selector.method {
+                let of_source = tables.iter().filter(|table| table.source == *source);
+                reached.extend(of_source.map(|table| table.raw().to_lowercase()));
+            }
+        }
+    }
+    Ok(Some(reached))
+}
+
+/// The lowercase names by which `models` read raw.
+pub fn raw_inputs<'n>(
+    project: &ReadProject,
+    models: impl IntoIterator<Item = &'n String>,
+) -> BTreeSet<String> {
+    let models: BTreeSet<&String> = models.into_iter().collect();
+    let read = project.models.iter();
+    read.filter(|model| models.contains(&model.options.name))
+        .flat_map(|model| &model.inputs)
+        .filter(|input| is_raw(input))
+        .map(|input| input.to_lowercase())
+        .collect()
 }
 
 /// Every word of `words`, a quoted word split at its spaces.
@@ -197,7 +252,7 @@ fn base(
     };
     Ok(match method {
         Method::Model(name) => {
-            named_model(project, name)?;
+            let name = &named_model(project, name)?.options.name;
             BTreeMap::from([(name.clone(), text!("cycle-select-named"))])
         }
         Method::Tag(tag) => matching(text!("cycle-select-tag", tag), &|model| {
@@ -209,9 +264,11 @@ fn base(
             if !sources.contains(source.as_str()) {
                 return Err(CycleError::unknown("source", source, sources.into_iter()));
             }
-            let prefix = format!("raw.{source}__");
+            let loaded = project.configuration.loaded_tables();
+            let loaded = loaded.iter().filter(|table| table.source == *source);
             matching(text!("cycle-select-source", source), &|model| {
-                model.inputs.iter().any(|input| input.starts_with(&prefix))
+                let mut tables = loaded.clone();
+                tables.any(|table| model.inputs.iter().any(|input| table.is_called(input)))
             })
         }
         Method::Path(path) => matching(text!("cycle-select-path", path), &|model| {

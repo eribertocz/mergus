@@ -58,7 +58,7 @@ thiserror = "2.0.21"
 # `hostname` reads the host name with `gethostname`, never from a variable.
 [target.'cfg(unix)'.dependencies]
 # MG-REQ-0748.6: the feature `signal` sends SIGINT to the process group of a scheduled run.
-nix = { version = "0.31.4", default-features = false, features = ["hostname", "signal", "user"], optional = true }
+nix = { version = "0.31.4", default-features = false, features = ["fs", "hostname", "signal", "user"], optional = true }
 # MG-REQ-0748.6: SIGTERM sets a cancel token through a safe API, so the scheduler cancels its
 # run at once and ends. Only under the feature `real` (MG-REQ-0133).
 signal-hook = { version = "0.4.6", default-features = false, optional = true }
@@ -69,7 +69,8 @@ signal-hook = { version = "0.4.6", default-features = false, optional = true }
 # MG-REQ-1319.1: the language the person reads the system in, through a safe API. Only under the
 # feature `real` (MG-REQ-0133).
 sys-locale = { version = "0.3.2", default-features = false, optional = true }
-sysinfo = { version = "0.40.5", default-features = false, features = ["system"], optional = true }
+# MG-REQ-0469.5: the feature `disk` reads the room left on a disk.
+sysinfo = { version = "0.40.5", default-features = false, features = ["disk", "system"], optional = true }
 
 [lints]
 workspace = true

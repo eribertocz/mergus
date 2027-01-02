@@ -3,8 +3,9 @@
 //! loads are not cached and cannot be downloaded and `CI` is unset; in CI it fails instead.
 
 use crate::support;
+use mergus_sim::WrittenModel;
 
-use support::{has_extensions, new_project, run, write};
+use support::{declare, has_extensions, new_project, run};
 
 #[test]
 fn mg_req_0134_a_value_the_sql_cannot_convert_is_mg_0708() {
@@ -13,7 +14,15 @@ fn mg_req_0134_a_value_the_sql_cannot_convert_is_mg_0708() {
     }
     let root = new_project("value-run");
     let sql = "SELECT value::BIGINT AS id FROM (VALUES ('1'), ('x')) AS v (value)";
-    write(&root.join("models").join("amounts.sql"), sql);
+    declare(
+        &root,
+        &[WrittenModel::sql(
+            "intermediate.amounts",
+            &[],
+            &["id: int64"],
+            sql,
+        )],
+    );
     let (events, code, stderr) = run(&root, &[]);
     assert_eq!(code, Some(1), "{events:?}\n{stderr}");
     let diagnostic = events

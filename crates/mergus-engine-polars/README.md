@@ -7,6 +7,8 @@ Execute Polars steps.
 - Runs every Polars model at the `subprocess` level, the only one in this build
   (MG-REQ-0635.3): one Python child per model and per call, started with `Python::converse`,
   which confines it before it runs any code (MG-REQ-0688).
+- Creates the Python environment of a version of Mergus once, checks it and removes it, with
+  `Managed` (MG-REQ-0681, MG-REQ-0683.3).
 - Runs the child in the model's own directory, `<work dir>/polars/<model>` (`model_dir`),
   which it creates fresh with a copy of the model file and of the project's `lib`, and deletes
   when the child ends, however it ends (MG-REQ-0679.4). A model name that is not one plain path

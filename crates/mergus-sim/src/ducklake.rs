@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use arrow::record_batch::RecordBatch;
 use mergus_ports::{
     Database, DatabaseConnection, DatabaseLocation, DuckLakeAccess, DuckLakeCatalog, Extension,
-    LoadedExtension, MacroRun, Message, PortError, PostgresSource, ResultColumn, SqlText, SqlValue,
+    LoadedExtension, Message, PortError, PostgresSource, ResultColumn, SqlText, SqlValue,
 };
 
 use crate::rng::{Rate, SimRng, lock};
@@ -81,12 +81,12 @@ impl Database for SimDuckLake {
         Ok(self.connection(self.database.connect(location)?))
     }
 
-    fn connect_files(&self, location: &Path) -> Result<Box<dyn DatabaseConnection>, PortError> {
-        Ok(self.connection(self.database.connect_files(location)?))
+    fn connect_own(&self) -> Result<Box<dyn DatabaseConnection>, PortError> {
+        Ok(self.connection(self.database.connect_own()?))
     }
 
-    fn run_macros(&self, script: &SqlText) -> Result<MacroRun, PortError> {
-        self.database.run_macros(script)
+    fn connect_files(&self, location: &Path) -> Result<Box<dyn DatabaseConnection>, PortError> {
+        Ok(self.connection(self.database.connect_files(location)?))
     }
 }
 
@@ -175,20 +175,13 @@ impl DatabaseConnection for DuckLakeConnection {
         self.inner.append_arrow(table, batch)
     }
 
-    fn attach_ducklake(&mut self, catalog: &DuckLakeCatalog) -> Result<(), PortError> {
-        self.catalog(&format!("catalog attach `{}`", catalog.alias), true)?;
-        self.inner.attach_ducklake(catalog)?;
-        self.attached.insert(catalog.alias.clone());
-        Ok(())
-    }
-
-    fn attach_ducklake_encrypted(
+    fn attach_ducklake(
         &mut self,
         catalog: &DuckLakeCatalog,
         access: &DuckLakeAccess,
     ) -> Result<(), PortError> {
         self.catalog(&format!("catalog attach `{}`", catalog.alias), true)?;
-        self.inner.attach_ducklake_encrypted(catalog, access)?;
+        self.inner.attach_ducklake(catalog, access)?;
         self.attached.insert(catalog.alias.clone());
         Ok(())
     }

@@ -67,6 +67,17 @@ pub enum UsageError {
         /// The value given.
         given: String,
     },
+    /// The value of an `--at` that takes a version of the store names none (MG-REQ-0552.3).
+    InvalidVersion {
+        /// The value given.
+        given: String,
+    },
+    /// An argument that takes the name of a secret is given another text, which may be the value
+    /// of the secret and is never shown (MG-REQ-1002).
+    NotASecretName {
+        /// The argument.
+        argument: &'static str,
+    },
     /// `secret set` is given a word it does not take, which may be the value; the word is
     /// never shown (MG-REQ-1007.5).
     SecretArgument,
@@ -106,6 +117,7 @@ impl UsageError {
                 text!("command-hint-write-value", option)
             }
             Self::InvalidLimit { option, .. } => limit_hint(option),
+            Self::InvalidVersion { .. } => text!("command-hint-version"),
             Self::RepeatedOption { option } => {
                 text!("command-hint-give-once", option)
             }
@@ -115,6 +127,7 @@ impl UsageError {
                 text!("command-hint-remove", given)
             }
             Self::SecretArgument => text!("command-hint-secret"),
+            Self::NotASecretName { .. } => text!("command-hint-secret-name"),
             Self::ConflictingOptions { first, second } => {
                 text!("command-hint-remove-one", first, second)
             }
@@ -151,7 +164,9 @@ impl Told for UsageError {
                 argument, given, ..
             } => text!("command-invalid-value", given, argument),
             Self::InvalidLimit { option, given } => text!("command-invalid-limit", given, option),
+            Self::InvalidVersion { given } => text!("command-invalid-limit", given, option = AT),
             Self::SecretArgument => text!("command-secret-argument"),
+            Self::NotASecretName { argument } => text!("command-not-a-secret-name", argument),
             Self::InvalidReason { limit } => {
                 text!("command-invalid-reason", limit)
             }

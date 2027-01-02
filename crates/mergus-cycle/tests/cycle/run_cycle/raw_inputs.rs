@@ -1,9 +1,8 @@
 //! A `.sql` model reads the raw tables of a source and of a seed, attached encrypted and
-//! read-only at the one snapshot of raw the run took after its extractions (MG-REQ-0704,
-//! MG-REQ-0515). It runs on the real DuckDB, and returns at once when an extension is not
+//! read-only at the one snapshot of the store the run took after its extractions (MG-REQ-0704,
+//! MG-REQ-0532). It runs on the real DuckDB, and returns at once when an extension is not
 //! cached and cannot be downloaded, except in CI (`CI` set), where that fails the test.
 
-use mergus_contracts::Text;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -11,26 +10,22 @@ use arrow::array::{ArrayRef, AsArray, RecordBatch, StringArray};
 use arrow::datatypes::{DataType, Field, Int64Type, Schema, SchemaRef};
 use arrow::ipc::reader::FileReader;
 use mergus_adapter::{StorageAdapter, WriteMode};
-use mergus_adapter_ducklake::{Catalog, Clients, DuckLakeAdapter, Profile, Zone, ZoneStorage};
-use mergus_cycle::{Executed, InPlace, ModelWork, Run, RunError, SqlWork, Work};
-use mergus_load::{
-    RawError, SqlCatalog, open_raw, raw_catalog, raw_snapshot, take_raw_snapshot, write_raw,
-};
+use mergus_adapter_ducklake::{DuckLakeAdapter, STORE, store_catalog};
+use mergus_cycle::{Executed, InPlace, InPlaceTable, ModelWork, Run, SqlRead, SqlWork, Work};
+use mergus_load::{RAW, SqlCatalog, Watermarks, load_raw, open_store, take_raw_snapshot};
 use mergus_plan::StepFailure;
 use mergus_ports::real::{RealDatabase, RealEnvironment, RealFileSystem};
 use mergus_ports::{CancelToken, Environment, FileSystem, SqlText};
+use mergus_project::{Catalog, Warehouse};
 use mergus_publish::{CANDIDATES, RESULT};
 use mergus_sim::SimFileSystem;
 
-use crate::run_cycle::fixture::{at, cleared, fingerprint, plan, project, read, root};
+use crate::run_cycle::fixture::{cleared, fingerprint, plan, project, read, work as folder};
 use crate::run_cycle::on_disk::{clock, extension_unavailable, orders, scratch};
 
 /// The model: each order with the name of its country.
-const NAMED: &str = "SELECT o.id, c.name FROM raw.app__orders AS o \
-                     JOIN raw.seed__countries AS c ON o.country = c.code";
-
-/// A macro that tries to write to raw.
-const INTRUDER: &str = "CREATE TABLE raw.intruder AS SELECT 1 AS id";
+const NAMED: &str = "SELECT o.id, c.name FROM orders AS o \
+                     JOIN countries AS c ON o.country = c.code";
 
 #[test]
 fn mg_req_0704_sql_segment_reads_raw_read_only() {
@@ -40,8 +35,8 @@ fn mg_req_0704_sql_segment_reads_raw_read_only() {
         return;
     };
     let database = RealDatabase::new(&cache_dir);
-    let storage = raw_storage(&scratch());
-    match open_raw(&database, &RealFileSystem, &storage, root(), None, clock()) {
+    let store = raw_store(&scratch());
+    match open_store(&database, &RealFileSystem, &store, clock()) {
         Ok(adapter) => drop(adapter),
         Err(error) if extension_unavailable(&error) => {
             assert!(!in_ci, "an extension is unavailable in CI: {error}");
@@ -50,8 +45,7 @@ fn mg_req_0704_sql_segment_reads_raw_read_only() {
         Err(error) => panic!("{error}"),
     }
     let files = raw_project();
-    run_reads_raw(&files, &database, &storage);
-    segment_cannot_write_raw(&files, &database, &storage);
+    run_reads_raw(&files, &database, &store);
 }
 
 /// The project: the model `named_orders` reads the source table `app.orders` and the seed
@@ -60,17 +54,32 @@ fn mg_req_0704_sql_segment_reads_raw_read_only() {
 pub(crate) fn raw_project() -> SimFileSystem {
     project(&[
         (
-            "project.toml",
+            "code/project.toml",
             "name = \"sales\"\n\n[seeds.countries]\n\
              columns = { code = \"VARCHAR\", name = \"VARCHAR\" }\n",
         ),
-        ("seeds/countries.csv", "code,name\nPE,Peru\nCL,Chile\n"),
+        ("code/seeds/countries.csv", "code,name\nPE,Peru\nCL,Chile\n"),
         (
-            "sources/app.toml",
+            "code/sources/app.toml",
             "kind = \"database\"\nengine = \"duckdb\"\nlocation = \"data/app.duckdb\"\n\
              [tables.orders]\nkey = \"id\"\n",
         ),
-        ("models/named_orders.sql", NAMED),
+        (
+            "code/sources/orders.model.yaml",
+            "pauta: 1\nname: raw.orders\nexternal: true\ncolumns: {id: int64, country: string}\n",
+        ),
+        (
+            "code/sources/seed__countries.model.yaml",
+            "pauta: 1\nname: raw.seed__countries\nexternal: true\n\
+             columns: {code: string, name: string}\n",
+        ),
+        (
+            "code/models/named_orders.model.yaml",
+            "pauta: 1\nname: intermediate.named_orders\n\
+             inputs: {orders: raw.orders, countries: raw.seed__countries}\n\
+             code: {duckdb: named_orders.sql}\ncolumns: {id: int64, name: string}\n",
+        ),
+        ("code/models/named_orders.sql", NAMED),
     ])
 }
 
@@ -78,26 +87,24 @@ pub(crate) fn raw_project() -> SimFileSystem {
 /// more order: the model reads raw at the snapshot, so its candidate holds the two orders
 /// of the extraction only.
 #[cfg(test)]
-fn run_reads_raw(files: &SimFileSystem, database: &RealDatabase, storage: &ZoneStorage) {
+fn run_reads_raw(files: &SimFileSystem, database: &RealDatabase, store: &SqlCatalog) {
     let project = read(files);
-    let run = Run::begin(files, root(), "run1", CancelToken::new()).unwrap();
+    let run = Run::begin(files, folder(), "run1", CancelToken::new()).unwrap();
     let planned = plan(&project, run.available(), 1);
     let adopted = run.adopt(&planned).unwrap();
     let taken = std::cell::Cell::new(None);
-    let mut work = named_work(files, database, storage, Vec::new());
-    work.extractions.push(Box::new(|_cancel: &CancelToken| {
-        let mut raw = open_raw(database, &RealFileSystem, storage, root(), None, clock()).unwrap();
-        write_raw(&mut raw, &orders(&[(1, "PE"), (2, "CL")]), None).unwrap();
+    let mut work = named_work(files, database, store);
+    {
+        let mut raw = open_store(database, &RealFileSystem, store, clock()).unwrap();
+        load_orders(&mut raw, &[(1, "PE"), (2, "CL")]);
         write_seed(&mut raw);
-        Ok(())
-    }));
+    }
     work.raw_snapshot = Some(Box::new(|| {
-        let mut raw = open_raw(database, &RealFileSystem, storage, root(), None, clock()).unwrap();
-        let snapshot = raw_snapshot(&raw).map_err(failure)?;
+        let snapshot = take_raw_snapshot(database, store.clone())()?;
         taken.set(snapshot);
         // A commit after the snapshot, which the segment must not see.
-        let previous = raw.latest().unwrap();
-        write_raw(&mut raw, &orders(&[(3, "PE")]), previous.as_ref()).unwrap();
+        let mut raw = open_store(database, &RealFileSystem, store, clock()).unwrap();
+        load_orders(&mut raw, &[(3, "PE")]);
         Ok(snapshot)
     }));
     let executed = run.execute(&adopted, &cleared(), &mut work).unwrap();
@@ -107,9 +114,10 @@ fn run_reads_raw(files: &SimFileSystem, database: &RealDatabase, storage: &ZoneS
     let Executed::Finished { rows } = executed else {
         panic!("not finished");
     };
-    assert_eq!(rows.get("named_orders"), Some(&2));
-    let result = at(CANDIDATES)
-        .join(fingerprint(&planned, "named_orders"))
+    assert_eq!(rows.get("intermediate.named_orders"), Some(&2));
+    let result = folder()
+        .join(CANDIDATES)
+        .join(fingerprint(&planned, "intermediate.named_orders"))
         .join(RESULT);
     let mut named = named_rows(files, &result);
     named.sort();
@@ -124,49 +132,12 @@ fn run_reads_raw(files: &SimFileSystem, database: &RealDatabase, storage: &ZoneS
     );
 }
 
-/// A segment whose macro writes to raw fails, even with raw attached at its latest snapshot,
-/// and raw keeps its snapshots and tables.
-#[cfg(test)]
-fn segment_cannot_write_raw(files: &SimFileSystem, database: &RealDatabase, storage: &ZoneStorage) {
-    let project = read(files);
-    let run = Run::begin(files, root(), "run2", CancelToken::new()).unwrap();
-    // Nothing is available, so that the model runs again.
-    let planned = plan(&project, &std::collections::BTreeSet::new(), 1);
-    let adopted = run.adopt(&planned).unwrap();
-    let before = latest(database, storage);
-    let mut work = named_work(files, database, storage, vec![INTRUDER.to_owned()]);
-    work.raw_snapshot = Some(Box::new(|| Ok(None)));
-    let outcome = run.execute(&adopted, &cleared(), &mut work);
-    drop(work);
-    let error = outcome.clone().err().unwrap();
-    let RunError::Step(failure) = &error else {
-        panic!("{error}");
-    };
-    // DuckDB rejects the write itself: raw is attached read-only.
-    assert!(
-        failure
-            .message
-            .to_string()
-            .contains("attached in read-only mode"),
-        "{failure:?}"
-    );
-    let _ = run.finish(outcome);
-    assert_eq!(latest(database, storage), before, "raw was written");
-    // The snapshot the CLI takes after the extractions is raw's latest.
-    let take = take_raw_snapshot(database, sql_catalog(storage));
-    assert_eq!(take().unwrap(), before);
-    let raw = open_raw(database, &RealFileSystem, storage, root(), None, clock()).unwrap();
-    let version = raw.latest().unwrap().unwrap();
-    assert!(raw.read_at("intruder", &version).is_err());
-}
-
-/// The work of the run: the model `named_orders`, which reads raw directly, with `macros`.
+/// The work of the run: the model `named_orders`, which reads raw directly.
 #[cfg(test)]
 pub(crate) fn named_work<'a>(
     files: &'a SimFileSystem,
     database: &'a RealDatabase,
-    storage: &ZoneStorage,
-    macros: Vec<String>,
+    store: &SqlCatalog,
 ) -> Work<'a> {
     let output: SchemaRef = Arc::new(Schema::new(vec![
         Field::new("id", DataType::Int64, true),
@@ -176,31 +147,79 @@ pub(crate) fn named_work<'a>(
         database,
         files,
         sql: SqlText::external(NAMED),
-        params: Vec::new(),
-        macros,
+        shaped: None,
+        path: None,
+        personal: false,
+        reads: raw_reads(),
         inputs: Vec::new(),
-        catalogs: vec![sql_catalog(storage)],
-        in_place: InPlace::default(),
+        catalogs: vec![store.clone()],
+        in_place: raw_tables(),
         output,
     };
     let mut models: std::collections::BTreeMap<String, Box<dyn ModelWork + 'a>> =
         std::collections::BTreeMap::new();
-    models.insert("named_orders".to_owned(), Box::new(named));
+    models.insert("intermediate.named_orders".to_owned(), Box::new(named));
     Work {
-        extractions: Vec::new(),
         raw_snapshot: None,
         models,
         bytes_scanned: None,
     }
 }
 
-/// The raw catalog of `storage`, as a segment reads it.
+/// The two tables of raw the model reads, in the store.
 #[cfg(test)]
-pub(crate) fn sql_catalog(storage: &ZoneStorage) -> SqlCatalog {
-    SqlCatalog {
-        catalog: raw_catalog(&RealFileSystem, storage, root(), None).unwrap(),
-        name: storage.catalog.name().to_owned(),
+fn raw_tables() -> InPlace {
+    let tables = ["orders", "seed__countries"].map(|name| InPlaceTable {
+        name: format!("raw.{name}"),
+        place: vec![STORE.to_owned(), RAW.to_owned(), name.to_owned()],
+    });
+    InPlace {
+        tables: tables.into(),
+        ..InPlace::default()
     }
+}
+
+/// The names that the model reads them by, with the columns that it declares.
+#[cfg(test)]
+fn raw_reads() -> Vec<SqlRead> {
+    let text = |name: &str| Field::new(name, DataType::Utf8, true);
+    let id = Field::new("id", DataType::Int64, true);
+    [
+        ("orders", "raw.orders", vec![id, text("country")]),
+        (
+            "countries",
+            "raw.seed__countries",
+            vec![text("code"), text("name")],
+        ),
+    ]
+    .into_iter()
+    .map(|(name, table, columns)| SqlRead {
+        name: name.to_owned(),
+        table: table.to_owned(),
+        columns: Arc::new(Schema::new(columns)),
+    })
+    .collect()
+}
+
+/// Loads `rows` as `raw.orders`, as a run does.
+#[cfg(test)]
+pub(crate) fn load_orders(store: &mut DuckLakeAdapter, rows: &[(i64, &str)]) {
+    let previous = store.latest().unwrap();
+    let marks = Watermarks {
+        before: None,
+        after: None,
+        deletes_checked_at: None,
+    };
+    let clock = clock();
+    let load = orders(rows);
+    load_raw(
+        (store, None),
+        clock.as_ref(),
+        &load,
+        previous.as_ref(),
+        &marks,
+    )
+    .unwrap();
 }
 
 /// The rows `(id, name)` of the Arrow IPC file at `path`.
@@ -219,13 +238,6 @@ fn named_rows(files: &SimFileSystem, path: &Path) -> Vec<(i64, String)> {
     rows
 }
 
-/// The latest snapshot of raw.
-#[cfg(test)]
-pub(crate) fn latest(database: &RealDatabase, storage: &ZoneStorage) -> Option<i64> {
-    let raw = open_raw(database, &RealFileSystem, storage, root(), None, clock()).unwrap();
-    raw_snapshot(&raw).unwrap()
-}
-
 /// Writes the seed `countries` to `raw.seed__countries`, as a seed load would.
 #[cfg(test)]
 pub(crate) fn write_seed(raw: &mut DuckLakeAdapter) {
@@ -237,47 +249,43 @@ pub(crate) fn write_seed(raw: &mut DuckLakeAdapter) {
     let names: ArrayRef = Arc::new(StringArray::from(vec!["Peru", "Chile"]));
     let batch = RecordBatch::try_new(Arc::clone(&schema), vec![codes, names]).unwrap();
     let stream = arrow::record_batch::RecordBatchIterator::new([Ok(batch)], schema);
-    raw.write("seed__countries", WriteMode::Replace, Box::new(stream))
+    raw.write("raw.seed__countries", WriteMode::Replace, Box::new(stream))
         .unwrap();
     raw.commit().unwrap();
 }
 
-/// The local raw zone with its catalog and data under `dir`, outside the project.
+/// A store with its catalog and data under `dir`, outside the project.
 #[cfg(test)]
-pub(crate) fn raw_storage(dir: &Path) -> ZoneStorage {
-    let data = dir.join("data").display().to_string();
-    ZoneStorage {
-        zone: Zone::Raw,
-        profile: Profile::Local,
-        location: data.clone(),
-        catalog: Catalog::DuckDb {
-            file: dir.join("catalog.ducklake").display().to_string(),
+pub(crate) fn raw_store(dir: &Path) -> SqlCatalog {
+    let warehouse = Warehouse {
+        location: dir.to_path_buf(),
+        catalog: Catalog::Sqlite {
+            file: dir.join("catalog.sqlite"),
         },
-        data_path: data,
-        clients: Clients::OneProcess,
-    }
-}
-
-/// `error` as the failure of taking the snapshot.
-#[cfg(test)]
-fn failure(error: RawError) -> StepFailure {
-    StepFailure {
-        name: "raw".to_owned(),
-        code: error.code(),
-        message: Text::verbatim(error.to_string()),
+        data: dir.join("data"),
+        published: dir.join("published"),
+        encrypted: false,
+    };
+    SqlCatalog {
+        catalog: store_catalog(&warehouse, None).unwrap(),
+        name: warehouse.catalog.name(),
+        snapshot: None,
     }
 }
 
 #[test]
-fn mg_req_0515_segment_errors_hide_the_raw_connection() {
-    let database = cloud_database();
+fn mg_req_0532_segment_errors_hide_the_connection_of_the_store() {
+    let database = other_encryption();
     let raw = SqlCatalog {
         catalog: mergus_ports::DuckLakeCatalog {
-            alias: "raw".to_owned(),
+            alias: STORE.to_owned(),
             metadata: "postgres:password=hunter2".to_owned(),
             data_path: "s3://raw/".to_owned(),
+            encrypted: false,
+            writer: None,
         },
-        name: "{ secret = \"raw_catalog\" }".to_owned(),
+        name: "{ secret = \"warehouse_catalog\" }".to_owned(),
+        snapshot: None,
     };
     assert!(!format!("{raw:?}").contains("hunter2"), "{raw:?}");
     let files = SimFileSystem::new();
@@ -285,8 +293,10 @@ fn mg_req_0515_segment_errors_hide_the_raw_connection() {
         database: &database,
         files: &files,
         sql: SqlText::external(NAMED),
-        params: Vec::new(),
-        macros: Vec::new(),
+        shaped: None,
+        path: None,
+        personal: false,
+        reads: Vec::new(),
         inputs: Vec::new(),
         catalogs: vec![raw.clone()],
         in_place: InPlace::default(),
@@ -295,7 +305,7 @@ fn mg_req_0515_segment_errors_hide_the_raw_connection() {
     let inputs = std::collections::BTreeMap::new();
     let cancel = CancelToken::new();
     let context = mergus_cycle::StepContext {
-        model: "named_orders",
+        model: "intermediate.named_orders",
         inputs: &inputs,
         output: Path::new("/work/result"),
         scratch: Path::new("/work"),
@@ -306,20 +316,20 @@ fn mg_req_0515_segment_errors_hide_the_raw_connection() {
     hides_the_connection(&work.run(&context).err().unwrap());
 
     let failure = take_raw_snapshot(&database, raw)().err().unwrap();
-    assert_eq!(failure.code, Some("MG-0503"));
+    assert_eq!(failure.code, Some("MG-0512"));
     hides_the_connection(&failure);
 }
 
-/// A simulated database whose cloud raw catalog, of connection `password=hunter2`, is not
-/// encrypted.
+/// A simulated database whose store, of connection `password=hunter2`, is encrypted although
+/// the project says that it is not.
 #[cfg(test)]
-fn cloud_database() -> mergus_sim::SimDatabase {
+fn other_encryption() -> mergus_sim::SimDatabase {
     let database = mergus_sim::SimDatabase::new(1, mergus_sim::DatabaseFaults::default());
-    database.record_unencrypted("postgres:password=hunter2");
+    database.record_encryption("postgres:password=hunter2", true);
     database
 }
 
-/// `failure` names the raw catalog by its secret reference, never by its connection.
+/// `failure` names the catalog by its secret reference, never by its connection.
 #[cfg(test)]
 fn hides_the_connection(failure: &StepFailure) {
     assert!(
@@ -330,7 +340,7 @@ fn hides_the_connection(failure: &StepFailure) {
         failure
             .message
             .to_string()
-            .contains("{ secret = \"raw_catalog\" }"),
+            .contains("{ secret = \"warehouse_catalog\" }"),
         "{failure:?}"
     );
 }

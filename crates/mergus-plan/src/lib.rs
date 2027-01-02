@@ -29,22 +29,14 @@
 //! only those (MG-REQ-0632). Each boundary crosses as Arrow batches
 //! (MG-REQ-0679.6), and each Polars segment runs at the highest level available (MG-REQ-0635).
 //!
-//! [`type_passport`] and [`determinism`] return the errors of the `Type passport` and
-//! `Determinism` gates (MG-REQ-0634, MG-REQ-0637), for the caller to give to [`evaluate`];
-//! [`detect_sql`] finds the non-deterministic operations of a SQL text on its parsed tree.
-//!
-//! A later output column whose name equals an earlier one, letter case aside, is stored as
-//! `<name>_<n>` ([`stored_names`], MG-REQ-0639); [`numbered`] and [`Plan::numbered`] give one
-//! [`Numbered`] line per such column of the steps MG-REQ-0639.1 covers.
-//!
-//! Each model is refreshed as its options say ([`refresh`]): `full` by default (MG-REQ-0651);
+//! Each model is refreshed as its options say ([`refresh`]): `full` by default;
 //! `incremental` by period, writing the affected periods the caller gives, merged and sorted
 //! (MG-REQ-0652), with the last `lookback` periods up to the run start the caller gives
 //! (MG-REQ-0655), or by key (MG-REQ-0653); `history` with its `key`, `by` and `deletes`
 //! (MG-REQ-0661). A [`Backfill`] adds its range, widened to whole periods (MG-REQ-0657).
-//! [`Plan::storage`] says whether each result is stored (MG-REQ-0656). A stored intermediate is
+//! [`Plan::storage`] says where each result is stored (MG-REQ-0389). A stored intermediate is
 //! skipped when the row of its table has its fingerprint, whatever the other available results
-//! ([`StoredTable`], MG-REQ-0526.3).
+//! (MG-REQ-0531.1).
 //!
 //! [`column_lineage`] gives the [`ColumnLineage`] of a SQL model from its parsed tree: the
 //! input columns each output column references (MG-REQ-1035.2), or none resolved
@@ -59,40 +51,35 @@
 mod build;
 mod code;
 mod definition;
-mod determinism;
 mod error;
 mod execution;
 mod fingerprint;
+mod form;
 mod gate;
 mod graph;
 mod incremental;
 mod input;
 mod lineage;
 mod lineage_inputs;
-mod names;
-mod passport;
 mod period;
 mod refresh;
 mod segment;
 mod step_failure;
-mod types;
 
 pub use build::{Plan, plan};
 pub use code::sql_code;
-pub use definition::{PHYSICAL_SUFFIX, physical_name};
-pub use determinism::{Detected, Operation, detect_sql, determinism};
+pub use definition::{PHYSICAL_SUFFIX, physical_name, stored_name};
 pub use error::{PlanError, RefreshError};
-pub use fingerprint::{FingerprintInputs, fingerprint, parameter_entry};
+pub use fingerprint::{FingerprintInputs, fingerprint};
+pub use form::{Form, form_of};
 pub use gate::{
     Blocked, Cleared, Existence, Gate, GateCheck, GateError, GateInput, GateReport, GateResult,
     RequiredSecret, evaluate,
 };
 pub use input::{
-    Backfill, DEFAULT_MAX_PARALLEL, PlanModel, PlanRequest, StoredTable, effective_config, lf_text,
+    Backfill, DEFAULT_MAX_PARALLEL, PlanModel, PlanRequest, effective_config, lf_text,
 };
 pub use lineage::{ColumnLineage, InputColumn, LineageEntry, column_lineage};
-pub use names::{Numbered, numbered, renumbered, stored_names};
-pub use passport::type_passport;
 pub use period::{Grain, Instant, Range};
 pub use refresh::{By, Deletes, Refresh, Storage, refresh, storage};
 pub use segment::{

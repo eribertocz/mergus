@@ -9,16 +9,17 @@ use std::path::{Path, PathBuf};
 
 use mergus_ports::real::{RealFileSystem, RealProcess};
 use mergus_ports::{FileSystem, Process, ProcessCommand};
+use mergus_sim::WrittenModel;
 use serde_json::Value;
 
 use crate::polars_run::polars_python;
-use crate::support::{has_extensions, mergus, new_project, texts, write};
+use crate::support::{declare, has_extensions, mergus, new_project, texts, work_of, write};
 
 /// A new project, its Python the interpreter that imports `polars`; `None` skips the test.
 fn python_project(name: &str) -> Option<PathBuf> {
     let root = new_project(name);
     let python = polars_python(&root)?;
-    let file = root.join("project.toml");
+    let file = root.join("code/project.toml");
     let text = String::from_utf8(RealFileSystem.read(&file).unwrap()).unwrap();
     write(
         &file,
@@ -57,13 +58,16 @@ fn mg_req_1304_what_new_and_add_source_create_is_valid_and_runs() {
         succeeds(&root, args);
         succeeds(&root, &["validate", "--json"]);
     }
-    for name in ["orders", "refunds", "events", "customers", "visits"] {
+    let gold = ["gold.sales.customers", "gold.sales.visits"];
+    let intermediate = ["orders", "refunds", "events"].map(|it| format!("intermediate.{it}"));
+    let intermediate = intermediate.each_ref().map(String::as_str);
+    for name in intermediate.into_iter().chain(gold) {
         let rows = texts(&preview(&root, name));
         assert_eq!(rows, [[Some("1".to_owned())]], "{name}");
     }
     if has_extensions() {
         // One after the other: `orders` and `refunds` are the same query.
-        for name in ["orders", "refunds", "events"] {
+        for name in intermediate {
             succeeds(&root, &["run", name, "--json"]);
         }
     }
@@ -97,36 +101,52 @@ def zoned(visits):
     )
 "#;
 
-/// MG-REQ-0526, MG-REQ-0604: a `.py` model with `materialize = true` is stored, with a zone
+/// MG-REQ-0531, MG-REQ-0604: a `.py` model is stored, with a zone
 /// other than UTC and with no rows, and a run that reads what was stored gives what the first
 /// gave.
 // size: one project, whose model gives a row then none, each stored, then read
 #[test]
-fn mg_req_0526_a_python_model_of_any_zone_or_without_rows_is_stored() {
+fn mg_req_0604_4_a_python_model_of_any_zone_or_without_rows_is_stored() {
     if !has_extensions() {
         return;
     }
     let Some(root) = python_project("stored-python") else {
         return;
     };
-    let models = root.join("models");
-    write(
-        &models.join("mergus.toml"),
-        "[visits]\nmaterialize = true\n",
+    let models = root.join("code/models");
+    let columns = [
+        "at: timestamptz",
+        "who: string",
+        "hour: time",
+        "none: int32",
+        "kind: string",
+    ];
+    let zoned = [
+        "shown: string",
+        columns[0],
+        columns[1],
+        columns[2],
+        columns[3],
+    ];
+    let visits = "intermediate.visits";
+    let count = "SELECT count(*) AS total FROM visits";
+    declare(
+        &root,
+        &[
+            WrittenModel::python(visits, &[], &columns, ("visits", VISITS)),
+            WrittenModel::python("gold.sales.zoned", &[visits], &zoned, ("zoned", ZONED)),
+            WrittenModel::sql("gold.sales.counted", &[visits], &["total: int64"], count),
+        ],
     );
     for rows in ["1", "0"] {
         write(&models.join("visits.py"), &VISITS.replace("{rows}", rows));
         write(&models.join("zoned.py"), ZONED);
-        write(
-            &models.join("counted.sql"),
-            "SELECT count(*) AS n FROM visits",
-        );
         succeeds(&root, &["run", "--json"]);
-        let counted = texts(&preview(&root, "counted"));
+        let counted = texts(&preview(&root, "gold.sales.counted"));
         assert_eq!(counted, [[Some(rows.to_owned())]]);
-        let first = preview(&root, "zoned");
+        let first = preview(&root, "gold.sales.zoned");
         // Only the stored table is left of `visits`.
-        let work = root.join(".mergus").join("work");
+        let work = work_of(&root);
         for kept in ["candidates", "previews"] {
             if RealFileSystem.exists(&work.join(kept)).unwrap() {
                 RealFileSystem.remove_dir_all(&work.join(kept)).unwrap();
@@ -144,14 +164,15 @@ fn mg_req_0526_a_python_model_of_any_zone_or_without_rows_is_stored() {
             .filter_map(|event| event["model"].as_str())
             .collect();
         computed.sort_unstable();
-        // Its two readers, whose results went with the work directory, and not `visits`.
-        assert_eq!(computed, ["counted", "zoned"]);
-        let again = preview(&root, "zoned");
+        // The reader whose code changed: the store keeps the results of the others.
+        assert_eq!(computed, ["gold.sales.zoned"]);
+        let again = preview(&root, "gold.sales.zoned");
         assert_eq!(again["untrusted_rows"], first["untrusted_rows"]);
         assert_eq!(again["columns"], first["columns"]);
         if rows == "1" {
             let row = texts(&again).remove(0);
-            assert_eq!(row[0].as_deref(), Some("19:00 -05"));
+            // The type of Pauta is an instant, which has no zone: it is read in UTC.
+            assert_eq!(row[0].as_deref(), Some("00:00 UTC"));
             assert_eq!(row[1].as_deref(), Some("2026-01-01 00:00:00+00"));
         }
     }

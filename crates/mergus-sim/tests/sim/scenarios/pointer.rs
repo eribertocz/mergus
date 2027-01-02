@@ -2,8 +2,8 @@
 //! draws, and after each one the pointer names a complete manifest, valid against its
 //! schema, whose data the lake committed. A gold that pins a version it did not commit is
 //! stopped by the runtime check of INV-01, as an internal error, with nothing published.
-//! A crash after the pointer moved, while the pending record is deleted, leaves the
-//! publication done and the record in place (MG-REQ-0902.2). Gold is the real DuckLake
+//! What a run left between its commit and its pointer, the next one ends before it begins
+//! (MG-REQ-0906.4). Gold is the real DuckLake
 //! (MG-REQ-0128); a crash falls at a crash point of [`PUBLICATION`], and the catalog keeps
 //! only what was on the disk (MG-REQ-0118).
 
@@ -17,7 +17,7 @@ use mergus_sim::{FaultClass, Rate, Reached, Scenario, SimCrash, Violation};
 
 use crate::scenarios::files::RunFiles;
 use crate::scenarios::lake::GoldFaults;
-use crate::scenarios::world::{Checks, ENVIRONMENT, View, World, Write, catalog, first};
+use crate::scenarios::world::{Checks, View, World, Write, first};
 use crate::scenarios::{Campaign, PUBLICATION, ensure, guarded, simulate};
 
 /// The scenario of INV-01.
@@ -209,6 +209,7 @@ pub fn crash_of(fault: &Fault) -> SimCrash {
 fn apply(state: &mut Pointed, step: &Publication) -> Result<(), Violation> {
     state.runs += 1;
     let world = &state.world;
+    world.end_left()?;
     let before = world.check_pointer()?;
     let mut checks = checks_of(&step.fault);
     let writes = first(&step.writes, before.is_some());
@@ -226,12 +227,9 @@ fn apply(state: &mut Pointed, step: &Publication) -> Result<(), Violation> {
         |view: &Option<crate::scenarios::world::View>| view.as_ref().map(|view| view.id.clone());
     match &result {
         Ok(published) => {
-            let files: &dyn mergus_ports::FileSystem = &*world.files;
-            let record_kept = !catalog(files).pending(ENVIRONMENT).unwrap().is_empty();
-            ensure(
-                step.fault == Fault::None || !crash.crashed() || record_kept,
-                || format!("{:?} did not stop the publication", step.fault),
-            )?;
+            ensure(!crash.crashed(), || {
+                format!("{:?} did not stop the publication", step.fault)
+            })?;
             ensure(names(&after) == Some(published.manifest_id.clone()), || {
                 "the pointer does not name the published manifest".to_owned()
             })

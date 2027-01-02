@@ -18,7 +18,6 @@ use mergus_publish::ResultTests;
 
 use super::candidate::Candidates;
 use super::events::{StepEnd, StepEvents};
-use super::extract::extract;
 use super::job::{Done, JobInputs};
 use super::limits::Meter;
 use super::owners::discard;
@@ -54,7 +53,6 @@ impl Executed {
 pub(crate) struct Stage<'a> {
     pub(crate) candidates: &'a Candidates<'a>,
     pub(crate) files: &'a dyn mergus_ports::FileSystem,
-    pub(crate) root: &'a Path,
     pub(crate) scratch: &'a Path,
     pub(crate) run_id: &'a str,
     pub(crate) cancel: &'a CancelToken,
@@ -73,19 +71,14 @@ pub(crate) struct Stage<'a> {
 }
 
 impl Stage<'_> {
-    /// Runs the extractions of `work`, then the steps of `plan`, reporting each computed step
-    /// to `events`.
+    /// Runs the steps of `plan` with `work`, reporting each computed step to `events`.
     pub(crate) fn execute(
         &self,
         plan: &Plan,
         work: &mut Work<'_>,
         events: &mut dyn StepEvents,
     ) -> Result<Executed, RunError> {
-        let tokens = (self.cancel, self.engines);
-        if let Some(cancelled) = extract(&mut work.extractions, tokens, self.meter)? {
-            return Ok(cancelled);
-        }
-        // One snapshot of raw for the whole run, taken once every extraction is done.
+        // One snapshot of raw for the whole run (MG-REQ-0754.4).
         let snapshot = match work.raw_snapshot.take() {
             Some(take) => take().map_err(RunError::RawSnapshot)?,
             None => None,

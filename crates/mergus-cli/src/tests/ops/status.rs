@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use mergus_catalog::{CatalogStore, Publication, seal};
+use mergus_catalog::{Publication, seal};
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
 use mergus_ports::{FileSystem, Timestamp};
 use mergus_sim::{ClockFaults, SimClock, SimFileSystem, SimRandom};
@@ -18,11 +18,16 @@ const GOLD: &str = "/srv/gold";
 fn files() -> SimFileSystem {
     project(&[
         (
-            "project.toml",
-            "name = \"sales\"\n[gold]\nprofile = \"local\"\nlocation = \"/srv/gold\"\n\
-             [environments.staging]\ngold = { profile = \"local\", location = \"/srv/st\" }\n",
+            "code/project.toml",
+            "name = \"sales\"\n[warehouse]\nlocation = \"/srv/gold\"\n\
+             [environments.staging]\nwarehouse = { location = \"/srv/st\" }\n",
         ),
-        ("models/gold/sales/orders.sql", "SELECT 1 AS id"),
+        (
+            "code/models/gold/sales/orders.model.yaml",
+            "pauta: 1\nname: gold.sales.orders\ncode: {duckdb: orders.sql}\n\
+             columns: {id: int32}\n",
+        ),
+        ("code/models/gold/sales/orders.sql", "SELECT 1 AS id"),
     ])
 }
 
@@ -68,7 +73,7 @@ pub(in crate::tests) fn publish(files: &SimFileSystem) -> String {
         clock: &clock,
     };
     // A catalog written by this binary carries its state version (MG-REQ-1541.1).
-    let catalog = CatalogStore::local(files, Path::new(GOLD));
+    let catalog = crate::tests::store_of(files);
     catalog.mark_state().unwrap();
     catalog.publish(&publication).unwrap();
     id.to_owned()

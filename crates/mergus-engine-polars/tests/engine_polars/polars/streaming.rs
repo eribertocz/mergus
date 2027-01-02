@@ -124,7 +124,7 @@ fn sales(root: &Path) -> Model {
 #[test]
 fn mg_req_0679_polars_model_streamed_through_child() {
     let root = scratch("streaming");
-    write(&root.join("models").join("model.py"), MODEL);
+    write(&root.join("code/models").join("model.py"), MODEL);
     let work = root.join("work");
     let Some(python) = python(&root, &work) else {
         return;
@@ -225,7 +225,7 @@ impl Input for Endless {
 #[test]
 fn mg_req_0679_an_input_is_read_only_as_far_as_the_model_needs() {
     let root = scratch("endless");
-    write(&root.join("models").join("model.py"), MODEL);
+    write(&root.join("code/models").join("model.py"), MODEL);
     let work = root.join("work");
     let Some(python) = python(&root, &work) else {
         return;
@@ -250,7 +250,7 @@ fn mg_req_0679_an_input_is_read_only_as_far_as_the_model_needs() {
 #[test]
 fn mg_req_0679_a_categorical_result_arrives_as_text() {
     let root = scratch("categorical");
-    write(&root.join("models").join("model.py"), MODEL);
+    write(&root.join("code/models").join("model.py"), MODEL);
     let work = root.join("work");
     let Some(python) = python(&root, &work) else {
         return;
@@ -276,7 +276,7 @@ fn mg_req_0679_a_categorical_result_arrives_as_text() {
 #[test]
 fn mg_req_0679_what_a_step_does_to_its_process_keeps_the_report() {
     let root = scratch("restless");
-    write(&root.join("models").join("model.py"), MODEL);
+    write(&root.join("code/models").join("model.py"), MODEL);
     let work = root.join("work");
     let Some(python) = python(&root, &work) else {
         return;
@@ -304,7 +304,7 @@ fn mg_req_0679_what_a_step_does_to_its_process_keeps_the_report() {
 #[test]
 fn mg_req_0679_a_plan_that_reads_no_column_counts_every_row() {
     let root = scratch("counting");
-    write(&root.join("models").join("model.py"), MODEL);
+    write(&root.join("code/models").join("model.py"), MODEL);
     let work = root.join("work");
     let Some(python) = python(&root, &work) else {
         return;

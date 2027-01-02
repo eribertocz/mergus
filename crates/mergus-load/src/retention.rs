@@ -4,13 +4,12 @@
 use std::time::Duration;
 
 use mergus_adapter::{Retention, StorageAdapter, VersionRef};
-use mergus_adapter_ducklake::IntermediateTables;
 use mergus_contracts::time::Interval;
-use mergus_ports::{Clock, Timestamp};
 use mergus_project::{Configuration, Source};
 use serde_json::Value;
 
 use crate::RawError;
+use crate::complete::last_complete;
 
 /// The retention of a source that sets none: 30 days of loads (MG-REQ-0516).
 pub const DEFAULT_RETENTION: Duration = Duration::from_secs(30 * DAY);
@@ -50,7 +49,7 @@ pub fn source_retention(source: &Source) -> Duration {
         .map_or(DEFAULT_RETENTION, |retention| retention.duration())
 }
 
-/// The retention the raw catalog is expired with: the longest of the sources that keep raw,
+/// The retention the store is expired with: the longest of the sources that keep raw,
 /// since they share it (MG-REQ-0516.2). `None` when no source keeps raw.
 #[must_use]
 pub fn raw_retention(configuration: &Configuration) -> Option<Duration> {
@@ -62,43 +61,30 @@ pub fn raw_retention(configuration: &Configuration) -> Option<Duration> {
         .max()
 }
 
-/// Expires the raw catalog through `raw`: maintenance work, never part of a run
+/// Expires the store through `raw`: maintenance work, never part of a run
 /// (MG-REQ-0513). Versions younger than [`raw_retention`], counted from their commit
 /// (MG-REQ-0516.1), and the versions `live` are kept; with no source keeping raw, the
-/// default retention applies.
+/// default retention applies. The last complete raw that the store records at `latest`, its latest
+/// version, is kept whatever its age (MG-REQ-0757.3).
 ///
 /// # Errors
 ///
-/// Returns [`RawError::Storage`] when the adapter cannot expire.
+/// Returns [`RawError::Storage`] when the adapter cannot expire, and [`RawError::Registry`] when
+/// the complete raws cannot be read: nothing is expired then.
 pub fn expire_raw(
     raw: &mut dyn StorageAdapter,
     configuration: &Configuration,
-    live: Vec<VersionRef>,
+    latest: Option<&VersionRef>,
+    mut live: Vec<VersionRef>,
 ) -> Result<(), RawError> {
+    let complete = latest.map(|latest| last_complete(raw, latest));
+    let complete = complete.transpose()?.flatten();
+    live.extend(complete.map(|complete| complete.version));
     let retention = Retention {
         live,
         rollback_window: raw_retention(configuration).unwrap_or(DEFAULT_RETENTION),
     };
     Ok(raw.expire(&retention)?)
-}
-
-/// How long a stored intermediate is kept after its last use: 30 days (MG-REQ-0526.5).
-const UNUSED: Duration = Duration::from_secs(30 * DAY);
-
-/// Drops each stored intermediate of `tables` that no run used in the last 30 days, with its row,
-/// and returns their names: maintenance work of the raw catalog beside [`expire_raw`], whose
-/// retention does not apply to them (MG-REQ-0526.5, MG-REQ-0526.6).
-///
-/// # Errors
-///
-/// Returns [`RawError::Storage`] when the catalog cannot be read or written.
-pub fn expire_intermediates(
-    tables: &IntermediateTables,
-    clock: &dyn Clock,
-) -> Result<Vec<String>, RawError> {
-    let nanos = i128::try_from(UNUSED.as_nanos()).unwrap_or(i128::MAX);
-    let oldest = clock.now().unix_nanos().saturating_sub(nanos);
-    Ok(tables.drop_unused(Timestamp::from_unix_nanos(oldest))?)
 }
 
 /// `retention` as `project.toml` writes it: whole days as `<n>d`, else whole hours as

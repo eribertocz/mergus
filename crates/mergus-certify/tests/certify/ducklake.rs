@@ -119,8 +119,12 @@ impl DatabaseConnection for CrashingConnection {
         self.target().append_arrow(table, batch)
     }
 
-    fn attach_ducklake(&mut self, catalog: &DuckLakeCatalog) -> Result<(), PortError> {
-        self.target().attach_ducklake(catalog)
+    fn attach_ducklake(
+        &mut self,
+        catalog: &DuckLakeCatalog,
+        access: &mergus_ports::DuckLakeAccess,
+    ) -> Result<(), PortError> {
+        self.target().attach_ducklake(catalog, access)
     }
 
     fn load_extension(&mut self, extension: Extension) -> Result<(), PortError> {
@@ -132,7 +136,7 @@ impl DatabaseConnection for CrashingConnection {
     }
 }
 
-/// Each store is a new DuckLake catalog in a new directory under the tests' target directory.
+/// Each store is a new DuckLake catalog in SQLite, in a new directory under the tests' target directory.
 #[cfg(test)]
 struct DuckLake {
     cache_dir: PathBuf,
@@ -149,8 +153,10 @@ impl Harness for DuckLake {
             .map_err(|error| AdapterError::Storage(Box::new(error)))?;
         Ok(DuckLakeCatalog {
             alias: "lake".to_owned(),
-            metadata: dir.join("metadata.ducklake").display().to_string(),
+            metadata: format!("sqlite:{}", dir.join("catalog.sqlite").display()),
             data_path: dir.join("data").display().to_string(),
+            encrypted: false,
+            writer: None,
         })
     }
 

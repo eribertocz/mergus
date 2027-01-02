@@ -4,8 +4,6 @@
 #[cfg(test)]
 use crate::common;
 
-use std::collections::BTreeMap;
-
 use common::{FILES, database, reopen, settings, temp_root};
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
 use mergus_ops::{Audited, OpsStore, audit_at};
@@ -55,37 +53,41 @@ fn execute(store: &mut OpsStore, sql: &SqlText, params: &[&str]) {
     store.execute(sql, &params).unwrap();
 }
 
+// size: one history: the rows of each table that the audit joins
 #[cfg(test)]
-/// The history of the publishing run: its `ops.runs` row, its lineage, the quality of
+/// The history of the publishing run: its `runs` row, its lineage, the quality of
 /// `orders` and of another model, and the loads of `erp.orders`.
 fn history(store: &mut OpsStore) {
     execute(
         store,
         &sql!(
-            "INSERT INTO runs (run_id, command, environment, started_at, status, manifest_id) \
+            "INSERT INTO {into} (run_id, command, environment, started_at, status, manifest_id) \
          VALUES (?, 'run', 'prod', CAST('2026-11-22 10:00:00' AS TIMESTAMP), 'succeeded', \
-         '00f067aa0ba902b7a3ce929d0e0e4736')"
+         '00f067aa0ba902b7a3ce929d0e0e4736')",
+            into = common::table("runs")
         ),
         &[PUBLISHER],
     );
     execute(
         store,
         &sql!(
-            "INSERT INTO lineage VALUES (?, 'orders', NULL, 'raw.erp__orders', NULL, \
-         CAST('2026-11-22 10:00:00' AS TIMESTAMP))"
+            "INSERT INTO {into} VALUES (?, 'gold.sales.orders', NULL, 'raw.orders', NULL, \
+         CAST('2026-11-22 10:00:00' AS TIMESTAMP))",
+            into = common::table("lineage")
         ),
         &[PUBLISHER],
     );
     for (model, test, status, failing) in [
-        ("orders", "unique_id", "warned", "3"),
-        ("orders", "not_null_id", "passed", "0"),
-        ("shops", "not_null_id", "failed", "9"),
+        ("gold.sales.orders", "unique_id", "warned", "3"),
+        ("gold.sales.orders", "not_null_id", "passed", "0"),
+        ("gold.sales.shops", "not_null_id", "failed", "9"),
     ] {
         execute(
             store,
             &sql!(
-                "INSERT INTO quality VALUES (?, ?, ?, 'builtin', ?, CAST(? AS BIGINT), NULL, \
-             CAST('2026-11-22 10:00:03' AS TIMESTAMP))"
+                "INSERT INTO {into} VALUES (?, ?, ?, 'builtin', ?, CAST(? AS BIGINT), NULL, \
+             CAST('2026-11-22 10:00:03' AS TIMESTAMP))",
+                into = common::table("quality")
             ),
             &[PUBLISHER, model, test, status, failing],
         );
@@ -97,9 +99,10 @@ fn history(store: &mut OpsStore) {
         execute(
             store,
             &sql!(
-                "INSERT INTO loads (run_id, source, table_name, mode, rows, status, started_at, \
+                "INSERT INTO {into} (run_id, source, table_name, mode, rows, status, started_at, \
              finished_at) SELECT ?, 'erp', 'orders', 'full', CAST(? AS BIGINT), 'succeeded', \
-             f, f FROM (SELECT CAST(? AS TIMESTAMP) AS f)"
+             f, f FROM (SELECT CAST(? AS TIMESTAMP) AS f)",
+                into = common::table("loads")
             ),
             &[run, rows, finished],
         );
@@ -110,15 +113,15 @@ fn history(store: &mut OpsStore) {
 /// The `mergus_audit_at` document of `gold.sales.orders` against the ops tables of `root`.
 fn audited(root: &std::path::Path, withdrawn: bool) -> Value {
     let manifest = manifest();
-    let models = BTreeMap::from([("gold.sales.orders".to_owned(), "orders".to_owned())]);
+    let of = ("erp".to_owned(), "orders".to_owned());
+    let loaded = std::collections::BTreeMap::from([("raw.orders".to_owned(), of)]);
     let audited = Audited {
         manifest: &manifest,
+        loaded: &loaded,
         withdrawn,
         entry: &manifest.tables[0],
-        model: "orders",
-        models: &models,
     };
-    audit_at(&database(root), &FILES, &settings(root), &audited)
+    audit_at(&database(), &FILES, &settings(root), &audited)
         .unwrap()
         .value()
         .clone()
@@ -150,7 +153,7 @@ fn mg_req_1123_audit_at_time_reads_quality_and_loads_of_the_run() {
         {"test": "unique_id", "kind": "builtin", "status": "warned", "failing_rows": 3,
          "recorded_at": "2026-11-22T10:00:03.000Z"},
     ]);
-    let loads = json!([{"table": "raw.erp__orders", "run_id": LOAD,
+    let loads = json!([{"table": "raw.orders", "run_id": LOAD,
                         "finished_at": "2026-11-22T09:30:00.000Z", "rows": 120}]);
     assert_eq!(audited(&root, true), expected(true, true, quality, loads));
 }
@@ -166,7 +169,10 @@ fn mg_req_1123_audit_at_time_does_not_invent_what_retention_removed() {
     history(&mut store);
     execute(
         &mut store,
-        &sql!("DELETE FROM runs WHERE run_id = ?"),
+        &sql!(
+            "DELETE FROM {into} WHERE run_id = ?",
+            into = common::table("runs")
+        ),
         &[PUBLISHER],
     );
     drop(store);

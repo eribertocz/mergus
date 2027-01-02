@@ -1,16 +1,13 @@
 //! `mergus diff <from> <to> [--json]`: how the current manifests of two environments differ,
 //! in six sections (MG-REQ-1221). It changes nothing and exits 0 whatever the differences.
 
-use std::collections::BTreeMap;
-use std::path::Path;
-
 use mergus_cycle::{DiffError, DiffPorts, DiffProject, diff};
-use mergus_ops::OpsSettings;
-use mergus_project::{read_configuration, read_layout};
+use mergus_project::read_configuration;
 
 use crate::Outcome;
 use crate::commands::args::Invocation;
 use crate::commands::error::CommandError;
+use crate::commands::ops::settings;
 use crate::commands::output::Output;
 use crate::commands::ports::Ports;
 use crate::commands::project;
@@ -52,24 +49,23 @@ pub(crate) fn document(
     if !undeclared.is_empty() {
         return Ok(Err(undeclared));
     }
-    let models = published_models(ports, &root);
     let missing = CommandError::Internal;
-    let ops_database = ports
-        .ops_waiting()
-        .ok_or_else(|| missing(text!("runtime-no-ops-database")))?;
+    let database = ports.operations()?;
+    let cycle = ports.cycle();
+    let secrets = cycle.catalog_secrets();
     let diff_ports = DiffPorts {
         files: ports.files,
         database: ports
             .database
             .ok_or_else(|| missing(text!("runtime-no-gold-database")))?,
-        ops_database: &ops_database,
+        ops_database: database,
+        secrets: &secrets,
     };
-    let ops = OpsSettings::of_project(&root, Some(&configuration.project.value));
+    let ops = settings(ports, &root)?;
     let project = DiffProject {
         root: &root,
         configuration: &configuration,
         ops: &ops,
-        models: &models,
     };
     match diff(&diff_ports, &project, from, to) {
         Ok(document) => Ok(Ok(document)),
@@ -79,20 +75,6 @@ pub(crate) fn document(
         )])),
         Err(error @ DiffError::Unreadable { .. }) => Err(CommandError::Unreadable(error.text())),
     }
-}
-
-/// The model of each published table of the project at `root`; a layout that cannot be read
-/// names none, and each table is then its own model.
-pub(crate) fn published_models(ports: &Ports<'_>, root: &Path) -> BTreeMap<String, String> {
-    read_layout(ports.files, root)
-        .map(|layout| {
-            layout
-                .models
-                .iter()
-                .filter_map(|model| Some((model.published_name()?, model.name.clone())))
-                .collect()
-        })
-        .unwrap_or_default()
 }
 
 /// Runs `diff` on the environments of `invocation` and gives its document; returns the

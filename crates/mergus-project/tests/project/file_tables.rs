@@ -16,9 +16,9 @@ fn found(source: &str) -> Vec<(String, String)> {
     let fs = SimFileSystem::new();
     let root = Path::new(ROOT);
     let read = fs
-        .create_dir_all(&root.join("sources"))
-        .and_then(|()| fs.write(&root.join("project.toml"), b"name = \"sales\"\n"))
-        .and_then(|()| fs.write(&root.join("sources/exports.toml"), source.as_bytes()))
+        .create_dir_all(&root.join("code/sources"))
+        .and_then(|()| fs.write(&root.join("code/project.toml"), b"name = \"sales\"\n"))
+        .and_then(|()| fs.write(&root.join("code/sources/exports.toml"), source.as_bytes()))
         .map_err(LayoutError::from)
         .and_then(|()| read_configuration(&fs, root));
     match read {

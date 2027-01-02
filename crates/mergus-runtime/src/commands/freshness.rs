@@ -1,20 +1,22 @@
 //! The gold tables in breach of their `fresh` target (MG-REQ-0732.1), as the publication
 //! (MG-REQ-0259.3), `mergus status` (MG-REQ-1121.2) and the end of a run (MG-REQ-1124.2) judge
-//! them, from the ops tables and the loads of the run that the ops tables do not hold yet.
+//! them, from operations and the loads of the run that operations do not hold yet.
 
 use std::collections::BTreeMap;
 
 use std::path::Path;
 
 use mergus_engine_polars::child_environment;
-use mergus_ops::{FreshnessFacts, OpsSettings, freshness_facts};
+use mergus_ops::{FreshnessFacts, freshness_facts};
 use mergus_ports::Python;
-use mergus_project::{Configuration, ReadProject, read_layout};
+use mergus_project::{Layout, ReadProject, read_layout};
 use mergus_publish::{breaches as judged, fresh_tables, scratch_dir, with_loads};
 use serde_json::{Map, Value};
 
+use crate::commands::ops::settings;
 use crate::commands::ports::Ports;
-use mergus_contracts::{Diagnostic, text};
+use crate::commands::project;
+use mergus_contracts::{Diagnostic, Text, Told, text};
 
 /// The code of a project's Python that cannot be started (MG-REQ-0731.5).
 const NO_PYTHON: &str = "MG-0719";
@@ -29,41 +31,49 @@ pub(crate) fn project_python(
     root: &Path,
     run_id: &str,
 ) -> Result<Option<Box<dyn Python>>, Box<Diagnostic>> {
-    let has_models = read_layout(ports.files, root)
-        .is_ok_and(|layout| crate::commands::python::polars_models(&layout) > 0);
+    let layout = read_layout(ports.files, root).ok();
+    python_of(ports, (root, layout.as_ref()), run_id)
+}
+
+/// The Python of [`project_python`] for the project at `root`, whose layout is `layout` when it
+/// is valid.
+pub(crate) fn python_of(
+    ports: &Ports<'_>,
+    (root, layout): (&Path, Option<&Layout>),
+    run_id: &str,
+) -> Result<Option<Box<dyn Python>>, Box<Diagnostic>> {
+    let has_models =
+        layout.is_some_and(|layout| crate::commands::python::polars_models(layout) > 0);
     if !has_models {
         return Ok(None);
     }
-    let scratch = scratch_dir(root, run_id);
+    let scratch = match project::work_of(ports.environment, ports.files, root) {
+        Ok(work) => scratch_dir(&work, run_id),
+        Err(error) => return Err(no_python(&error.text())),
+    };
     let env = child_environment(&scratch.display().to_string(), ports.environment);
     crate::commands::python::existing(ports, root, env)
         .map(Some)
-        .map_err(|error| {
-            Box::new(Diagnostic::warning_of_code(
-                NO_PYTHON,
-                text!("runtime-no-python", error = &error),
-            ))
-        })
+        .map_err(|error| no_python(&error.text()))
 }
 
-/// What the ops tables of the project know of the loads and the runs of the environment of
-/// `ports`, and the `ops.loads` rows `rows` of the run that ends. An ops database that cannot
-/// be read says nothing: it never blocks a run (MG-REQ-0277).
-///
-/// `every` is the configuration of the project at `root` as `project.toml` declares it: a
-/// `dev-*` environment has its own registry of loads, but its run history is in the ops
-/// directory of the project (MG-REQ-1205.1).
-pub(crate) fn facts(
-    ports: &Ports<'_>,
-    (root, every): (&Path, &Configuration),
-    rows: &[Map<String, Value>],
-) -> FreshnessFacts {
-    let settings = OpsSettings::of_project(root, Some(&every.project.value));
-    let known = ports
-        .ops_waiting()
-        .and_then(|database| freshness_facts(&database, ports.files, &settings, ports.env).ok())
-        .unwrap_or_default();
-    with_loads(known, rows)
+/// The warning of a Python that cannot be used because of `error`.
+fn no_python(error: &Text) -> Box<Diagnostic> {
+    Box::new(Diagnostic::warning_of_code(
+        NO_PYTHON,
+        text!("runtime-no-python", error),
+    ))
+}
+
+/// What operations of the project at `root` know of the loads and the runs of the environment of
+/// `ports`, and the rows of `loads` `rows` of the run that ends. Operations that cannot be read say
+/// nothing: they never block a run (MG-REQ-0277).
+pub(crate) fn facts(ports: &Ports<'_>, root: &Path, rows: &[Map<String, Value>]) -> FreshnessFacts {
+    let known = ports.operations().ok().and_then(|database| {
+        let settings = settings(ports, root).ok()?;
+        freshness_facts(database, ports.files, &settings, ports.env).ok()
+    });
+    with_loads(known.unwrap_or_default(), rows)
 }
 
 /// The reason of each table of `read` in breach now, by published name (MG-REQ-0732.1),

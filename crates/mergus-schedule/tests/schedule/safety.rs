@@ -14,7 +14,7 @@ use mergus_schedule::{
 };
 use mergus_sim::{SimChildScript, SimFileSystem, SimRandom, SimSpawner};
 
-use super::driver::{Printed, clock, files};
+use super::driver::{Printed, States, clock, files};
 use super::world::{World, cron};
 
 #[cfg(test)]
@@ -38,7 +38,7 @@ pub fn ends(run_id: &str, code: i32) -> SimChildScript {
 /// Runs the scheduler of `world` with `children` until the tick `stop_at`; returns what it
 /// printed and the arguments of each run it started.
 pub fn schedule(
-    fs: &SimFileSystem,
+    states: &States,
     mut world: World,
     children: Vec<SimChildScript>,
     stop_at: usize,
@@ -61,7 +61,7 @@ pub fn schedule(
     }));
     let random = SimRandom::new(11);
     let ports = SchedulerPorts {
-        files: fs,
+        files: &SimFileSystem::new(),
         clock: &clock,
         spawner: &spawner,
         random: &random,
@@ -69,7 +69,7 @@ pub fn schedule(
     let scheduler = Scheduler {
         ports,
         world: &world,
-        files: files(),
+        files: files(states),
         root: PathBuf::from("/p"),
         host: "alpha".to_owned(),
         json: false,
@@ -97,15 +97,15 @@ fn retries(spawned: &[Vec<String>]) -> Vec<String> {
 // size: one scenario, retried three times, then a permanent error that is not retried
 #[test]
 fn mg_req_0736_only_transient_errors_retried() {
-    let fs = Rc::new(SimFileSystem::new());
+    let states = Rc::new(States::default());
     // Each tick, the retry planned in the state.
     let planned: Rc<RefCell<Vec<(usize, Retry)>>> = Rc::default();
-    let (seen, read) = (Rc::clone(&planned), Rc::clone(&fs));
+    let (seen, read) = (Rc::clone(&planned), Rc::clone(&states));
     let world = World {
         // Fires once, at the first tick, 08:01.
         triggers: vec![cron("morning", "1 8 * * *")],
         on_tick: Some(Box::new(move |tick| {
-            if let Some(retry) = files().read(&*read).unwrap().retry {
+            if let Some(retry) = files(&read).read().unwrap().retry {
                 seen.borrow_mut().push((tick, retry));
             }
         })),
@@ -113,7 +113,7 @@ fn mg_req_0736_only_transient_errors_retried() {
     };
     // Exit codes 3 and 4 are transient; the last attempt has no retry left.
     let children = vec![ends("r1", 3), ends("r2", 4), ends("r3", 3), ends("r4", 3)];
-    let (_, printed, spawned) = schedule(&fs, world, children, 14);
+    let (_, printed, spawned) = schedule(&states, world, children, 14);
     assert_eq!(retries(&spawned), ["3", "2", "1", "0"]);
     assert_eq!(
         spawned[0],
@@ -154,7 +154,7 @@ fn mg_req_0736_only_transient_errors_retried() {
         ended = Timestamp::from_unix_nanos(next);
     }
     // A run and its retries count as one run, with the exit code of the last one.
-    let state = files().read(&*fs).unwrap();
+    let state = files(&states).read().unwrap();
     assert_eq!(state.failed_runs, 1);
     assert_eq!(state.retry, None);
     assert_eq!(
@@ -169,36 +169,41 @@ fn mg_req_0736_only_transient_errors_retried() {
     );
 
     // Any other code is not started again.
-    let fs = SimFileSystem::new();
+    let states = States::default();
     let world = World {
         triggers: vec![cron("morning", "1 8 * * *")],
         ..World::default()
     };
-    let (_, _, spawned) = schedule(&fs, world, vec![ends("p1", 1)], 8);
+    let (_, _, spawned) = schedule(&states, world, vec![ends("p1", 1)], 8);
     assert_eq!(retries(&spawned), ["3"]);
-    let state = files().read(&fs).unwrap();
+    let state = files(&states).read().unwrap();
     assert_eq!((state.failed_runs, state.retry), (1, None));
 }
 
 // size: one rule: the brake, the count, a crash loop and a manual pause
 #[test]
 fn mg_req_0737_schedule_pauses_after_failures() {
-    let fs = SimFileSystem::new();
+    let states = States::default();
     let world = World {
         triggers: vec![cron("every_minute", "* * * * *")],
         ..World::default()
     };
-    let children = vec![ends("f1", 1), ends("f2", 2), ends("f3", 10), ends("f4", 0)];
-    let (world, printed, spawned) = schedule(&fs, world, children, 7);
-    // Three failed runs pause the schedule: no fourth run starts, what fires waits.
-    assert_eq!(spawned.len(), 3, "{:?}", printed.decisions);
-    let state = files().read(&fs).unwrap();
-    assert!(state.paused);
+    let mut children = vec![ends("f1", 1), ends("f2", 2), ends("f3", 10)];
+    children.extend((0..7).map(|_| ends("l", 0)));
+    let (world, printed, spawned) = schedule(&states, world, children, 7);
+    // Three failed runs pause the models: no fourth run starts, and what fires waits. The loads go
+    // on (MG-REQ-0756.4).
+    let started: Vec<&str> = spawned.iter().map(|args| args[0].as_str()).collect();
+    assert_eq!(started[..3], ["run"; 3], "{:?}", printed.decisions);
+    assert!(started.len() > 4, "{:?}", printed.decisions);
+    assert!(started[3..].iter().all(|started| *started == "load"));
+    let state = files(&states).read().unwrap();
+    assert!(state.paused && !state.loads_paused);
     assert!(
         state
             .paused_reason
             .as_deref()
-            .is_some_and(|reason| reason.contains("3 consecutive failed runs")),
+            .is_some_and(|reason| reason.contains("3 consecutive runs whose models failed")),
         "{state:?}"
     );
     assert!(state.pending.is_some());
@@ -207,23 +212,23 @@ fn mg_req_0737_schedule_pauses_after_failures() {
     assert!(!state.brake_unrecorded);
 
     // Exit code 7 is not a failure, and 0 sets the count to 0.
-    let fs = SimFileSystem::new();
+    let states = States::default();
     let world = World {
         triggers: vec![cron("every_minute", "* * * * *")],
         pause_after: Some(2),
         ..World::default()
     };
     let children = vec![ends("a", 1), ends("b", 7), ends("c", 0), ends("d", 1)];
-    let (world, _, spawned) = schedule(&fs, world, children, 4);
+    let (world, _, spawned) = schedule(&states, world, children, 4);
     assert_eq!(spawned.len(), 4);
-    let state = files().read(&fs).unwrap();
+    let state = files(&states).read().unwrap();
     assert_eq!((state.paused, state.failed_runs), (false, 1));
     assert!(world.brakes.borrow().is_empty());
 
     // A crashed run counts as failed at start, so a crash loop trips the brake.
-    let fs = SimFileSystem::new();
-    files()
-        .update(&fs, &clock(), |state| {
+    let states = States::default();
+    files(&states)
+        .update(|state| {
             state.failed_runs = 2;
             state.last_run_id = Some("crashed".to_owned());
             state.run_in_progress = Some(InProgress {
@@ -233,6 +238,8 @@ fn mg_req_0737_schedule_pauses_after_failures() {
                 reasons: Vec::new(),
                 selection: Vec::new(),
                 retries_left: 3,
+                loads: false,
+                loads_failed: false,
             });
         })
         .unwrap();
@@ -240,21 +247,21 @@ fn mg_req_0737_schedule_pauses_after_failures() {
         triggers: vec![cron("every_minute", "* * * * *")],
         ..World::default()
     };
-    let (world, _, spawned) = schedule(&fs, world, Vec::new(), 2);
-    assert!(spawned.is_empty());
-    assert!(files().read(&fs).unwrap().paused);
+    let loads = vec![ends("l1", 0), ends("l2", 0)];
+    let (world, _, spawned) = schedule(&states, world, loads, 2);
+    assert!(spawned.iter().all(|args| args[0] == "load"), "{spawned:?}");
+    assert!(files(&states).read().unwrap().paused);
     assert_eq!(*world.brakes.borrow(), [Some("crashed".to_owned())]);
 
-    // A pause by `schedule pause` opens no incident.
-    let fs = SimFileSystem::new();
-    files()
-        .update(&fs, &clock(), |state| state.paused = true)
-        .unwrap();
+    // A pause by `schedule pause` is of both halves, and opens no incident.
+    let states = States::default();
+    let pause = |state: &mut ScheduleState| (state.paused, state.loads_paused) = (true, true);
+    files(&states).update(pause).unwrap();
     let world = World {
         triggers: vec![cron("every_minute", "* * * * *")],
         ..World::default()
     };
-    let (world, _, spawned) = schedule(&fs, world, Vec::new(), 3);
+    let (world, _, spawned) = schedule(&states, world, Vec::new(), 3);
     assert!(spawned.is_empty());
     assert!(world.brakes.borrow().is_empty());
 }

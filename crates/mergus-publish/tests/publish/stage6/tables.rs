@@ -24,6 +24,7 @@ pub fn entry(name: &str) -> Table {
         data_token: None,
         row_count: Some(3),
         live: false,
+        older_inputs: None,
         freshness: Freshness {
             data_as_of: None,
             fresh: None,
@@ -50,16 +51,16 @@ pub fn entry(name: &str) -> Table {
 }
 
 /// The gold table of model `name`, written with three rows.
-pub fn written(name: &str) -> GoldTable {
+pub fn written(name: &str) -> GoldTable<'static> {
     GoldTable {
         model: name.to_owned(),
         entry: entry(name),
-        write: Some((WriteMode::Replace, stream(3))),
+        write: Some((WriteMode::Replace, stream(3).into())),
     }
 }
 
 /// The gold table of model `name`, not written by this run.
-pub fn kept(name: &str) -> GoldTable {
+pub fn kept(name: &str) -> GoldTable<'static> {
     GoldTable {
         model: name.to_owned(),
         entry: entry(name),

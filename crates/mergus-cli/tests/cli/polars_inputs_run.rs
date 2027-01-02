@@ -1,4 +1,4 @@
-//! MG-REQ-0614, MG-REQ-0676 and MG-REQ-0679: a `.sql` model reads a `.py` one, and a `.py` step
+//! MG-REQ-0388, MG-REQ-0604 and MG-REQ-0679: a `.sql` model reads a `.py` one, and a `.py` step
 //! reads raw, a seed and a source read in place, with the real binary, the real Python child,
 //! `polars` and real DuckDB files. The tests skip when no interpreter with `polars` is found, or when the DuckDB
 //! extensions are not cached and cannot be downloaded, and `CI` is unset; in CI they fail
@@ -14,15 +14,15 @@ use arrow::ipc::reader::FileReader;
 use arrow::util::display::{ArrayFormatter, FormatOptions};
 use mergus_ports::real::RealFileSystem;
 use mergus_ports::{EntryKind, FileSystem};
+use mergus_sim::WrittenModel;
 use serde_json::{Value, json};
 
 use crate::new_rows_run::{
-    can_publish, gold_model, gold_rows, in_shop, orders_project, shop_source, succeeded,
+    COLUMNS, can_publish, gold_rows, in_shop, orders_project, shop_source, succeeded,
 };
-use crate::parameters_run::computed;
 use crate::polars_run::polars_python;
 use crate::raw_off_run::raw_off_source;
-use crate::support::{has_extensions, mergus, new_project, write};
+use crate::support::{declare, has_extensions, mergus, new_project, work_of, write};
 
 /// Appends `text` to the file at `path`.
 #[cfg(test)]
@@ -37,7 +37,7 @@ pub(crate) fn append(path: &Path, text: &str) {
 fn with_polars(root: PathBuf) -> Option<PathBuf> {
     let interpreter = polars_python(&root)?;
     let python = format!("\n[python]\ninterpreter = '{interpreter}'\n");
-    append(&root.join("project.toml"), &python);
+    append(&root.join("code/project.toml"), &python);
     Some(root)
 }
 
@@ -47,10 +47,10 @@ pub(crate) fn project(name: &str) -> Option<PathBuf> {
     with_polars(has_extensions().then(|| new_project(name))?)
 }
 
-/// Writes the model `name` of `root`, a file under `models/`.
+/// Writes the code of a model of `root`: `name` is its file, under `code/models/`.
 #[cfg(test)]
 pub(crate) fn model(root: &Path, name: &str, text: &str) {
-    write(&root.join("models").join(name), text);
+    write(&root.join("code/models").join(name), text);
 }
 
 /// The rows of the result of `model` that the run of `events` in `root` left in work, each value
@@ -62,7 +62,7 @@ pub(crate) fn rows(root: &Path, events: &[Value], model: &str) -> Vec<Vec<String
         .find(|event| event["type"] == "step_finished" && event["model"] == model)
         .unwrap_or_else(|| panic!("no step of `{model}`: {events:?}"));
     assert_eq!(finished["status"], "succeeded", "{finished}");
-    let candidates = root.join(".mergus").join("work").join("candidates");
+    let candidates = work_of(root).join("candidates");
     let id = finished["step_id"].as_str().unwrap();
     let bytes = RealFileSystem.read(&candidates.join(id).join("result.arrow"));
     let options = FormatOptions::new().with_null("NULL");
@@ -127,7 +127,9 @@ const TYPED: &str = r#"import polars as pl
 def typed(numbers):
     return numbers.select(
         pl.col("id"),
-        pl.when(pl.col("id") < 3).then(pl.col("id").cast(pl.Decimal(12, 2)) / 4).alias("price"),
+        pl.when(pl.col("id") < 3)
+        .then((pl.col("id").cast(pl.Decimal(12, 2)) / 4).cast(pl.Decimal(12, 2)))
+        .alias("price"),
         pl.when(pl.col("id") < 3).then(pl.date(2026, 3, pl.col("id") + 27)).alias("day"),
         pl.when(pl.col("id") < 3)
         .then(pl.datetime(2026, 3, pl.col("id") + 27, 12, time_zone="Europe/Madrid"))
@@ -136,17 +138,43 @@ def typed(numbers):
     )
 "#;
 
+// size: one row per type, from Python to SQL
 #[test]
-fn mg_req_0676_a_gold_sql_model_reads_a_polars_model() {
+fn mg_req_0604_4_a_sql_model_reads_the_types_of_a_polars_one() {
     let Some(root) = project("sql-reads-polars") else {
         return;
     };
-    model(&root, "numbers.sql", "SELECT range + 1 AS id FROM range(3)");
-    model(&root, "typed.py", TYPED);
-    write(
-        &gold_model(&root),
-        "SELECT id, price * 2 AS price, price AS same, day + 1 AS day, epoch(CAST(\"at\" AS TIMESTAMP)) AS seconds, \
-         \"at\", upper(text) AS text FROM typed WHERE id > 1",
+    let numbers = "SELECT range + 1 AS id FROM range(3)";
+    let typed = [
+        "id: int64",
+        "price: decimal(12,2)",
+        "day: date",
+        "at: timestamptz",
+        "text: string",
+    ];
+    let gold = [
+        "id: int64",
+        "price: decimal(18,2)",
+        "same: decimal(12,2)",
+        "day: date",
+        "seconds: float64",
+        "at: timestamptz",
+        "text: string",
+    ];
+    let sql = "SELECT id, CAST(price * 2 AS DECIMAL(18,2)) AS price, price AS same, day + 1 AS day, epoch(CAST(\"at\" AS TIMESTAMP)) AS seconds, \
+         \"at\", upper(text) AS text FROM typed WHERE id > 1";
+    declare(
+        &root,
+        &[
+            WrittenModel::sql("intermediate.numbers", &[], &["id: int64"], numbers),
+            WrittenModel::python(
+                "intermediate.typed",
+                &["intermediate.numbers"],
+                &typed,
+                ("typed", TYPED),
+            ),
+            WrittenModel::sql("gold.sales.orders", &["intermediate.typed"], &gold, sql),
+        ],
     );
     // Noon in Madrid on 29 March 2026, the first day of its summer time, is 10:00 in UTC.
     let expected = [
@@ -161,63 +189,39 @@ fn mg_req_0676_a_gold_sql_model_reads_a_polars_model() {
         ],
         ["3", "NULL", "NULL", "NULL", "NULL", "NULL", "NULL"],
     ];
-    assert_eq!(rows(&root, &succeeded(&root), "orders"), expected);
-}
-
-/// A `.py` model of types the raw store holds.
-const STORED: &str = r#"import polars as pl
-
-
-def stored(numbers):
-    return numbers.select(
-        pl.col("id"),
-        (pl.col("id").cast(pl.Decimal(12, 2)) / 4).alias("price"),
-        pl.datetime(2026, 3, pl.col("id"), 12, time_zone="UTC").alias("at"),
-    )
-"#;
-
-#[test]
-fn mg_req_0676_a_sql_model_reads_a_polars_result_kept_in_raw() {
-    let Some(root) = project("sql-reads-stored") else {
-        return;
-    };
-    model(&root, "numbers.sql", "SELECT range + 1 AS id FROM range(2)");
-    model(&root, "stored.py", STORED);
-    model(&root, "reads.sql", "SELECT id, price, \"at\" FROM stored");
-    model(&root, "mergus.toml", "[stored]\nmaterialize = true\n");
-    let expected = [
-        ["1", "0.25", "2026-03-01T12:00:00"],
-        ["2", "0.50", "2026-03-02T12:00:00"],
-    ];
-    assert_eq!(rows(&root, &succeeded(&root), "reads"), expected);
-    // Without the results in work, the kept one alone is not computed again.
-    let work = root.join(".mergus").join("work");
-    RealFileSystem
-        .remove_dir_all(&work.join("candidates"))
-        .unwrap();
-    let events = succeeded(&root);
-    assert!(
-        !computed(&events).contains(&"stored".to_owned()),
-        "{events:?}"
+    assert_eq!(
+        rows(&root, &succeeded(&root), "gold.sales.orders"),
+        expected
     );
-    assert_eq!(rows(&root, &events, "reads"), expected);
 }
 
 #[test]
-fn mg_req_0676_a_polars_type_no_sql_model_reads_is_refused() {
-    let Some(root) = project("sql-refuses-polars") else {
+fn mg_req_0604_4_a_sql_model_reads_the_list_of_a_polars_one() {
+    let Some(root) = project("sql-reads-list") else {
         return;
     };
-    model(&root, "numbers.sql", "SELECT range + 1 AS id FROM range(3)");
-    let nested = "import polars as pl\n\n\ndef nested(numbers):\n    \
-                  return numbers.select(pl.concat_list(\"id\", \"id\").alias(\"pair\"))\n";
-    model(&root, "nested.py", nested);
-    model(&root, "reads.sql", "SELECT pair FROM nested");
-    let errors = refused(&root, &["run"]);
-    assert_eq!(errors.len(), 1, "{errors:?}");
-    assert_eq!(errors[0].0, "MG-0101", "{errors:?}");
-    let named = "model `nested`: column `pair` has type ";
-    assert!(errors[0].1.starts_with(named), "{errors:?}");
+    let pairs = "import polars as pl\n\n\ndef pairs(numbers):\n    \
+                 return numbers.select(pl.concat_list(\"id\", \"id\").alias(\"pair\"))\n";
+    let numbers = "SELECT range + 1 AS id FROM range(2)";
+    let (inputs, pair) = (["intermediate.numbers"], ["pair: {list: int64}"]);
+    let reads = "SELECT CAST(list_sum(pair) AS BIGINT) AS total FROM pairs";
+    declare(
+        &root,
+        &[
+            WrittenModel::sql("intermediate.numbers", &[], &["id: int64"], numbers),
+            WrittenModel::python("intermediate.pairs", &inputs, &pair, ("pairs", pairs)),
+            WrittenModel::sql(
+                "intermediate.reads",
+                &["intermediate.pairs"],
+                &["total: int64"],
+                reads,
+            ),
+        ],
+    );
+    assert_eq!(
+        rows(&root, &succeeded(&root), "intermediate.reads"),
+        [["2"], ["4"]]
+    );
 }
 
 /// A `.py` model of two steps: `kept` reads a table of raw, and `all_ids`, the result, reads it,
@@ -225,16 +229,16 @@ fn mg_req_0676_a_polars_type_no_sql_model_reads_is_refused() {
 const ALL_IDS: &str = r#"import polars as pl
 
 
-def kept(shop__orders):
-    return shop__orders.filter(pl.col("amount") > 10).select(id="order_id")
+def kept(orders):
+    return orders.filter(pl.col("amount") > 10).select(id="order_id")
 
 
-def all_ids(kept, seed__codes, erp__sales):
-    return pl.concat([kept, seed__codes.select("id"), erp__sales.select(id="sale_id")]).sort("id")
+def all_ids(kept, codes, sales):
+    return pl.concat([kept, codes.select("id"), sales.select(id="sale_id")]).sort("id")
 "#;
 
 #[test]
-fn mg_req_0614_a_polars_step_reads_raw_a_seed_and_a_source_in_place() {
+fn mg_req_0388_a_polars_model_reads_raw_a_seed_and_a_source_in_place() {
     let Some(root) = project("polars-reads-raw") else {
         return;
     };
@@ -247,14 +251,27 @@ fn mg_req_0614_a_polars_step_reads_raw_a_seed_and_a_source_in_place() {
         ],
     );
     raw_off_source(&root, "erp", "erp.duckdb", &[40, 50]);
-    model(&root, "all_ids.py", ALL_IDS);
+    let inputs = ["raw.orders", "codes: raw.seed__codes", "raw.sales"];
+    let id = ["id: int64"];
+    declare(
+        &root,
+        &[
+            WrittenModel::external("raw.orders", &COLUMNS),
+            WrittenModel::external("raw.seed__codes", &id),
+            WrittenModel::external("raw.sales", &["sale_id: int64"]),
+            WrittenModel::python("intermediate.all_ids", &inputs, &id, ("all_ids", ALL_IDS)),
+        ],
+    );
     let expected = ["2", "3", "40", "50", "7", "8"].map(|id| vec![id.to_owned()]);
-    assert_eq!(rows(&root, &succeeded(&root), "all_ids"), expected);
+    assert_eq!(
+        rows(&root, &succeeded(&root), "intermediate.all_ids"),
+        expected
+    );
 
     // A preview reads raw as the last loads left it, and the source in place as it is.
     in_shop(&root, &["INSERT INTO orders VALUES (4, 40)"]);
     let shown = |step: &str| {
-        let shown = result(&root, &["preview", "all_ids", "--step", step]);
+        let shown = result(&root, &["preview", "intermediate.all_ids", "--step", step]);
         shown["preview"]["untrusted_rows"].clone()
     };
     let ids = |ids: &[i64]| -> Value {
@@ -273,7 +290,7 @@ const LOOKING: &str = r#"import os
 import polars as pl
 
 
-def looking(shop__orders):
+def looking(orders):
     def look(rows):
         for folder, _, files in os.walk("."):
             for name in files:
@@ -282,7 +299,7 @@ def looking(shop__orders):
                         raise RuntimeError(f"rows of raw in {name}")
         return rows
 
-    return shop__orders.select("note").map_batches(look, streamable=True)
+    return orders.select("note").map_batches(look, streamable=True)
 "#;
 
 /// The files under `dir` whose bytes hold `text`.
@@ -315,12 +332,25 @@ fn mg_req_0679_rows_of_raw_reach_the_child_in_no_file() {
              FROM range(200000)",
         ],
     );
-    model(&root, "looking.py", LOOKING);
+    let columns = ["order_id: int64", "note: string", "other: string"];
+    let looking = ("looking", LOOKING);
+    declare(
+        &root,
+        &[
+            WrittenModel::external("raw.orders", &columns),
+            WrittenModel::python(
+                "intermediate.looking",
+                &["raw.orders"],
+                &["note: string"],
+                looking,
+            ),
+        ],
+    );
     let events = succeeded(&root);
-    assert_eq!(rows(&root, &events, "looking").len(), 200_000);
+    assert_eq!(rows(&root, &events, "intermediate.looking").len(), 200_000);
     // What is left in clear is the result file every model has (MG-REQ-0705), and nothing of
     // the column no plan reads.
-    let work = root.join(".mergus");
+    let work = work_of(&root);
     let left = holding(&work, b"a private text");
     let names: Vec<_> = left.iter().filter_map(|path| path.file_name()).collect();
     assert_eq!(names, ["result.arrow"], "{left:?}");
@@ -329,7 +359,7 @@ fn mg_req_0679_rows_of_raw_reach_the_child_in_no_file() {
 
 /// The published gold table of a `.sql` model that reads a `.py` one that reads raw.
 #[test]
-fn mg_req_0676_rows_through_a_polars_model_reach_gold() {
+fn mg_req_0388_rows_through_a_polars_model_reach_gold() {
     if !can_publish() {
         return;
     }
@@ -345,11 +375,13 @@ fn mg_req_0676_rows_through_a_polars_model_reach_gold() {
         ],
     );
     RealFileSystem
-        .remove_file(&root.join("models").join("stg_orders.sql"))
+        .remove_file(&root.join("code/models").join("stg_orders.sql"))
         .unwrap();
-    let stg = "import polars as pl\n\n\ndef stg_orders(shop__orders):\n    \
-               return shop__orders.select(\"order_id\", pl.col(\"amount\") + 1)\n";
-    model(&root, "stg_orders.py", stg);
+    let stg = "import polars as pl\n\n\ndef stg_orders(orders):\n    \
+               return orders.select(\"order_id\", pl.col(\"amount\") + 1)\n";
+    let stg = ("stg_orders", stg);
+    let stg = WrittenModel::python("intermediate.stg_orders", &["raw.orders"], &COLUMNS, stg);
+    declare(&root, &[stg]);
     succeeded(&root);
     assert_eq!(gold_rows(&root), [(1, 11), (2, 21)]);
     in_shop(&root, &["INSERT INTO orders VALUES (3, 30)"]);

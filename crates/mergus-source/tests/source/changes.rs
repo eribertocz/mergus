@@ -50,8 +50,12 @@ impl DatabaseConnection for Recording {
         self.inner.append_arrow(table, batch)
     }
 
-    fn attach_ducklake(&mut self, catalog: &DuckLakeCatalog) -> Result<(), PortError> {
-        self.inner.attach_ducklake(catalog)
+    fn attach_ducklake(
+        &mut self,
+        catalog: &DuckLakeCatalog,
+        access: &mergus_ports::DuckLakeAccess,
+    ) -> Result<(), PortError> {
+        self.inner.attach_ducklake(catalog, access)
     }
 
     fn load_extension(&mut self, extension: Extension) -> Result<(), PortError> {
@@ -103,7 +107,7 @@ fn source(mode: Option<&str>, tables: &Value) -> Source {
     Source {
         name: "erp".to_owned(),
         file: ConfigFile {
-            path: "sources/erp.toml".to_owned(),
+            path: "code/sources/erp.toml".to_owned(),
             canonical: value.to_string(),
             value,
         },

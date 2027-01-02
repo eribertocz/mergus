@@ -1,0 +1,5 @@
+pauta: 1
+name: intermediate.regions
+code: {python: {file: regions.py, function: regions}}
+inputs: {stg_sales: intermediate.stg_sales}
+columns: {region: string, doubled: float64}

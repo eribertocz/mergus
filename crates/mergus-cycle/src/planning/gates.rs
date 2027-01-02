@@ -4,26 +4,23 @@
 use std::collections::BTreeMap;
 
 use mergus_contracts::{Diagnostic, Told};
-use mergus_plan::{
-    Gate, GateCheck, GateError, GateInput, GateReport, determinism, evaluate, type_passport,
-};
+use mergus_plan::{Gate, GateCheck, GateError, GateInput, GateReport, evaluate};
 use mergus_ports::SqlParser;
 use mergus_project::ReadProject;
-use mergus_publish::{PiiModel, ProjectPii};
+use mergus_publish::ProjectPii;
 
-use crate::{CycleError, Stop, plan_models};
+use crate::{CycleError, Stop};
 
 /// What the gates find in `read`: those this phase checks, the schema gate in stage 6, the others
-/// waiting. The PII gate checks its gold columns (MG-REQ-1036.1). A step that is not read-only
-/// was already rejected at validation (MG-REQ-0308, MG-REQ-0374), so the SQL safety gate
-/// finds nothing here.
+/// waiting. The PII gate checks its gold columns (MG-REQ-1036.1). A query that changes something
+/// or reads what it does not declare was already refused at validation (MG-REQ-0606), so the SQL
+/// safety gate finds nothing here.
 ///
 /// # Errors
 ///
 /// Stops with the errors of its `pii` options, and when the parser cannot be reached.
 pub(crate) fn gates(parser: &dyn SqlParser, read: &ReadProject) -> Result<GateReport, Stop> {
     let pii = project_pii(parser, read)?;
-    let models = plan_models(read);
     // A gate this phase does not check yet waits for the phase of MG-REQ-0720.1.
     let later = |phase: &str| GateCheck::NotApplicable {
         phase: phase.to_owned(),
@@ -33,10 +30,11 @@ pub(crate) fn gates(parser: &dyn SqlParser, read: &ReadProject) -> Result<GateRe
         .filter(|gate| *gate != Gate::Credentials)
         .map(|gate| {
             let check = match gate {
-                Gate::TypePassport => GateCheck::Checked(type_passport(&models)),
-                Gate::Determinism => GateCheck::Checked(determinism(&models)),
                 Gate::Pii => GateCheck::Checked(pii.gold_gate()),
-                Gate::SqlSafety => GateCheck::Checked(Vec::new()),
+                // What they looked for is an error of the project in stage 1.
+                Gate::TypePassport | Gate::Determinism | Gate::SqlSafety => {
+                    GateCheck::Checked(Vec::new())
+                }
                 Gate::OutputContract => later("0.8"),
                 Gate::StorageRules => later("0.12"),
                 _ => GateCheck::InStage6,
@@ -58,19 +56,8 @@ pub(crate) fn gates(parser: &dyn SqlParser, read: &ReadProject) -> Result<GateRe
 /// Stops with one diagnostic per `MG-1011` and `MG-1012` error of their `pii` options
 /// (MG-REQ-1035.5, MG-REQ-1035.7), and when the parser cannot be reached.
 fn project_pii(parser: &dyn SqlParser, read: &ReadProject) -> Result<ProjectPii, Stop> {
-    let models = read.models.iter().map(|model| PiiModel {
-        options: &model.options,
-        code: &model.code,
-        inputs: &model.inputs,
-    });
-    let models: Vec<PiiModel<'_>> = models.collect();
-    let pii = ProjectPii::of(
-        &models,
-        &read.configuration.sources,
-        parser,
-        &BTreeMap::new(),
-    )
-    .map_err(|error| CycleError::Internal(error.text()))?;
+    let pii = ProjectPii::of_read(read, parser, &BTreeMap::new())
+        .map_err(|error| CycleError::Internal(error.text()))?;
     let errors = match pii {
         Ok(pii) => {
             let unknown = pii.unknown_columns();
@@ -106,17 +93,31 @@ mod tests {
     use super::*;
     use crate::{ReadPorts, read_project};
 
+    // size: one project and each gate of its plan
     /// MG-REQ-0720.1: from phase 0.6, stage 4 of a valid project checks the SQL safety gate;
     /// the output contract and the storage rules wait for phases 0.8 and 0.12.
     #[test]
     fn mg_req_0720_sql_safety_checked_from_phase_0_6() {
         let files = SimFileSystem::new();
-        files.create_dir_all(Path::new("/project/models")).unwrap();
+        files
+            .create_dir_all(Path::new("/project/code/models"))
+            .unwrap();
         for (path, contents) in [
-            ("project.toml", "name = \"sales\"\n"),
-            ("models/stg_orders.sql", "SELECT 1 AS id"),
+            ("code/project.toml", "name = \"sales\"\n"),
             (
-                "models/orders_big.sql",
+                "code/models/stg_orders.model.yaml",
+                "pauta: 1\nname: intermediate.stg_orders\ncode: {duckdb: stg_orders.sql}\n\
+                 columns: {id: int32}\n",
+            ),
+            ("code/models/stg_orders.sql", "SELECT 1 AS id"),
+            (
+                "code/models/orders_big.model.yaml",
+                "pauta: 1\nname: intermediate.orders_big\n\
+                 inputs: {stg_orders: intermediate.stg_orders}\ncode: {duckdb: orders_big.sql}\n\
+                 columns: {id: int32}\n",
+            ),
+            (
+                "code/models/orders_big.sql",
                 "SELECT id FROM stg_orders WHERE id > 1",
             ),
         ] {

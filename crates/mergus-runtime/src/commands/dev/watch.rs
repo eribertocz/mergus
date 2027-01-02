@@ -12,15 +12,17 @@ use super::relative;
 /// second in which it must be checked (MG-REQ-1308).
 pub(super) const POLL: Duration = Duration::from_millis(200);
 
-/// What stages 1 to 4 read of a project, relative to its root. The data of its sources, its
-/// zones and `.mergus/` are not among them: a load or a preview is no save.
-const READ: [&str; 6] = [
-    "project.toml",
-    "models",
-    "sources",
-    "seeds",
-    "macros",
-    "lib",
+/// What stages 1 to 4 read of a project, relative to its root. The data of its sources and
+/// its store are not among them: a load or a preview is no save.
+const READ: [&str; 7] = [
+    "code/project.toml",
+    "code/models",
+    "code/sources",
+    "code/seeds",
+    "code/lib",
+    // Where what is no longer read is told.
+    "code/functions",
+    "code/macros",
 ];
 
 /// The files that changed since the last look, relative to the project root.

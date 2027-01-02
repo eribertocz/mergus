@@ -30,7 +30,7 @@ fn with_table(table: Value, pii: Value) -> Source {
     Source {
         name: "exports".to_owned(),
         file: ConfigFile {
-            path: "sources/exports.toml".to_owned(),
+            path: "code/sources/exports.toml".to_owned(),
             canonical: value.to_string(),
             value,
         },
@@ -131,7 +131,7 @@ fn mg_req_1031_pii_decided_column_a_file_lacks_stops_the_table() {
         message.contains("`orders`") && message.contains("`phone`"),
         "{message}"
     );
-    assert!(world.raw.commits() == 0);
+    assert_eq!(world.store.failed_loads(), ["MG-1005"]);
 }
 
 #[test]

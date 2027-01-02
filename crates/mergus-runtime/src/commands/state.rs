@@ -2,7 +2,9 @@
 
 use std::path::Path;
 
-use mergus_project::PROD;
+use mergus_contracts::Diagnostic;
+use mergus_cycle::{CyclePorts, check_places, seen};
+use mergus_project::{PROD, read_configuration};
 use mergus_upkeep::State;
 
 use crate::commands::args::{self, Invocation};
@@ -13,7 +15,8 @@ use crate::commands::table::{Command, DRY_RUN, ENV, MANIFEST, SOURCE_ENV, TARGET
 
 /// The error that stops the command of `arguments` before it runs, when it needs state and
 /// the state is not of the binary's version (MG-REQ-1541.2, MG-REQ-1541.3); `None` when it
-/// goes on. When it goes on, the roots it may write are marked with the state version if they
+/// goes on. A command that writes is stopped too when a part of the project is where it cannot be
+/// (MG-REQ-0538.4). When it goes on, the roots it may write are marked with the state version if they
 /// hold no state yet (MG-REQ-1541.1).
 pub(crate) fn refused(ports: &Ports<'_>, arguments: &[String]) -> Option<CommandError> {
     let invocation = args::parse(arguments).ok()?;
@@ -24,14 +27,27 @@ pub(crate) fn refused(ports: &Ports<'_>, arguments: &[String]) -> Option<Command
     let root = project::find(ports.environment, ports.files).ok()?;
     let state = state(ports, &root);
     let writes = invocation.command.writes_catalog() && !invocation.flag(DRY_RUN);
-    let marked = state.check().and_then(|()| {
-        if writes {
-            state.mark(written_environment(&invocation))
-        } else {
-            Ok(())
-        }
-    });
+    let written = written_environment(&invocation);
+    if writes && let Some(problem) = misplaced(ports, &root, written) {
+        return Some(CommandError::Misplaced(Box::new(problem)));
+    }
+    let marked = state
+        .check()
+        .and_then(|()| if writes { state.mark(written) } else { Ok(()) });
     marked.err().map(CommandError::from)
+}
+
+/// The first problem of the places of the project at `root` as `environment` sees them, so that
+/// nothing is written where it cannot be (MG-REQ-0538.4).
+fn misplaced(ports: &Ports<'_>, root: &Path, environment: &str) -> Option<Diagnostic> {
+    let every = read_configuration(ports.files, root).ok()?;
+    let cycle = CyclePorts {
+        env: environment,
+        ..ports.cycle()
+    };
+    let seen = seen(&cycle, root, &every).ok()?;
+    let mut problems = check_places(ports.files, root, &seen).into_iter();
+    problems.find(|problem| !problem.warning)
 }
 
 /// The environment whose catalog root the command of `invocation` may write.
@@ -52,6 +68,6 @@ pub(crate) fn current(ports: &Ports<'_>, root: &Path) -> bool {
 
 /// The state roots of the project at `root`.
 fn state<'a>(ports: &Ports<'a>, root: &Path) -> State<'a> {
-    let settings = crate::commands::ops::settings(ports, root);
-    State::of(ports.upkeep(), root, settings)
+    let user = ports.environment.cache_dir();
+    State::of(ports.files, root, user.as_deref())
 }

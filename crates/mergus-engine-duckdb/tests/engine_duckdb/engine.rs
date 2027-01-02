@@ -10,7 +10,7 @@ use arrow::ipc::reader::FileReader;
 use arrow::ipc::writer::FileWriter;
 use arrow::record_batch::RecordBatch;
 use mergus_engine_duckdb::{
-    AS_OF, Boundary, EngineError, MEMORY_BUDGET, Segment, Table, Transport, table_hash,
+    Boundary, EngineError, MEMORY_BUDGET, Segment, Table, Transport, table_hash,
 };
 use mergus_ports::{CancelToken, Database, FileSystem, SqlText, SqlValue};
 use mergus_sim::{DatabaseFaults, SimDatabase, SimFileSystem};
@@ -25,11 +25,7 @@ fn run_segment(
     mergus_engine_duckdb::run_segment(database, files, segment, &CancelToken::new())
 }
 
-const SQL: &str = "SELECT id, name FROM orders WHERE id > ?";
-const MACROS: [&str; 2] = [
-    "CREATE MACRO safe_div(a, b) AS CASE WHEN b = 0 THEN NULL ELSE a / b END;",
-    "CREATE MACRO clean(t) AS TABLE SELECT * FROM query_table(t) WHERE status <> 'VOID';",
-];
+const SQL: &str = "SELECT id, name FROM orders WHERE id > 1";
 const CREATE_OUTPUT: &str = "CREATE TABLE \"mergus_output\" (\"id\" BIGINT, \"name\" VARCHAR)";
 const CREATE_INPUT: &str = "CREATE TABLE \"orders\" (\"id\" BIGINT, \"name\" VARCHAR)";
 const COPY: &str = "COPY \"mergus_output\" TO ? (FORMAT parquet)";
@@ -76,34 +72,23 @@ fn table(name: &str, schema: SchemaRef, boundary: Boundary) -> Table {
 fn segment(output: Boundary, inputs: Vec<Table>) -> Segment {
     Segment {
         sql: SqlText::external(SQL),
-        params: vec![SqlValue::Integer(1)],
-        macros: MACROS.iter().map(|text| (*text).to_owned()).collect(),
         catalogs: Vec::new(),
         snapshot: None,
         duckdb_files: Vec::new(),
         postgres: Vec::new(),
-        in_place: Vec::new(),
+        views: Vec::new(),
         inputs,
         output: table("orders_out", rows_schema(), output),
     }
 }
 
-/// A database that answers the session settings, the macros and the segment's statements.
+/// A database that answers the session settings and the segment's statements.
 #[cfg(test)]
 fn database() -> SimDatabase {
     let database = SimDatabase::new(7, DatabaseFaults::default());
-    database.record_execute(AS_OF, vec![], 0);
-    for text in MACROS {
-        database.record_execute(text, vec![], 0);
-    }
     let columns = described(&[("id", "BIGINT"), ("name", "VARCHAR")]);
-    database.record_query(
-        format!("DESCRIBE {SQL}"),
-        vec![SqlValue::Integer(1)],
-        columns,
-    );
-    let params = vec![SqlValue::Integer(1)];
-    database.record_query(SQL, params, vec![rows(&[2, 3], &["b", "c"])]);
+    database.record_query(format!("DESCRIBE {SQL}"), vec![], columns);
+    database.record_query(SQL, vec![], vec![rows(&[2, 3], &["b", "c"])]);
     database.record_execute(CREATE_OUTPUT, vec![], 0);
     database
 }
@@ -220,7 +205,7 @@ fn mg_req_0633_shared_memory_streams_batch_by_batch() {
         .write(Path::new("/work/orders.arrow"), &bytes)
         .unwrap();
     database.record_execute(CREATE_INPUT, vec![], 0);
-    database.record_query(SQL, vec![SqlValue::Integer(1)], parts.clone());
+    database.record_query(SQL, vec![], parts.clone());
     let input = table(
         "orders",
         rows_schema(),
@@ -276,7 +261,7 @@ fn mg_req_0180_parquet_input_of_another_type_fails() {
 fn mg_req_0633_empty_output_keeps_its_columns() {
     let files = work();
     let database = database();
-    database.record_query(SQL, vec![SqlValue::Integer(1)], vec![]);
+    database.record_query(SQL, vec![], vec![]);
     let arrow = boundary(Transport::SharedMemory, "/work/empty.arrow");
     run_segment(&database, &files, &segment(arrow, vec![])).unwrap();
     let (schema, batches) = read_ipc(&files, "/work/empty.arrow");

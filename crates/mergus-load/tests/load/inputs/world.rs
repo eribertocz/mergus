@@ -1,4 +1,4 @@
-//! A project in the simulated file system, the stores of raw and ops in memory, and the
+//! A project in the simulated file system, its store in memory, and the
 //! source `erp` answered by the simulated `Database` port.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -11,11 +11,12 @@ use mergus_cycle::{
     Executed, InPlace, ModelWork, ReadError, ReadPorts, Run, SqlWork, StepContext, plan_project,
     read_project,
 };
-use mergus_load::{Attach, InputPorts, InputStores, RunInputs};
+use mergus_load::{Attach, InputPorts, InputStores, Loadable, RawLoads, RunInputs, Wanted};
 use mergus_plan::{Cleared, Gate, GateCheck, GateInput, Plan, PlanRequest, StepFailure, evaluate};
 use mergus_ports::real::{RealDatabase, RealSqlParser};
 use mergus_ports::{FileSystem, ResultColumn, Timestamp, sql};
 use mergus_project::{ReadProject, Source};
+use mergus_security::PiiKey;
 use mergus_sim::{ClockFaults, SimClock, SimFileSystem, SimRandom};
 use mergus_source::{DEFAULT_OVERLAP, SourceCare};
 
@@ -35,13 +36,13 @@ incremental = \"updated_at\"\n\
 deletes = \"none\"\n";
 
 /// Every column of `erp.sales`.
-const ALL: [&str; 4] = ["sale_id", "amount", "updated_at", "removed"];
+pub const ALL: [&str; 4] = ["sale_id", "amount", "updated_at", "removed"];
 
 /// What each probe saw: its model and the raw tables that existed when it started.
 pub type Seen = Arc<Mutex<Vec<(String, Vec<String>)>>>;
 
 /// The raw tables a probe looks for.
-const LOOKED_FOR: [&str; 2] = ["erp__sales", "seed__countries"];
+const LOOKED_FOR: [&str; 2] = ["raw.sales", "raw.seed__countries"];
 
 #[cfg(test)]
 pub fn root() -> &'static Path {
@@ -56,20 +57,19 @@ pub fn at(relative: &str) -> PathBuf {
         .fold(root().to_path_buf(), |path, part| path.join(part))
 }
 
-/// The project, its stores and its ports.
+/// The project, its store and its ports.
 #[cfg(test)]
 pub struct World {
     pub files: SimFileSystem,
     pub database: RealDatabase,
     pub clock: SimClock,
     pub random: SimRandom,
-    pub raw: Shared,
-    pub ops: Shared,
+    pub store: Shared,
 }
 
 #[cfg(test)]
 impl World {
-    /// A project of `files`, each relative to the root, with empty stores.
+    /// A project of `files`, each relative to the root, with an empty store.
     pub fn new(files: &[(&str, &str)]) -> Self {
         let system = SimFileSystem::new();
         system.create_dir_all(root()).unwrap();
@@ -88,8 +88,7 @@ impl World {
                 ClockFaults::default(),
             ),
             random: SimRandom::new(7),
-            raw: Shared::default(),
-            ops: Shared::default(),
+            store: Shared::default(),
         }
     }
 
@@ -110,43 +109,95 @@ impl World {
         read_project(&ports, root())
     }
 
-    /// The inputs of `plan`, the source `erp` holding two rows.
-    pub fn inputs<'a>(&'a self, project: &'a ReadProject, plan: &Plan) -> RunInputs<'a> {
+    fn ports(&self) -> InputPorts<'_> {
+        InputPorts {
+            database: &self.database,
+            files: &self.files,
+            clock: &self.clock,
+            random: &self.random,
+            environment: "dev",
+            work: root(),
+        }
+    }
+
+    /// The loads of every table and seed of `project`, the source `erp` holding two rows.
+    pub fn loads<'a>(&'a self, project: &'a ReadProject) -> RawLoads<'a> {
         let rows = [row(1, 10, Some(1)), row(2, 20, Some(2))];
-        let mut attach = |source: &Source, care: &SourceCare| {
+        let attach = move |source: &Source, care: &SourceCare| {
             assert_eq!(source.name, "erp");
             let chunk = care.budget().chunk_rows.get();
             Ok(fixture::attach(&rows, Some(chunk), DEFAULT_OVERLAP, &ALL))
         };
+        self.loads_with(project, Box::new(attach))
+    }
+
+    /// The loads of every table and seed of `project`, each source attached by `attach`.
+    pub fn loads_with<'a>(
+        &'a self,
+        project: &'a ReadProject,
+        attach: Box<Attach<'a>>,
+    ) -> RawLoads<'a> {
+        self.loads_keyed(project, None, attach)
+    }
+
+    /// [`World::loads_with`], whose decisions pseudonymize with `pii_key`.
+    pub fn loads_keyed<'a>(
+        &'a self,
+        project: &'a ReadProject,
+        pii_key: Option<PiiKey>,
+        attach: Box<Attach<'a>>,
+    ) -> RawLoads<'a> {
+        let stores = InputStores {
+            pii_key,
+            ..self.stores()
+        };
+        self.loads_of(project, None, stores, attach)
+    }
+
+    /// The store of the loads, with nothing stopped.
+    pub fn stores(&self) -> InputStores<'_> {
+        InputStores {
+            store: Box::new(self.store.clone()),
+            version: self.store.version(),
+            pii_key: None,
+            witness: None,
+            stopped: BTreeMap::new(),
+        }
+    }
+
+    /// The loads that go on with those of a run that began at `since`, through `stores`.
+    pub fn loads_of<'a>(
+        &'a self,
+        project: &'a ReadProject,
+        since: Option<Timestamp>,
+        stores: InputStores<'a>,
+        attach: Box<Attach<'a>>,
+    ) -> RawLoads<'a> {
+        let every = Wanted {
+            since,
+            ..Wanted::default()
+        };
+        RawLoads::with_stores(&self.ports(), loadable(project), every, stores, attach).unwrap()
+    }
+
+    /// The inputs of `plan`, whose store was never written.
+    pub fn inputs<'a>(&'a self, project: &'a ReadProject, plan: &Plan) -> RunInputs<'a> {
+        let mut attach = |source: &Source, _: &SourceCare| panic!("{} is attached", source.name);
         self.inputs_with(project, plan, &mut attach)
     }
 
-    /// The inputs of `plan`, each source attached by `attach`.
+    /// The inputs of `plan`, whose store was never written, each source read in place attached by
+    /// `attach`.
     pub fn inputs_with<'a>(
         &'a self,
         project: &'a ReadProject,
         plan: &Plan,
         attach: &mut Attach<'_>,
     ) -> RunInputs<'a> {
-        let ports = InputPorts {
-            database: &self.database,
-            files: &self.files,
-            clock: &self.clock,
-            random: &self.random,
-            environment: "dev",
-        };
-        let stores = InputStores {
-            raw: Box::new(self.raw.clone()),
-            ops: Box::new(self.ops.clone()),
-            raw_version: self.raw.version(),
-            ops_version: self.ops.version(),
-            pii_key: None,
-            witness: None,
-        };
-        RunInputs::with_stores(&ports, project, plan, stores, attach).unwrap()
+        RunInputs::as_loaded(&self.ports(), project, plan, None, attach).unwrap()
     }
 
-    /// Reads the project, plans it and runs every extraction of its inputs.
+    /// Reads the project and loads every table and seed of it.
     pub fn extract(&self) {
         self.try_extract().unwrap();
     }
@@ -154,12 +205,7 @@ impl World {
     /// [`World::extract`], returning the first failure.
     pub fn try_extract(&self) -> Result<(), StepFailure> {
         let project = self.read();
-        let plan = plan(&project, &BTreeSet::new());
-        let inputs = self.inputs(&project, &plan);
-        for mut extraction in inputs.extractions() {
-            extraction(&mergus_ports::CancelToken::new())?;
-        }
-        Ok(())
+        run_all(&self.loads(&project))
     }
 
     /// Writes `bytes` to the file `relative` of the project.
@@ -169,9 +215,9 @@ impl World {
         self.files.write(&path, bytes).unwrap();
     }
 
-    /// The commits of raw and of ops.
-    pub fn commits(&self) -> (usize, usize) {
-        (self.raw.commits(), self.ops.commits())
+    /// The commits of the store.
+    pub fn commits(&self) -> usize {
+        self.store.commits()
     }
 
     /// A [`Probe`] for each model of `project`, recording into `seen`.
@@ -185,14 +231,16 @@ impl World {
             .iter()
             .map(|model| {
                 let probe = Probe {
-                    raw: self.raw.clone(),
+                    store: self.store.clone(),
                     seen: Arc::clone(seen),
                     inner: SqlWork {
                         database: &self.database,
                         files: &self.files,
                         sql: sql!("SELECT 1 AS id"),
-                        params: Vec::new(),
-                        macros: Vec::new(),
+                        shaped: None,
+                        path: None,
+                        personal: false,
+                        reads: Vec::new(),
                         inputs: Vec::new(),
                         catalogs: Vec::new(),
                         in_place: InPlace::default(),
@@ -210,10 +258,29 @@ impl World {
     }
 }
 
+/// What the loads read of `project`.
+#[cfg(test)]
+pub fn loadable(project: &ReadProject) -> Loadable<'_> {
+    Loadable {
+        root: &project.root,
+        configuration: &project.configuration,
+        seeds: &project.seeds.seeds,
+    }
+}
+
+/// Runs every extraction of `loads` and ends them; the first failure.
+#[cfg(test)]
+pub fn run_all(loads: &RawLoads<'_>) -> Result<(), StepFailure> {
+    let mut extractions = loads.extractions().into_iter();
+    let ended = extractions.try_for_each(|mut it| it.run(&mergus_ports::CancelToken::new()));
+    loads.end(None).unwrap();
+    ended
+}
+
 /// A work that records which raw tables exist when it starts, then runs `inner`.
 #[cfg(test)]
 pub struct Probe<'a> {
-    raw: Shared,
+    store: Shared,
     seen: Seen,
     inner: SqlWork<'a>,
 }
@@ -232,7 +299,7 @@ impl ModelWork for Probe<'_> {
     fn run(&self, context: &StepContext<'_>) -> Result<(), StepFailure> {
         let found = LOOKED_FOR
             .iter()
-            .filter(|table| self.raw.has(table))
+            .filter(|table| self.store.has(table))
             .map(|table| (*table).to_owned())
             .collect();
         self.seen
@@ -266,6 +333,7 @@ pub fn plan_with(project: &ReadProject, available: &BTreeSet<String>, token: Opt
         .filter(|input| input.starts_with("raw."))
         .map(|input| (input.clone(), token.map(str::to_owned)))
         .collect();
+    // A result in work is enough: no store holds one here.
     plan_project(project, &request, available).unwrap()
 }
 
@@ -313,18 +381,5 @@ pub fn texts(batch: &RecordBatch, name: &str) -> Vec<String> {
         .as_string::<i32>()
         .iter()
         .map(|value| value.unwrap().to_owned())
-        .collect()
-}
-
-/// The `table` and `mode` of each row of `ops.loads`.
-#[cfg(test)]
-pub fn modes(batches: &[RecordBatch]) -> Vec<(String, String)> {
-    batches
-        .iter()
-        .flat_map(|batch| {
-            let tables = texts(batch, "table");
-            let modes = texts(batch, "mode");
-            tables.into_iter().zip(modes)
-        })
         .collect()
 }

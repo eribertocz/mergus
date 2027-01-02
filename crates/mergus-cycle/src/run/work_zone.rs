@@ -2,9 +2,10 @@
 
 use std::collections::BTreeSet;
 use std::path::{Component, Path, PathBuf};
+use std::time::Duration;
 
-use mergus_ports::{FileLock, FileSystem, PortError, message};
-use mergus_publish::{RUNS, scratch_dir, work_path};
+use mergus_ports::{Clock, FileLock, FileSystem, PortError, message};
+use mergus_publish::{LEASES, RUNS, forget_leases, is_leased, scratch_dir};
 
 use super::RunError;
 
@@ -17,14 +18,15 @@ fn lock_file(runs: &Path, run_id: &str) -> PathBuf {
 /// The suffix of a run's lock file.
 const LOCK: &str = ".lock";
 
-/// Takes the lock of `run_id` under `root` (MG-REQ-0503.3), deletes the scratch directory and
-/// the lock file of every run that is not alive, a crash's leftovers, then creates the
+/// Takes the lock of `run_id` under `work` (MG-REQ-0503.3), deletes the scratch directory and
+/// the lock file of every run that is not alive, a crash's leftovers, but the lock that proves a
+/// lease dead (MG-REQ-0734.4), then creates the
 /// scratch directory of `run_id`, readable and writable only by the running user, and
 /// returns it with the lock (MG-REQ-0503.1, MG-REQ-1053.2). The directory of a live run is
 /// never touched.
 pub(crate) fn open_scratch(
     files: &dyn FileSystem,
-    root: &Path,
+    work: &Path,
     run_id: &str,
 ) -> Result<(PathBuf, FileLock), RunError> {
     let mut components = Path::new(run_id).components();
@@ -34,8 +36,8 @@ pub(crate) fn open_scratch(
     ) {
         return Err(RunError::RunId(run_id.to_owned()));
     }
-    let runs = work_path(root, RUNS);
-    let failed = |path: &Path, error: PortError| RunError::scratch(root, path, &error);
+    let runs = work.join(RUNS);
+    let failed = |path: &Path, error: PortError| RunError::scratch(path, &error);
     files
         .create_dir_all(&runs)
         .map_err(|error| failed(&runs, error))?;
@@ -49,30 +51,39 @@ pub(crate) fn open_scratch(
             sweep(files, &runs, &other).map_err(|error| failed(&runs.join(&other), error))?;
         }
     }
-    let scratch = scratch_dir(root, run_id);
+    let scratch = scratch_dir(work, run_id);
     files
         .create_private_dir(&scratch)
         .map_err(|error| failed(&scratch, error))?;
     Ok((scratch, held))
 }
 
-/// The ids of the runs that left an entry in `runs`: a scratch directory, a lock file, or
+/// The ids of the runs that left an entry in `runs`: a scratch directory, a lock file, the leases
+/// they took, or
 /// any other entry, which is deleted as a dead run's.
 fn run_ids(files: &dyn FileSystem, runs: &Path) -> Result<BTreeSet<String>, PortError> {
-    Ok(files
-        .list_dir(runs)?
+    let entries = match files.list_dir(runs) {
+        // No run was ever here.
+        Err(PortError::NotFound(_)) => Vec::new(),
+        entries => entries?,
+    };
+    Ok(entries
         .iter()
         .filter(|entry| entry.starts_with(runs) && entry.as_path() != runs)
         .filter_map(|entry| entry.file_name())
         .map(|name| {
             let name = name.to_string_lossy();
-            name.strip_suffix(LOCK).unwrap_or(&name).to_owned()
+            let run_id = name
+                .strip_suffix(LOCK)
+                .or_else(|| name.strip_suffix(LEASES));
+            run_id.unwrap_or(&name).to_owned()
         })
         .collect())
 }
 
 /// Deletes the scratch directory and the lock file of the run `run_id` when its lock can be
-/// taken: it is not alive (MG-REQ-0503.3).
+/// taken: it is not alive (MG-REQ-0503.3). The lock stays while a lease names the run: the next
+/// command that takes that lease needs it to prove it dead (MG-REQ-0734.4).
 fn sweep(files: &dyn FileSystem, runs: &Path, run_id: &str) -> Result<(), PortError> {
     let lock = lock_file(runs, run_id);
     let Some(held) = files.lock(&lock)? else {
@@ -82,19 +93,27 @@ fn sweep(files: &dyn FileSystem, runs: &Path, run_id: &str) -> Result<(), PortEr
     if files.exists(&scratch)? {
         remove_entry(files, &scratch)?;
     }
+    if is_leased(files, runs, run_id)? {
+        return Ok(());
+    }
+    forget_leases(files, runs, run_id)?;
     drop(held);
     remove_lock(files, &lock)
 }
 
-/// Whether a run of the project at `root` other than `run_id` is alive: its lock is held
+/// Whether a run of the work folder `work` other than `run_id` is alive: its lock is held
 /// (MG-REQ-0503.3).
+///
+/// # Errors
+///
+/// Fails when the locks cannot be read.
 pub(crate) fn other_run_alive(
     files: &dyn FileSystem,
-    root: &Path,
+    work: &Path,
     run_id: &str,
 ) -> Result<bool, RunError> {
-    let runs = work_path(root, RUNS);
-    let failed = |path: &Path, error: PortError| RunError::scratch(root, path, &error);
+    let runs = work.join(RUNS);
+    let failed = |path: &Path, error: PortError| RunError::scratch(path, &error);
     for other in run_ids(files, &runs).map_err(|error| failed(&runs, error))? {
         let lock = lock_file(&runs, &other);
         if other != run_id
@@ -109,16 +128,44 @@ pub(crate) fn other_run_alive(
     Ok(false)
 }
 
-/// Releases `held`, the lock of the run `run_id`, and deletes its lock file (MG-REQ-0503.3).
+/// How many times [`runs_ended`] looks, and the pause between two looks.
+const LOOKS: u32 = 600;
+const PAUSE: Duration = Duration::from_millis(100);
+
+/// Waits for the runs of the work folder `work` to end, up to a minute. Returns whether they did.
+///
+/// # Errors
+///
+/// Fails when another run is alive, or the work folder cannot be read.
+pub fn runs_ended(
+    files: &dyn FileSystem,
+    clock: &dyn Clock,
+    work: &Path,
+) -> Result<bool, RunError> {
+    for _ in 0..LOOKS {
+        if !other_run_alive(files, work, "")? {
+            return Ok(true);
+        }
+        clock.sleep(PAUSE);
+    }
+    Ok(false)
+}
+
+/// Releases `held`, the lock of the run `run_id`, and deletes its lock file (MG-REQ-0503.3) and
+/// what it said of its leases.
 pub(crate) fn release(
     files: &dyn FileSystem,
-    root: &Path,
+    work: &Path,
     run_id: &str,
     held: FileLock,
 ) -> Result<(), RunError> {
+    let runs = work.join(RUNS);
+    let lock = lock_file(&runs, run_id);
+    let forgotten = forget_leases(files, &runs, run_id);
     drop(held);
-    let lock = lock_file(&work_path(root, RUNS), run_id);
-    remove_lock(files, &lock).map_err(|error| RunError::scratch(root, &lock, &error))
+    remove_lock(files, &lock)
+        .and(forgotten)
+        .map_err(|error| RunError::scratch(&lock, &error))
 }
 
 /// Deletes the lock file `lock`, which another run may have deleted already.
@@ -130,12 +177,8 @@ fn remove_lock(files: &dyn FileSystem, lock: &Path) -> Result<(), PortError> {
 }
 
 /// Deletes the scratch directory `scratch`, if it is still there.
-pub(crate) fn remove_scratch(
-    files: &dyn FileSystem,
-    root: &Path,
-    scratch: &Path,
-) -> Result<(), RunError> {
-    let failed = |error: PortError| RunError::scratch(root, scratch, &error);
+pub(crate) fn remove_scratch(files: &dyn FileSystem, scratch: &Path) -> Result<(), RunError> {
+    let failed = |error: PortError| RunError::scratch(scratch, &error);
     if files.exists(scratch).map_err(failed)? {
         files.remove_dir_all(scratch).map_err(failed)?;
     }
@@ -156,20 +199,20 @@ pub(crate) fn remove_entry(files: &dyn FileSystem, entry: &Path) -> Result<(), P
 /// `rollback`: it is alive while it holds it (MG-REQ-0503.3, MG-REQ-0734.1).
 pub struct RunLock<'a> {
     files: &'a dyn FileSystem,
-    root: PathBuf,
+    work: PathBuf,
     run_id: String,
     held: Option<FileLock>,
 }
 
 impl<'a> RunLock<'a> {
-    /// Takes the lock of the run `run_id` of the project at `root`.
+    /// Takes the lock of the run `run_id` of the work folder `work`.
     ///
     /// # Errors
     ///
     /// Fails with [`RunError::Scratch`] when the lock cannot be created or another holds it.
-    pub fn take(files: &'a dyn FileSystem, root: &Path, run_id: &str) -> Result<Self, RunError> {
-        let runs = work_path(root, RUNS);
-        let failed = |path: &Path, error: PortError| RunError::scratch(root, path, &error);
+    pub fn take(files: &'a dyn FileSystem, work: &Path, run_id: &str) -> Result<Self, RunError> {
+        let runs = work.join(RUNS);
+        let failed = |path: &Path, error: PortError| RunError::scratch(path, &error);
         files
             .create_dir_all(&runs)
             .map_err(|error| failed(&runs, error))?;
@@ -180,7 +223,7 @@ impl<'a> RunLock<'a> {
             .ok_or_else(|| failed(&own, PortError::Failed(message!("cycle-already-running"))))?;
         Ok(Self {
             files,
-            root: root.to_path_buf(),
+            work: work.to_path_buf(),
             run_id: run_id.to_owned(),
             held: Some(held),
         })
@@ -191,7 +234,7 @@ impl<'a> RunLock<'a> {
     #[must_use]
     pub fn hand_over(mut self) -> super::WorkZone {
         super::WorkZone {
-            root: self.root.clone(),
+            work: self.work.clone(),
             scratch: None,
             run_id: self.run_id.clone(),
             lock: self.held.take(),
@@ -205,7 +248,7 @@ impl<'a> RunLock<'a> {
     /// Fails with [`RunError::Scratch`] when the file cannot be deleted.
     pub fn release(mut self) -> Result<(), RunError> {
         self.held.take().map_or(Ok(()), |held| {
-            release(self.files, &self.root, &self.run_id, held)
+            release(self.files, &self.work, &self.run_id, held)
         })
     }
 }
@@ -214,7 +257,7 @@ impl Drop for RunLock<'_> {
     fn drop(&mut self) {
         if let Some(held) = self.held.take() {
             // Nobody is left to report to: a lock file left behind belongs to no live run.
-            drop(release(self.files, &self.root, &self.run_id, held));
+            drop(release(self.files, &self.work, &self.run_id, held));
         }
     }
 }
@@ -223,42 +266,72 @@ impl Drop for RunLock<'_> {
 mod tests {
     use std::path::Path;
 
-    use mergus_ports::FileSystem;
-    use mergus_sim::SimFileSystem;
+    use mergus_ports::{FileSystem, Timestamp};
+    use mergus_sim::{ClockFaults, SimClock, SimFileSystem};
 
-    use super::open_scratch;
+    use super::{RunLock, open_scratch, runs_ended};
     use crate::RunError;
 
     #[test]
     fn a_run_id_is_one_plain_component() {
         let files = SimFileSystem::new();
-        let root = Path::new("/p");
+        let work = Path::new("/p/work");
         for bad in ["", ".", "..", "../x", "a/b", "/abs"] {
             assert_eq!(
-                open_scratch(&files, root, bad).map(|(scratch, _)| scratch),
+                open_scratch(&files, work, bad).map(|(scratch, _)| scratch),
                 Err(RunError::RunId(bad.to_owned())),
                 "{bad}"
             );
         }
-        let (scratch, _held) = open_scratch(&files, root, "0193a").unwrap();
-        let expected = root.join(".mergus").join("work").join("runs").join("0193a");
+        let (scratch, _held) = open_scratch(&files, work, "0193a").unwrap();
+        let expected = work.join("runs").join("0193a");
         assert_eq!(scratch, expected);
     }
 
     #[test]
     fn mg_req_0503_an_unusable_scratch_directory_is_mg_0508() {
         let files = SimFileSystem::new();
-        let root = Path::new("/p");
-        let work = root.join(".mergus").join("work");
-        files.create_dir_all(&work).unwrap();
+        let work = Path::new("/p/work");
+        files.create_dir_all(work).unwrap();
         files.write(&work.join("runs"), b"a file").unwrap();
-        let Err(failed) = open_scratch(&files, root, "0193a") else {
+        let Err(failed) = open_scratch(&files, work, "0193a") else {
             panic!("the scratch directory opened");
         };
         assert_eq!(failed.code(), Some("MG-0508"));
-        assert!(
-            failed.to_string().contains("`.mergus/work/runs`"),
-            "{failed}"
-        );
+        assert!(failed.to_string().contains("runs`"), "{failed}");
+    }
+
+    /// MG-REQ-0503.3: on a computer where no run ever was, none is alive.
+    #[test]
+    fn mg_req_0503_3_a_folder_without_runs_has_none_alive() {
+        let files = SimFileSystem::new();
+        let clock = SimClock::new(1, Timestamp::from_unix_nanos(0), ClockFaults::default());
+        let work = Path::new("/p/work");
+        assert_eq!(runs_ended(&files, &clock, work), Ok(true));
+    }
+
+    /// MG-REQ-0503: a lock that cannot be deleted is told by the command that releases it.
+    #[test]
+    fn mg_req_0503_a_lock_that_stays_is_told() {
+        let files = SimFileSystem::new();
+        let work = Path::new("/p/work");
+        let held = RunLock::take(&files, work, "0193a").unwrap();
+        held.release().unwrap();
+        let lock = work.join("runs/0193a.lock");
+        assert!(!files.exists(&lock).unwrap());
+
+        let held = RunLock::take(&files, work, "0193a").unwrap();
+        files.remove_file(&lock).unwrap();
+        files.create_dir_all(&lock).unwrap();
+        let failed = held.release().unwrap_err();
+        assert_eq!(failed.code(), Some("MG-0508"));
+        // The finalizer that it was handed to says so too.
+        files.remove_dir_all(&lock).unwrap();
+        let held = RunLock::take(&files, work, "0193a").unwrap();
+        files.remove_file(&lock).unwrap();
+        files.create_dir_all(&lock).unwrap();
+        let failed = held.hand_over().finish(&files);
+        let codes: Vec<_> = failed.iter().map(RunError::code).collect();
+        assert_eq!(codes, [Some("MG-0508")]);
     }
 }

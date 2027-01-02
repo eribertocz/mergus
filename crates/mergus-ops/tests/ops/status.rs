@@ -10,7 +10,7 @@ use common::{FILES, NOW, database, reopen, settings, temp_root};
 use mergus_contracts::generated::mergus_manifest_v1::{
     HealthStatus, MergusManifest, QualityStatus, Table,
 };
-use mergus_ops::{Checked, OpsStore, breach_reason, publication_health, status};
+use mergus_ops::{Checked, MissingTable, OpsStore, breach_reason, publication_health, status};
 use mergus_ports::{FileSystem, SqlValue, Timestamp, sql};
 use serde_json::{Value, json};
 
@@ -67,7 +67,7 @@ fn manifest(tables: Vec<Value>) -> MergusManifest {
 }
 
 #[cfg(test)]
-/// Inserts the `ops.runs` row of `run` in `environment`, started at `started_at`.
+/// Inserts the `runs` row of `run` in `environment`, started at `started_at`.
 fn run(store: &mut OpsStore, run: &str, environment: &str, started_at: &str, status: &str) {
     let params = [
         SqlValue::Text(run.to_owned()),
@@ -78,8 +78,9 @@ fn run(store: &mut OpsStore, run: &str, environment: &str, started_at: &str, sta
     store
         .execute(
             &sql!(
-                "INSERT INTO runs (run_id, command, environment, started_at, status) \
-             VALUES (?, 'run', ?, CAST(? AS TIMESTAMP), ?)"
+                "INSERT INTO {into} (run_id, command, environment, started_at, status) \
+             VALUES (?, 'run', ?, CAST(? AS TIMESTAMP), ?)",
+                into = common::table("runs")
             ),
             &params,
         )
@@ -87,7 +88,7 @@ fn run(store: &mut OpsStore, run: &str, environment: &str, started_at: &str, sta
 }
 
 #[cfg(test)]
-/// Inserts the `ops.steps` row of `run` for `model`, started at `started_at`.
+/// Inserts the `steps` row of `run` for `model`, started at `started_at`.
 fn step(store: &mut OpsStore, run: &str, model: &str, started_at: &str, status: &str) {
     let params = [
         SqlValue::Text(run.to_owned()),
@@ -99,8 +100,9 @@ fn step(store: &mut OpsStore, run: &str, model: &str, started_at: &str, status: 
     store
         .execute(
             &sql!(
-                "INSERT INTO steps (run_id, step_id, model, engine, status, started_at) \
-             VALUES (?, ?, ?, 'duckdb', ?, CAST(? AS TIMESTAMP))"
+                "INSERT INTO {into} (run_id, step_id, model, engine, status, started_at) \
+             VALUES (?, ?, ?, 'duckdb', ?, CAST(? AS TIMESTAMP))",
+                into = common::table("steps")
             ),
             &params,
         )
@@ -126,14 +128,14 @@ const RUNS: [Run; 5] = [
         "prod",
         "2026-11-22T09:00:00Z",
         "failed",
-        &[("shops", "09:00:01", "failed")],
+        &[("gold.sales.shops", "09:00:01", "failed")],
     ),
     (
         PUBLISHER,
         "prod",
         "2026-11-22T10:00:00Z",
         "succeeded",
-        &[("shops", "10:00:01", "succeeded")],
+        &[("gold.sales.shops", "10:00:01", "succeeded")],
     ),
     (
         FAILED,
@@ -141,8 +143,8 @@ const RUNS: [Run; 5] = [
         "2026-11-22T11:00:00Z",
         "failed",
         &[
-            ("orders", "11:00:01", "failed"),
-            ("revenue", "11:00:02", "failed"),
+            ("gold.sales.orders", "11:00:01", "failed"),
+            ("gold.sales.revenue", "11:00:02", "failed"),
         ],
     ),
     (
@@ -150,14 +152,14 @@ const RUNS: [Run; 5] = [
         "prod",
         "2026-11-22T12:00:00Z",
         "succeeded",
-        &[("revenue", "12:00:01", "succeeded")],
+        &[("gold.sales.revenue", "12:00:01", "succeeded")],
     ),
     (
         ELSEWHERE,
         "staging",
         "2026-11-22T13:00:00Z",
         "failed",
-        &[("shops", "13:00:01", "failed")],
+        &[("gold.sales.shops", "13:00:01", "failed")],
     ),
 ];
 
@@ -178,12 +180,8 @@ fn history(root: &Path) {
         }
     }
     drop(store);
-    let settings = settings(root);
-    FILES.create_dir_all(&settings.reports()).unwrap();
     let report = json!({"run_id": FAILED, "error_code": "MG-0701"});
-    FILES
-        .write(&settings.report(FAILED), report.to_string().as_bytes())
-        .unwrap();
+    common::keep_report(root, FAILED, &report);
 }
 
 #[cfg(test)]
@@ -236,10 +234,6 @@ fn mg_req_1121_status_combines_three_signals() {
             1,
         ),
     ]);
-    let models: BTreeMap<String, String> = ["orders", "revenue", "shops", "stock"]
-        .into_iter()
-        .map(|model| (format!("gold.sales.{model}"), model.to_owned()))
-        .collect();
     // The caller judged `stock` and `orders` in breach (MG-REQ-0732.1).
     let breaches: BTreeMap<String, String> = [
         ("gold.sales.orders", "2026-11-21T00:00:00.000Z", "6h"),
@@ -250,11 +244,12 @@ fn mg_req_1121_status_combines_three_signals() {
     .collect();
     let checked = Checked {
         manifest: &manifest,
-        models: &models,
         breaches: &breaches,
         now: Timestamp::from_unix_nanos(NOW),
+        raw_completed_at: None,
+        missing: &[],
     };
-    let document = status(&database(&root), &FILES, &settings(&root), &checked).unwrap();
+    let document = status(&database(), &FILES, &settings(&root), &checked).unwrap();
     assert_eq!(document.value(), &expected());
 }
 
@@ -265,16 +260,52 @@ fn mg_req_1121_status_without_ops_database_changes_nothing() {
     let manifest = manifest(vec![table("gold.sales.shops", None, None, 0)]);
     let checked = Checked {
         manifest: &manifest,
-        models: &BTreeMap::new(),
         breaches: &BTreeMap::new(),
         now: Timestamp::from_unix_nanos(NOW),
+        raw_completed_at: None,
+        missing: &[],
     };
-    let document = status(&database(&root), &FILES, &settings, &checked).unwrap();
+    let document = status(&database(), &FILES, &settings, &checked).unwrap();
     assert_eq!(
         document.value()["tables"],
         json!([{"name": "gold.sales.shops", "state": "healthy", "reasons": []}])
     );
-    assert!(!FILES.exists(&settings.database()).unwrap());
+    assert!(!FILES.exists(common::file(&settings)).unwrap());
+    assert_eq!(document.value().get("missing_tables"), None);
+    assert_eq!(document.value().get("raw_completed_at"), None);
+}
+
+/// The tables that raw lacks are told, with the date of the raw that the tables come from.
+#[test]
+fn mg_req_0754_3_the_status_has_the_tables_that_raw_lacks() {
+    let settings = settings(&temp_root("status-missing"));
+    let manifest = manifest(vec![table("gold.sales.shops", None, None, 0)]);
+    let missing = |table: &str, code: Option<&str>| MissingTable {
+        table: table.to_owned(),
+        failing_since: Timestamp::from_unix_nanos(0),
+        code: code.map(str::to_owned),
+    };
+    let checked = Checked {
+        manifest: &manifest,
+        breaches: &BTreeMap::new(),
+        now: Timestamp::from_unix_nanos(NOW),
+        raw_completed_at: Some(Timestamp::from_unix_nanos(1_000_000)),
+        missing: &[
+            missing("raw.rates", Some("MG-0408")),
+            missing("raw.stock", None),
+        ],
+    };
+    let document = status(&database(), &FILES, &settings, &checked).unwrap();
+    let since = "1970-01-01T00:00:00.000Z";
+    assert_eq!(
+        document.value()["missing_tables"],
+        json!([
+            {"table": "raw.rates", "failing_since": since, "code": "MG-0408"},
+            {"table": "raw.stock", "failing_since": since},
+        ])
+    );
+    let completed = &document.value()["raw_completed_at"];
+    assert_eq!(completed, "1970-01-01T00:00:00.001Z");
 }
 
 #[cfg(test)]

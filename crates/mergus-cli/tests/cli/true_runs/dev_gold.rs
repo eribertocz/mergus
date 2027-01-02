@@ -3,25 +3,37 @@
 
 use std::path::{Path, PathBuf};
 
-use mergus_catalog::{CatalogStore, DocumentKind, Pending, pinned_tables};
+use mergus_catalog::{CatalogStore, DocumentKind, check_catalogs};
 use mergus_contracts::generated::mergus_manifest_v1::{MergusManifest, Table};
 use mergus_ports::real::RealFileSystem;
 use mergus_ports::{FileSystem, quote_integer, sql};
+use mergus_sim::WrittenModel;
 use serde_json::Value;
 
-use super::{OSSIE, diagnosed, gold_project, manifest, model, passes};
+use super::{ID, OSSIE, code_of, delete, diagnosed, gold_project, manifest, passes};
+use crate::dev_raw_run::own;
 use crate::new_rows_run::{actions, can_publish};
-use crate::support::{mergus, write};
+use crate::support::{declare, mergus, write};
 
 const DEV: &[&str] = &["run", "--json", "--env", "dev-ana"];
 const PROD: &[&str] = &["run", "--json"];
 
-const TESTS: &str =
-    "[a]\nchecks = { not_null = [\"id\"] }\npartition_by = \"date_trunc('day', at)\"\n";
-
-/// The rows of `a`, `id` and a period.
+/// The rows of `a`, `id` and a day.
 const ONE: &str = "SELECT 1 AS id, DATE '2026-01-01' AS at";
 const TWO: &str = "SELECT 2 AS id, DATE '2026-01-02' AS at";
+
+/// The model `a` as `sql`, and one that reads it.
+#[cfg(test)]
+fn a_and_reader(sql: &str) -> [WrittenModel; 2] {
+    let (a, columns) = (
+        "gold.sales.a",
+        ["id: {type: int32, required: true}", "at: date"],
+    );
+    [
+        WrittenModel::sql(a, &[], &columns, sql),
+        WrittenModel::sql("intermediate.reader", &[a], &ID, "SELECT id FROM a"),
+    ]
+}
 
 /// The dataset of `b`, each of whose rows names one of `a`.
 const B: &str = r#"      - name: b
@@ -43,18 +55,20 @@ const B: &str = r#"      - name: b
 /// gold is its own.
 #[cfg(test)]
 fn project(name: &str) -> PathBuf {
-    let files = [
-        ("gold/sales/a.sql", ONE),
-        ("gold/sales/b.sql", "SELECT 10 AS id, 1 AS a_id"),
-        ("gold/sales/mergus.toml", TESTS),
-        ("reader.sql", "SELECT id FROM a"),
-    ];
-    let root = gold_project(name, &files);
-    let toml = root.join("project.toml");
+    let root = gold_project(name, &a_and_reader(ONE));
+    let (columns, sql) = (["id: int32", "a_id: int32"], "SELECT 10 AS id, 1 AS a_id");
+    declare(
+        &root,
+        &[WrittenModel::sql("gold.sales.b", &[], &columns, sql)],
+    );
+    let toml = root.join("code/project.toml");
     let mut text = String::from_utf8(RealFileSystem.read(&toml).unwrap()).unwrap();
-    text.push_str("\n[environments.dev-ana]\ngold = { profile = \"local\", location = \"dev\" }\n");
+    text.push_str("\n[environments.dev-ana]\n");
     write(&toml, &text);
-    write(&root.join("ossie").join("shop.yaml"), &[OSSIE, B].concat());
+    write(
+        &root.join("code/ossie").join("shop.yaml"),
+        &[OSSIE, B].concat(),
+    );
     root
 }
 
@@ -73,24 +87,21 @@ fn orphans(events: &[Value]) -> (&str, i64) {
 /// The current manifest of `dev-ana`, whose tables a reader finds from it alone.
 #[cfg(test)]
 fn of_dev(root: &Path) -> MergusManifest {
-    let catalog = CatalogStore::local(&RealFileSystem, &root.join("dev"));
+    let catalog = CatalogStore::local(&RealFileSystem, &own(root).join("published"));
     let id = catalog.latest("dev-ana").unwrap().expect("a manifest");
     let found: MergusManifest =
         serde_json::from_slice(&catalog.read_manifest(&id).unwrap()).unwrap();
-    pinned_tables(&found).unwrap();
+    check_catalogs(&found).unwrap();
     found
 }
 
-/// The catalog document of `kind` of the current manifest of `dev-ana`.
+/// The `catalog_schema` of the current manifest of `dev-ana`.
 #[cfg(test)]
-fn document(root: &Path, kind: DocumentKind) -> Value {
-    let catalog = CatalogStore::local(&RealFileSystem, &root.join("dev"));
+fn schema(root: &Path) -> Value {
+    let catalog = CatalogStore::local(&RealFileSystem, &own(root).join("published"));
     let found = of_dev(root);
-    let id = match kind {
-        DocumentKind::State => &found.state_document_id,
-        _ => &found.schema_document_id,
-    };
-    serde_json::from_slice(&catalog.read_document(kind, id).unwrap()).unwrap()
+    let read = catalog.read_document(DocumentKind::Schema, &found.schema_document_id);
+    serde_json::from_slice(&read.unwrap()).unwrap()
 }
 
 /// The entry of `gold.sales.<name>` in `manifest`.
@@ -113,21 +124,10 @@ fn copies(root: &Path, names: &[&str]) {
     assert!(dev.catalogs.contains(&prod.catalogs[0]), "{dev:#?}");
 }
 
-/// The periods of `gold.sales.a` in the `catalog_state` of `dev-ana`.
-#[cfg(test)]
-fn periods(root: &Path) -> Vec<String> {
-    let state = document(root, DocumentKind::State);
-    let relations = state["relations"].as_array().unwrap();
-    let found = relations.iter().find(|it| it["source"] == "gold.sales.a");
-    let versions = found.unwrap()["partitions"]["versions"].as_array().unwrap();
-    let period = |it: &Value| it["period"].as_str().unwrap().to_owned();
-    versions.iter().map(period).collect()
-}
-
 /// The columns of `gold.sales.a` in the `catalog_schema` of `dev-ana` that are never null.
 #[cfg(test)]
 fn never_null(root: &Path) -> Vec<String> {
-    let schema = document(root, DocumentKind::Schema);
+    let schema = schema(root);
     let relations = schema["relations"].as_array().unwrap();
     let found = relations.iter().find(|it| it["source"] == "gold.sales.a");
     let columns = found.unwrap()["columns"].as_array().unwrap();
@@ -145,21 +145,27 @@ fn mg_req_1202_1_a_gold_of_its_own_publishes_the_tables_of_prod() {
     }
     let root = project("dev-gold");
     passes(&root, PROD);
+    // It shares the store, whose intermediate has its fingerprint (MG-REQ-0531.3).
     for _ in 0..2 {
         let events = passes(&root, DEV);
         assert_eq!(orphans(&events), ("passed", 0));
-        assert!(actions(&events).iter().all(|(_, action)| action == "skip"));
+        let found = actions(&events);
+        let expected = [
+            ("gold.sales.a", "skip"),
+            ("gold.sales.b", "skip"),
+            ("intermediate.reader", "skip"),
+        ];
+        let expected = expected.map(|(model, action)| (model.to_owned(), action.to_owned()));
+        assert_eq!(found, expected);
         copies(&root, &["a", "b"]);
-        assert_eq!(periods(&root), ["2026-01-01"]);
         assert_eq!(never_null(&root), ["id"]);
     }
     let before = entry(&of_dev(&root), "a").clone();
-    write(&model(&root, "gold/sales/a.sql"), TWO);
+    write(&code_of(&root, "a"), TWO);
     passes(&root, PROD);
     assert_eq!(orphans(&passes(&root, DEV)), ("failed", 1));
     copies(&root, &["a", "b"]);
     assert_ne!(entry(&of_dev(&root), "a").physical, before.physical);
-    assert_eq!(periods(&root), ["2026-01-02"]);
 }
 
 /// The model a run leaves out is the one of `prod` too, never an older copy that the snapshot of
@@ -172,29 +178,21 @@ fn mg_req_1202_1_a_copied_table_left_out_follows_prod() {
     let root = project("dev-gold-left-out");
     passes(&root, PROD);
     passes(&root, DEV);
-    write(&model(&root, "gold/sales/a.sql"), TWO);
+    write(&code_of(&root, "a"), TWO);
     passes(&root, PROD);
-    passes(&root, &[DEV, &["b"]].concat());
+    passes(&root, &[DEV, &["gold.sales.b"]].concat());
     copies(&root, &["a", "b"]);
-    assert_eq!(periods(&root), ["2026-01-02"]);
 
     // `prod` no longer has the model that a run of `dev-ana` leaves out.
-    let options = model(&root, "gold/sales/mergus.toml");
-    RealFileSystem
-        .remove_file(&model(&root, "gold/sales/a.sql"))
-        .unwrap();
-    RealFileSystem
-        .remove_file(&model(&root, "reader.sql"))
-        .unwrap();
-    write(&options, "");
+    delete(&root, "a");
+    delete(&root, "reader");
     write(
-        &root.join("ossie").join("shop.yaml"),
+        &root.join("code/ossie").join("shop.yaml"),
         &OSSIE.replace("sales.a", "sales.b"),
     );
     passes(&root, PROD);
-    write(&options, TESTS);
-    write(&model(&root, "gold/sales/a.sql"), TWO);
-    passes(&root, &[DEV, &["b"]].concat());
+    declare(&root, &a_and_reader(TWO));
+    passes(&root, &[DEV, &["gold.sales.b"]].concat());
     copies(&root, &["b"]);
     assert_eq!(of_dev(&root).tables.len(), 1);
 }
@@ -206,12 +204,11 @@ fn mg_req_1202_1_an_encrypted_gold_of_prod_is_read() {
         return;
     }
     let root = project("dev-gold-encrypted");
-    let toml = root.join("project.toml");
+    let toml = root.join("code/project.toml");
     let text = String::from_utf8(RealFileSystem.read(&toml).unwrap()).unwrap();
-    let gold = "location = \"gold\"\n";
     write(
         &toml,
-        &text.replacen(gold, &[gold, "encrypted = true\n"].concat(), 1),
+        &[&text, "\n[warehouse]\nencrypted = true\n"].concat(),
     );
     passes(&root, PROD);
     assert!(manifest(&root).tables.iter().all(|table| table.encrypted));
@@ -233,7 +230,7 @@ fn mg_req_0234_3_an_own_table_is_checked_against_a_copied_one() {
             "SELECT 11 AS id, {parent} AS a_id",
             parent = quote_integer(parent)
         );
-        write(&model(&root, "gold/sales/b.sql"), child.as_str());
+        write(&code_of(&root, "b"), child.as_str());
         // The run that computes `b` publishes nothing yet (`MG-1205`); the next one, its result.
         let events = passes(&root, DEV);
         assert!(
@@ -260,30 +257,22 @@ fn mg_req_1202_1_an_older_copy_becomes_its_own_table() {
     let root = project("dev-gold-older");
     passes(&root, PROD);
     passes(&root, DEV);
-    write(&model(&root, "gold/sales/a.sql"), TWO);
+    write(&code_of(&root, "a"), TWO);
     passes(&root, PROD);
-    write(&model(&root, "gold/sales/a.sql"), ONE);
-    // A run that failed after it wrote the table left its record: the gold of `dev-ana` holds no
-    // version of it to restore (MG-REQ-0902.3).
-    let older = entry(&of_dev(&root), "a").physical.clone();
-    let failed = Pending::new(&"a".repeat(32), None, [older]);
-    let catalog = CatalogStore::local(&RealFileSystem, &root.join("dev"));
-    catalog.write_pending("dev-ana", &failed).unwrap();
+    write(&code_of(&root, "a"), ONE);
     for _ in 0..2 {
         let events = passes(&root, DEV);
-        assert!(actions(&events).iter().all(|(_, action)| action == "skip"));
         copies(&root, &["b"]);
         let dev = of_dev(&root);
         assert_ne!(entry(&dev, "a").location, entry(&dev, "b").location);
         assert_eq!(dev.catalogs.len(), 2);
-        assert_eq!(periods(&root), ["2026-01-01"]);
         assert_eq!(never_null(&root), ["id"]);
         // `a` of `dev-ana` with `b` of `prod`.
         assert_eq!(orphans(&events), ("passed", 0));
     }
     // A run that leaves one of the two out keeps where it is.
     let own = entry(&of_dev(&root), "a").clone();
-    for selected in ["a", "b"] {
+    for selected in ["gold.sales.a", "gold.sales.b"] {
         passes(&root, &[DEV, &[selected]].concat());
         copies(&root, &["b"]);
         let left = entry(&of_dev(&root), "a").clone();
@@ -293,7 +282,7 @@ fn mg_req_1202_1_an_older_copy_becomes_its_own_table() {
         );
     }
     // It goes back to the table of `prod`.
-    write(&model(&root, "gold/sales/a.sql"), TWO);
+    write(&code_of(&root, "a"), TWO);
     passes(&root, DEV);
     copies(&root, &["a", "b"]);
 }
@@ -306,10 +295,7 @@ fn mg_req_1203_3_a_prod_gold_that_cannot_be_read_stops_the_run() {
     }
     let root = project("dev-gold-unreadable");
     passes(&root, PROD);
-    let gold = root.join("gold");
-    let files = RealFileSystem.list_dir(&gold).unwrap();
-    let lake = files.iter().find(|path| RealFileSystem.read(path).is_ok());
-    write(lake.unwrap(), "not a catalog");
+    write(&root.join("warehouse/catalog.sqlite"), "not a catalog");
     let (events, code, _) = mergus(&root, DEV);
     assert_eq!(code, Some(3), "{events:#?}");
     assert_eq!(diagnosed(&events, "error")[0].0, "MG-1203", "{events:#?}");

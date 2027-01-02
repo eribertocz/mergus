@@ -1,11 +1,10 @@
 //! MG-REQ-1031: PII decisions are applied during extraction, from the first load, so that
 //! blocked and pseudonymized values never reach raw. The source is a real DuckDB in memory,
-//! and raw and ops are storage adapters in memory.
+//! and the store is a storage adapter in memory.
 
 use crate::raw::memory;
 
 use std::num::NonZeroU32;
-use std::sync::atomic::AtomicUsize;
 use std::sync::{Arc, Mutex};
 
 use arrow::array::{Array, AsArray, RecordBatch};
@@ -25,6 +24,8 @@ use mergus_source::{AttachedSource, DatabaseEngine, EngineIdentity, declared_tab
 use serde_json::{Value, json};
 
 use memory::Memory;
+
+use crate::work::{Dies, Work};
 
 /// A key of 32 bytes.
 pub const KEY: &str = "0123456789abcdef0123456789abcdef";
@@ -52,8 +53,12 @@ impl DatabaseConnection for Recording {
     fn append_arrow(&mut self, table: &str, batch: &RecordBatch) -> Result<(), PortError> {
         self.inner.append_arrow(table, batch)
     }
-    fn attach_ducklake(&mut self, catalog: &DuckLakeCatalog) -> Result<(), PortError> {
-        self.inner.attach_ducklake(catalog)
+    fn attach_ducklake(
+        &mut self,
+        catalog: &DuckLakeCatalog,
+        access: &mergus_ports::DuckLakeAccess,
+    ) -> Result<(), PortError> {
+        self.inner.attach_ducklake(catalog, access)
     }
     fn load_extension(&mut self, extension: Extension) -> Result<(), PortError> {
         self.inner.load_extension(extension)
@@ -75,7 +80,7 @@ pub fn source(pii: Value) -> Source {
     Source {
         name: "erp".to_owned(),
         file: ConfigFile {
-            path: "sources/erp.toml".to_owned(),
+            path: "code/sources/erp.toml".to_owned(),
             canonical: value.to_string(),
             value,
         },
@@ -122,14 +127,14 @@ fn attached(changes: &[&str]) -> (AttachedSource, Arc<Mutex<Vec<String>>>) {
 /// Raw and ops in memory, kept across loads.
 #[derive(Default)]
 pub struct World {
-    pub raw: Memory,
-    ops: Memory,
+    pub store: Memory,
+    pub work: Work,
 }
 
 #[cfg(test)]
 impl World {
     /// Loads `customers` of `source` with `key`, from the source after `changes`, by chunks of
-    /// `chunk` rows when given; the process crashes after `crash` commits of raw when given.
+    /// `chunk` rows when given; the process dies after `crash` parts when given.
     pub fn load(
         &mut self,
         source: &Source,
@@ -140,7 +145,7 @@ impl World {
         let (mut attached, sent) = attached(changes);
         let table = declared_tables(source).remove(0);
         // Each load an hour after the one before.
-        let hours = i128::try_from(self.ops.commits()).unwrap();
+        let hours = i128::try_from(self.store.commits()).unwrap();
         let at = Timestamp::from_unix_nanos(hours * 3_600_000_000_000);
         let clock = SimClock::new(7, at, ClockFaults::default());
         let random = SimRandom::new(7);
@@ -149,28 +154,27 @@ impl World {
             source,
             table: &table,
             chunk_rows: chunk.and_then(NonZeroU32::new),
-            raw_version: version(self.raw.commits()),
-            ops_version: version(self.ops.commits()),
+            version: version(self.store.commits()),
             pii_key: key,
         };
-        self.raw.crash = crash.map(|left| Arc::new(AtomicUsize::new(left)));
+        self.store.crash = self.work.start(crash.map(Dies::AfterParts));
         let mut stores = Stores {
-            raw: &mut self.raw,
-            ops: &mut self.ops,
+            store: &mut self.store,
             clock: &clock,
             random: &random,
             cancel: None,
             witness: None,
+            parts: self.work.parts(),
         };
         let outcome = load_table(&mut stores, &mut attached, &load);
-        self.raw.crash = None;
+        self.store.crash = None;
         let sent = sent.lock().unwrap().clone();
         (outcome, sent)
     }
 
     /// The current rows of `customers` in raw.
     pub fn current(&self) -> RecordBatch {
-        self.raw.latest("erp__customers")
+        self.store.latest("raw.customers")
     }
 }
 
@@ -216,7 +220,7 @@ fn mg_req_1031_pii_applied_before_raw() {
     let mut world = World::default();
     let (outcome, sent) = world.load(&decided(), Some(&key), &[], (None, None));
     outcome.unwrap();
-    decisions_reach_raw(&key, &world.raw, &sent);
+    decisions_reach_raw(&key, &world.store, &sent);
     same_pseudonyms_in_every_load(&key, &world.current());
     missing_column_stops_the_table(&key);
     column_of_the_last_load_gone(&key);
@@ -230,7 +234,7 @@ fn decisions_reach_raw(key: &PiiKey, raw: &Memory, sent: &[String]) {
     // MG-REQ-1031.3: a blocked column never leaves the source and is absent from raw.
     assert!(sent.iter().all(|sql| !sql.contains("phone")), "{sent:?}");
     let pseudonym = |form, value| key.pseudonym(form, Some(value));
-    for table in ["erp__customers", "erp__customers__changes"] {
+    for table in ["raw.customers", "raw.customers__changes"] {
         let rows = raw.latest(table);
         assert!(rows.column_by_name("phone").is_none(), "{table}");
         // MG-REQ-1033.2: the short form hashes the value exactly as cast; `digits` and
@@ -283,7 +287,7 @@ fn same_pseudonyms_in_every_load(key: &PiiKey, expected: &RecordBatch) {
         .load(&source, Some(key), &changed, (None, None))
         .0
         .unwrap();
-    let history = world.raw.latest("erp__customers__changes");
+    let history = world.store.latest("raw.customers__changes");
     assert_eq!(history.num_rows(), 4);
     for name in names {
         assert_eq!(
@@ -337,7 +341,7 @@ fn missing_column_stops_the_table(key: &PiiKey) {
         message.contains("customers") && message.contains("mobile"),
         "{message}"
     );
-    assert_eq!(world.raw.commits(), 0);
+    assert_eq!(world.store.failed_loads(), ["MG-1005"]);
 }
 
 #[cfg(test)]
@@ -365,5 +369,6 @@ fn no_key_reads_nothing() {
     let (outcome, sent) = world.load(&decided(), None, &[], (None, None));
     assert_eq!(outcome.unwrap_err().code(), Some("MG-1003"));
     assert!(sent.is_empty(), "{sent:?}");
-    assert_eq!(world.raw.commits(), 0);
+    // The mark of the load that failed, and no row.
+    assert_eq!(world.store.commits(), 1);
 }

@@ -1,4 +1,4 @@
-//! MG-REQ-0733: `[schedule]` and `[[triggers]]` of `project.toml`, and when a `cron` fires.
+//! MG-REQ-0733: `[schedule]` and `[[triggers]]` of `code/project.toml`, and when a `cron` fires.
 
 use std::path::Path;
 use std::time::Duration;
@@ -8,7 +8,7 @@ use mergus_ports::FileSystem;
 use mergus_project::{Configuration, Cron, LayoutError, TriggerKind, read_configuration};
 use mergus_sim::SimFileSystem;
 
-const ROOT: &str = "/project";
+pub const ROOT: &str = "/project";
 
 const SOURCES: [(&str, &str); 6] = [
     (
@@ -32,19 +32,22 @@ const SOURCES: [(&str, &str); 6] = [
 ];
 
 #[cfg(test)]
-fn read(project: &str) -> Result<Configuration, LayoutError> {
+pub fn read(project: &str) -> Result<Configuration, LayoutError> {
     let files = SimFileSystem::new();
     let root = Path::new(ROOT);
-    files.create_dir_all(&root.join("sources"))?;
-    files.write(&root.join("project.toml"), project.as_bytes())?;
+    files.create_dir_all(&root.join("code/sources"))?;
+    files.write(&root.join("code/project.toml"), project.as_bytes())?;
     for (name, text) in SOURCES {
-        files.write(&root.join(format!("sources/{name}.toml")), text.as_bytes())?;
+        files.write(
+            &root.join(format!("code/sources/{name}.toml")),
+            text.as_bytes(),
+        )?;
     }
     read_configuration(&files, root)
 }
 
 #[cfg(test)]
-/// The problems of `project`, which must be every one `MG-0712` in `project.toml`.
+/// The problems of `project`, which must be every one `MG-0712` in `code/project.toml`.
 fn problems(project: &str) -> Vec<(usize, String)> {
     let Err(LayoutError::Invalid(problems)) = read(project) else {
         panic!("accepted:\n{project}");
@@ -53,7 +56,7 @@ fn problems(project: &str) -> Vec<(usize, String)> {
         .iter()
         .map(|problem| {
             assert_eq!(problem.code(), "MG-0712", "{problem}");
-            assert_eq!(problem.path(), "project.toml", "{problem}");
+            assert_eq!(problem.path(), "code/project.toml", "{problem}");
             (
                 problem.line().unwrap_or(0),
                 problem.key().unwrap_or_default().to_owned(),
@@ -226,6 +229,21 @@ fn mg_req_0733_invalid_schedule_is_mg_0712() {
             5,
             "triggers[0].hour",
         ),
+        (
+            trigger("name = \"a\"\ncron = \"0 6 * * *\"\nload = [\"orders\", \"stock\"]"),
+            5,
+            "triggers[0].load",
+        ),
+        (
+            trigger("name = \"a\"\ncron = \"0 6 * * *\"\nload = \"orders\""),
+            5,
+            "triggers[0].load",
+        ),
+        (
+            trigger("name = \"a\"\ncron = \"0 6 * * *\"\nload = []"),
+            5,
+            "triggers[0].load",
+        ),
     ] {
         assert_eq!(
             problems(&project),
@@ -243,7 +261,7 @@ fn mg_req_0733_invalid_schedule_is_mg_0712() {
         panic!("accepted");
     };
     let message = found[0].to_string();
-    assert!(message.contains("project.toml"), "{message}");
+    assert!(message.contains("code/project.toml"), "{message}");
     assert!(message.contains("line 4"), "{message}");
     assert!(message.contains("did you mean `orders`?"), "{message}");
 }
@@ -321,7 +339,7 @@ fn mg_req_0733_schedule_keys_document_themselves() {
     for (name, node) in nodes {
         assert!(node["description"].is_string(), "{name}");
         assert!(!node["examples"].as_array().unwrap().is_empty(), "{name}");
-        let has_default = !matches!(name, "name" | "cron" | "source");
+        let has_default = !matches!(name, "name" | "cron" | "source" | "load");
         assert_eq!(node.get("default").is_some(), has_default, "{name}");
     }
     assert_eq!(schedule["properties"]["time_zone"]["default"], "UTC");

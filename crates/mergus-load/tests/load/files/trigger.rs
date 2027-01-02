@@ -14,19 +14,28 @@ use crate::files::world::{World, source};
 #[cfg(test)]
 fn check(world: &World, previous: &[mergus_load::ListedFile]) -> SourceCheck {
     let orders = source(json!({ "path": "*.csv", "format": "csv", "key": "id" }));
+    check_of(world, &orders, previous)
+}
+
+#[cfg(test)]
+fn check_of(
+    world: &World,
+    orders: &mergus_project::Source,
+    previous: &[mergus_load::ListedFile],
+) -> SourceCheck {
     let version =
-        (world.ops.commits() > 0).then(|| VersionRef::new(world.ops.commits().to_string()));
-    let registry = TriggerRegistry {
-        ops: &world.ops,
-        version: version.as_ref(),
-    };
+        (world.store.commits() > 0).then(|| VersionRef::new(world.store.commits().to_string()));
+    let registry = version.as_ref().map(|version| TriggerRegistry {
+        store: &world.store,
+        version,
+    });
     let mut attach =
         |_: &mergus_project::Source| Err(mergus_contracts::Text::verbatim("not a database"));
     check_source_in(
-        &registry,
+        registry.as_ref(),
         &RealFileSystem,
         &world.root,
-        &orders,
+        orders,
         previous,
         &mut attach,
     )
@@ -59,4 +68,41 @@ fn mg_req_0733_triggers_validated_and_fired() {
     // A location that cannot be listed fails the check, which fires nothing.
     RealFileSystem.remove_dir_all(&world.location()).unwrap();
     assert!(matches!(check(&world, &[]), SourceCheck::Failed(_)));
+}
+
+/// A source that no run loaded fires whatever was listed before. One read directly is never
+/// loaded, so only its files tell.
+#[test]
+fn mg_req_0733_4_a_source_that_was_never_loaded_fires_unless_it_is_read_directly() {
+    let mut world = World::new("trigger-never");
+    world.write("a.csv", b"id,amount\n1,10\n");
+    let table = json!({ "path": "*.csv", "format": "csv", "key": "id" });
+    world.load(&source(table.clone())).unwrap();
+    let mut never = source(table);
+    never.name = "never".to_owned();
+    let SourceCheck::Fired(listing) = check_of(&world, &never, &[]) else {
+        panic!("a source that was never loaded did not fire");
+    };
+    assert_eq!(listing.len(), 1);
+    assert!(matches!(
+        check_of(&world, &never, &listing),
+        SourceCheck::Fired(_)
+    ));
+    never.file.value["raw"] = json!(false);
+    assert!(matches!(
+        check_of(&world, &never, &[]),
+        SourceCheck::Fired(_)
+    ));
+    assert_eq!(check_of(&world, &never, &listing), SourceCheck::Quiet);
+    // The same for a database, which answers nothing here: only the one read directly is asked.
+    never.file.value = json!({ "kind": "duckdb", "tables": { "orders": { "key": "id" } } });
+    assert!(matches!(
+        check_of(&world, &never, &[]),
+        SourceCheck::Fired(_)
+    ));
+    never.file.value["raw"] = json!(false);
+    assert!(matches!(
+        check_of(&world, &never, &[]),
+        SourceCheck::Failed(_)
+    ));
 }

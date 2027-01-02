@@ -7,15 +7,16 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 mod directory;
+mod disk;
 mod entry;
 mod failure;
 mod lock;
 mod private;
 
 use crate::file_system::SeekRead;
-use crate::{Entry, FileLock, FileSystem, Operation, PortError, message};
+use crate::{Disk, Entry, FileLock, FileSystem, Operation, PortError, message};
 use directory::sync_directory;
-use failure::{at, place, shown};
+use failure::{at, place, settled, shown};
 
 /// The number of temporary files [`FileSystem::write_new`] has named in this process, so
 /// that two writers never share one.
@@ -27,7 +28,7 @@ pub struct RealFileSystem;
 
 impl FileSystem for RealFileSystem {
     fn read(&self, path: &Path) -> Result<Vec<u8>, PortError> {
-        fs::read(path).map_err(at(Operation::Read, path))
+        settled(|| fs::read(path)).map_err(at(Operation::Read, path))
     }
 
     fn open(&self, path: &Path) -> Result<Box<dyn SeekRead>, PortError> {
@@ -117,9 +118,9 @@ impl FileSystem for RealFileSystem {
     fn rename(&self, from: &Path, to: &Path) -> Result<(), PortError> {
         let failed = at(Operation::Rename, from);
         // Windows flushes only a file opened for writing; nothing is written or truncated.
-        let source = fs::OpenOptions::new().read(true).write(true).open(from);
+        let source = settled(|| fs::OpenOptions::new().read(true).write(true).open(from));
         source.and_then(|file| file.sync_all()).map_err(&failed)?;
-        fs::rename(from, to).map_err(failed)?;
+        settled(|| fs::rename(from, to)).map_err(failed)?;
         sync_directory(to)
     }
 
@@ -145,7 +146,9 @@ impl FileSystem for RealFileSystem {
         for entry in fs::read_dir(path).map_err(&error)? {
             entries.push(entry.map_err(&error)?.path());
         }
-        entries.sort();
+        // They differ only in their last component: comparing them whole, as text, is the same
+        // order and much less work.
+        entries.sort_by(|one, other| one.as_os_str().cmp(other.as_os_str()));
         Ok(entries)
     }
 
@@ -155,6 +158,10 @@ impl FileSystem for RealFileSystem {
 
     fn canonicalize(&self, path: &Path) -> Result<PathBuf, PortError> {
         fs::canonicalize(path).map_err(at(Operation::Resolve, path))
+    }
+
+    fn disk(&self, path: &Path) -> Disk {
+        disk::of(path)
     }
 
     fn entry(&self, path: &Path) -> Result<Entry, PortError> {
@@ -214,7 +221,7 @@ fn rename_new(temporary: &Path, path: &Path) -> Result<(), PortError> {
     if path.try_exists().map_err(&failed)? {
         return Err(PortError::Conflict(shown(path)));
     }
-    fs::rename(temporary, path).map_err(failed)
+    settled(|| fs::rename(temporary, path)).map_err(failed)
 }
 
 /// Creates `path` with `contents`, whole and only once: see [`RealFileSystem::write_new`]. `ready`

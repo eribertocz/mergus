@@ -87,6 +87,8 @@ fn ducklake_round_trip_keeps_uncommitted_rows_and_live_versions() {
         alias: "lake".to_owned(),
         metadata: dir.join("metadata.ducklake").display().to_string(),
         data_path: dir.join("data").display().to_string(),
+        encrypted: false,
+        writer: None,
     };
     let Some(mut adapter) = open(&catalog) else {
         return;
@@ -131,6 +133,8 @@ fn mg_req_0718_file_bytes_are_the_sizes_of_the_files_on_disk() {
         alias: "lake".to_owned(),
         metadata: dir.join("metadata.ducklake").display().to_string(),
         data_path: dir.join("data").display().to_string(),
+        encrypted: false,
+        writer: None,
     };
     let Some(mut adapter) = open(&catalog) else {
         return;
@@ -162,7 +166,9 @@ fn session(catalog: &DuckLakeCatalog) -> Box<dyn DatabaseConnection> {
     let mut session = RealDatabase::new(&cache_dir)
         .connect(&DatabaseLocation::InMemory)
         .unwrap();
-    session.attach_ducklake(catalog).unwrap();
+    session
+        .attach_ducklake(catalog, &mergus_ports::DuckLakeAccess::default())
+        .unwrap();
     session
 }
 
@@ -173,6 +179,8 @@ fn mg_req_0718_delete_files_count_in_bytes_scanned() {
         alias: "lake".to_owned(),
         metadata: dir.join("metadata.ducklake").display().to_string(),
         data_path: dir.join("data").display().to_string(),
+        encrypted: false,
+        writer: None,
     };
     let Some(mut adapter) = open(&catalog) else {
         return;
@@ -189,7 +197,7 @@ fn mg_req_0718_delete_files_count_in_bytes_scanned() {
         .execute(&sql!("DELETE FROM lake.orders WHERE id % 7 = 0"), &[])
         .unwrap();
     let deleted = latest_snapshot(session.as_mut(), "lake").unwrap().unwrap();
-    let bytes = file_bytes(session.as_mut(), "lake", "orders", deleted).unwrap();
+    let bytes = file_bytes(session.as_mut(), &catalog, "orders", deleted).unwrap();
     assert!(bytes > data_only, "{bytes} <= {data_only}");
     assert_eq!(bytes, bytes_under(&dir.join("data")));
 }
@@ -201,6 +209,8 @@ fn mg_req_0718_table_existence_is_read_at_the_snapshot() {
         alias: "lake".to_owned(),
         metadata: dir.join("metadata.ducklake").display().to_string(),
         data_path: dir.join("data").display().to_string(),
+        encrypted: false,
+        writer: None,
     };
     let Some(mut adapter) = open(&catalog) else {
         return;
@@ -221,9 +231,9 @@ fn mg_req_0718_table_existence_is_read_at_the_snapshot() {
     session
         .execute(&sql!("CREATE TABLE lake.customers AS SELECT 1 AS id"), &[])
         .unwrap();
-    let at_first = file_bytes(session.as_mut(), "lake", "orders", snapshot).unwrap();
+    let at_first = file_bytes(session.as_mut(), &catalog, "orders", snapshot).unwrap();
     assert_eq!(at_first, measured);
-    let later = file_bytes(session.as_mut(), "lake", "customers", snapshot).unwrap();
+    let later = file_bytes(session.as_mut(), &catalog, "customers", snapshot).unwrap();
     assert_eq!(later, 0);
 }
 
@@ -271,6 +281,8 @@ fn mg_req_0285_1_write_adds_missing_columns() {
         alias: "lake".to_owned(),
         metadata: dir.join("metadata.ducklake").display().to_string(),
         data_path: dir.join("data").display().to_string(),
+        encrypted: false,
+        writer: None,
     };
     let Some(mut adapter) = open(&catalog) else {
         return;
@@ -323,6 +335,8 @@ fn mg_req_0211_2_a_snapshot_of_its_own_is_new_and_changes_nothing() {
         alias: "lake".to_owned(),
         metadata: dir.join("metadata.ducklake").display().to_string(),
         data_path: dir.join("data").display().to_string(),
+        encrypted: false,
+        writer: None,
     };
     let Some(mut adapter) = open(&catalog) else {
         return;

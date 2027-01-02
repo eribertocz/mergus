@@ -90,7 +90,7 @@ pub fn extract_source_timed(
         let finished = clock.now();
         extraction.reads.push(TableRead {
             extraction: TableExtraction {
-                raw: table.raw(&source.name),
+                raw: table.raw(),
                 table: table.name,
                 batches: chunks.concat(),
             },

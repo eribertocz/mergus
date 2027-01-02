@@ -1,10 +1,9 @@
 //! MG-REQ-0277, MG-REQ-1102.5: ops that cannot be written change neither the exit code nor
 //! the publication, and warn `MG-1101` before `run_finished`.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use arrow::record_batch::RecordBatch;
-use mergus_ports::real::RealDatabase;
 use mergus_ports::{
     Database, DatabaseConnection, DatabaseLocation, DuckLakeCatalog, Extension, FileSystem,
     LoadedExtension, Message, PortError, ResultColumn, SqlText, SqlValue, sql,
@@ -15,11 +14,11 @@ use super::ops::{FileOps, Locked, journals, run_full};
 use super::project::ReadOnly;
 use super::publish::{lake, published, publishing};
 use super::run::orders;
-use super::{Outcome, ROOT};
+use super::{Outcome, extended, nothing_kept, worked};
+use mergus_sim::SimOperations;
 
-/// A database in memory that fails each statement that holds the text, with no kind: an ops
-/// database whose transactions cannot be committed, for `COMMIT`.
-pub(super) struct Failing(pub(super) RealDatabase, pub(super) &'static str);
+/// A database that fails each statement and each table given rows that hold the text, with no kind.
+pub(super) struct Failing(pub(super) Box<dyn Database>, pub(super) &'static str);
 
 /// A connection of [`Failing`].
 struct FailingConnection(Box<dyn DatabaseConnection>, &'static str);
@@ -60,11 +59,18 @@ impl DatabaseConnection for FailingConnection {
     }
 
     fn append_arrow(&mut self, table: &str, batch: &RecordBatch) -> Result<(), PortError> {
+        if table.contains(self.1) {
+            return Err(PortError::Failed(Message::said("No space left on device")));
+        }
         self.0.append_arrow(table, batch)
     }
 
-    fn attach_ducklake(&mut self, catalog: &DuckLakeCatalog) -> Result<(), PortError> {
-        self.0.attach_ducklake(catalog)
+    fn attach_ducklake(
+        &mut self,
+        catalog: &DuckLakeCatalog,
+        access: &mergus_ports::DuckLakeAccess,
+    ) -> Result<(), PortError> {
+        self.0.attach_ducklake(catalog, access)
     }
 
     fn load_extension(&mut self, extension: Extension) -> Result<(), PortError> {
@@ -117,7 +123,7 @@ fn mg_req_0277_ops_failure_does_not_block_publication() {
     let outcome = run_full(&files, &["run", "--json"], (&Locked, &database), 7);
     warned_before_finished(&outcome);
     // The pointer names the manifest the run published.
-    let manifest = published(&files, &gold).expect("a manifest is published");
+    let manifest = published(&files).expect("a manifest is published");
     assert_eq!(
         outcome.of("published")[0]["manifest_id"],
         manifest.manifest_id.as_str(),
@@ -129,16 +135,10 @@ fn mg_req_0277_ops_failure_does_not_block_publication() {
 #[test]
 fn mg_req_0277_failed_commit_warns_before_run_finished() {
     let files = orders();
-    let database = RealDatabase::new(Path::new("/nonexistent"));
-    let outcome = run_full(
-        &files,
-        &["run", "--json"],
-        (
-            &Failing(RealDatabase::new(Path::new("")), "COMMIT"),
-            &database,
-        ),
-        7,
-    );
+    let operations = SimOperations::in_memory(Box::new(extended()));
+    let uncommitted = Failing(Box::new(operations), "COMMIT");
+    let database = extended();
+    let outcome = run_full(&files, &["run", "--json"], (&uncommitted, &database), 7);
     warned_before_finished(&outcome);
     let message = warnings(&outcome)[0]["message"]
         .as_str()
@@ -159,32 +159,23 @@ fn mg_req_0277_failed_commit_warns_before_run_finished() {
 }
 
 #[test]
-fn mg_req_1102_unwritable_ops_directory_warns_once() {
+fn mg_req_1102_unwritable_work_folder_warns_once() {
     let files = ReadOnly {
         inner: orders(),
         changes: std::sync::Mutex::new(Vec::new()),
     };
-    let database = RealDatabase::new(Path::new("/nonexistent"));
+    let database = extended();
     let ops = FileOps::new();
     let outcome = run_full(&files, &["run", "--json"], (&ops, &database), 7);
     let found = warnings(&outcome);
     assert_eq!(found.len(), 1, "{outcome:?}");
     let message = found[0]["message"].as_str().unwrap();
-    let dir = Path::new(ROOT)
-        .join(".mergus")
-        .join("ops")
-        .display()
-        .to_string();
+    let dir = worked("journal");
     assert!(message.contains(&format!("`{dir}`")), "{message}");
     assert!(message.contains("goes on without"), "{message}");
     // The warning follows `run_started`; nothing is recorded.
     assert_eq!(outcome.events()[1]["code"], "MG-1101");
-    assert!(
-        !files
-            .inner
-            .exists(&Path::new(ROOT).join(".mergus").join("ops"))
-            .unwrap()
-    );
+    nothing_kept(&files.inner);
     assert!(
         !mergus_ports::real::RealFileSystem
             .exists(&ops.file)

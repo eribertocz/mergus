@@ -1,5 +1,5 @@
-//! The run history the monitors of a table are judged on, read from `ops.quality` and
-//! `ops.runs` (MG-REQ-0817).
+//! The run history the monitors of a table are judged on, read from `quality` and
+//! `runs` (MG-REQ-0817).
 
 use arrow::array::{Array, Int64Array};
 use mergus_ports::{Database, FileSystem, SqlText, SqlValue, sql};
@@ -42,7 +42,7 @@ pub struct MonitorHistory {
     pub since_publication: Option<i64>,
 }
 
-/// The monitor history of `model` in the ops database of `settings`, for a run started at
+/// The monitor history of `model` in operations of `settings`, for a run started at
 /// `started_at` (RFC 3339), which the ops tables do not hold yet.
 ///
 /// # Errors
@@ -56,7 +56,9 @@ pub fn monitor_history(
     model: &str,
     started_at: &str,
 ) -> Result<MonitorHistory, OpsError> {
-    let mut store = OpsStore::open(database, files, settings)?;
+    let Some(mut store) = OpsStore::read(database, files, settings)? else {
+        return Ok(MonitorHistory::default());
+    };
     let measured = |store: &mut OpsStore, test: &str| {
         let params = [
             SqlValue::Text(model.to_owned()),
@@ -87,10 +89,7 @@ fn integers(
     sql: &SqlText,
     params: &[SqlValue],
 ) -> Result<Vec<i64>, OpsError> {
-    let batches = store
-        .connection()
-        .query_arrow(sql, params)
-        .map_err(|source| store.failed(source))?;
+    let batches = store.query(sql, params)?;
     let mut values = Vec::new();
     for batch in &batches {
         if let Some(column) = batch

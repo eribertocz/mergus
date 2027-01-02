@@ -3,7 +3,7 @@
 //! `subprocess` level, with the allowlisted environment the interpreter was located with
 //! (MG-REQ-0679, MG-REQ-0688). Its inputs are read from the result files of the models before
 //! it, or, for raw, a seed or a table read in place, streamed out of a DuckDB session of their
-//! own ([`super::raw_rows`]), and its result is written under its stored names (MG-REQ-0639), a batch at a time.
+//! own ([`super::raw_rows`]), and its result is written with the declared columns, a batch at a time.
 
 use mergus_contracts::{Text, Told, text};
 use std::collections::BTreeMap;
@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use arrow::array::{Array, ArrayRef, RecordBatch, make_array};
+use arrow::compute::{CastOptions, cast_with_options};
 use arrow::datatypes::{DataType, Field, Fields, Schema, SchemaRef};
 use arrow::error::ArrowError;
 use arrow::ipc::reader::FileReader;
@@ -22,10 +23,11 @@ use mergus_engine_polars::{Input, Output, Rows, execute_model, plan_model};
 pub use mergus_engine_polars::{
     Model as PolarsModel, Parameter as PolarsParameter, Source as PolarsSource, Step as PolarsStep,
 };
-use mergus_plan::{StepFailure, stored_names};
+use mergus_plan::StepFailure;
 use mergus_ports::{
     CancelToken, FileSystem, Operation, Place, PortError, PortName, Python, message,
 };
+use mergus_project::comparable;
 
 use super::raw_rows::{Failed, RawRows};
 use super::{ModelWork, SqlWork, StepContext};
@@ -44,16 +46,14 @@ pub struct PolarsWork<'a> {
     /// by name: DuckDB alone reads the stores (MG-REQ-0679). None of its rows is written to
     /// a file: they stream to the child as it asks for them.
     pub raw: BTreeMap<String, SqlWork<'a>>,
+    /// The columns its result is written with, those of its steps in their order and their types;
+    /// `None` keeps those of the steps.
+    pub output: Option<SchemaRef>,
+    /// Whether no message may hold a value that it reads: it reads or gives personal data.
+    pub personal: bool,
 }
 
 impl PolarsWork<'_> {
-    /// The name of the step whose result is that of the model.
-    #[must_use]
-    pub fn result(&self) -> &str {
-        let last = self.model.steps.last();
-        last.map_or(&self.model.name, |step| &step.name)
-    }
-
     /// Plans the model against the schemas of its inputs, in a fresh directory under
     /// `work_dir`, and returns the schema of the result (MG-REQ-0679.2). Planning comes before
     /// stage 5, which alone checks the run's token (MG-REQ-0708.1): it is not cancelled.
@@ -74,16 +74,30 @@ impl PolarsWork<'_> {
         .map_err(|error| self.failure(&error))
     }
 
+    /// The failure of the model because of `error`, without what Python says of the values when
+    /// they may be of personal data.
     fn failure(&self, error: &PolarsError) -> StepFailure {
+        let model = &self.model.name;
+        let message = match error {
+            PolarsError::StepFailed { step, .. } if self.personal => {
+                text!("cycle-python-not-told", model, step)
+            }
+            PolarsError::Child { .. } if self.personal => {
+                text!("cycle-python-not-told", model, step = model)
+            }
+            error => error.text(),
+        };
         StepFailure {
-            name: self.model.name.clone(),
+            rule: None,
+            name: model.clone(),
             code: error.code(),
-            message: error.text(),
+            message,
         }
     }
 
     fn internal(&self, message: Text) -> StepFailure {
         StepFailure {
+            rule: None,
             name: self.model.name.clone(),
             code: None,
             message: text!("cycle-internal", detail = message),
@@ -124,6 +138,7 @@ impl ModelWork for PolarsWork<'_> {
         let mut output = StoredResult {
             files: self.files,
             path: context.output,
+            declared: self.output.clone(),
             writer: None,
         };
         execute_model(
@@ -224,11 +239,11 @@ impl Input for ResultFile<'_> {
     }
 }
 
-/// The result of the model, written as the Arrow IPC file `path` under its stored names
-/// (MG-REQ-0639).
+/// The result of the model, written as the Arrow IPC file `path` with the columns `declared`.
 struct StoredResult<'a> {
     files: &'a dyn FileSystem,
     path: &'a Path,
+    declared: Option<SchemaRef>,
     writer: Option<FileWriter<Box<dyn Write + Send>>>,
 }
 
@@ -250,7 +265,7 @@ impl StoredResult<'_> {
 impl Output for StoredResult<'_> {
     fn start(&mut self, schema: &SchemaRef) -> Result<(), PortError> {
         let stream = self.files.create(self.path)?;
-        let writer = FileWriter::try_new(stream, &stored_schema(schema))
+        let writer = FileWriter::try_new(stream, self.declared.as_ref().unwrap_or(schema))
             .map_err(|error| at(Operation::Write, self.path).encoding(&error))?;
         self.writer = Some(writer);
         Ok(())
@@ -263,30 +278,27 @@ impl Output for StoredResult<'_> {
             .as_mut()
             .ok_or_else(|| at(Operation::Write, path).failed(message!("cycle-rows-first")))?;
         let schema = writer.schema().clone();
-        RecordBatch::try_new(schema, batch.columns().to_vec())
+        given_as(batch, &schema)
             .and_then(|batch| writer.write(&batch))
             .map_err(|error| at(Operation::Write, path).encoding(&error))
     }
 }
 
-/// `schema`, the result of a model, with each column under its stored name: a later column
-/// whose name equals an earlier one, letter case aside, is `<name>_<n>`, so that DuckDB tells
-/// them apart (MG-REQ-0639). The steps of the model read only by its Polars steps keep their
-/// names: Polars tells them apart.
-#[must_use]
-pub fn stored_schema(schema: &Schema) -> SchemaRef {
-    let names: Vec<&str> = schema
-        .fields()
-        .iter()
-        .map(|field| field.name().as_str())
-        .collect();
-    let fields: Vec<Field> = schema
-        .fields()
-        .iter()
-        .zip(stored_names(&names))
-        .map(|(field, name)| field.as_ref().clone().with_name(name))
-        .collect();
-    Arc::new(Schema::new_with_metadata(fields, schema.metadata().clone()))
+/// The columns of `batch` in the order and the types of `schema`, by their names: every type is one
+/// that the given one fits in, so no value changes.
+fn given_as(batch: &RecordBatch, schema: &SchemaRef) -> Result<RecordBatch, ArrowError> {
+    let exact = CastOptions {
+        safe: false,
+        ..CastOptions::default()
+    };
+    let given = batch.schema();
+    let columns = schema.fields().iter().map(|field| {
+        let mut names = given.fields().iter();
+        let at = names.position(|it| comparable(it.name()) == comparable(field.name()));
+        let at = at.ok_or_else(|| ArrowError::SchemaError(field.name().clone()))?;
+        cast_with_options(batch.column(at), field.data_type(), &exact)
+    });
+    RecordBatch::try_new(schema.clone(), columns.collect::<Result<_, _>>()?)
 }
 
 #[cfg(test)]

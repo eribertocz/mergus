@@ -1,14 +1,11 @@
 //! MG-REQ-0736.2 and MG-REQ-0741: `--retries-left` of `run` and `backfill`, and a run that
 //! needs no scheduler.
 
-use std::path::Path;
-
-use mergus_ports::real::RealDatabase;
 use mergus_ports::{FileSystem, sql};
 
 use super::ops::{FileOps, run_full};
 use super::run::{orders, run_on_duckdb};
-use super::{ROOT, project};
+use super::{extended, project, storing, work};
 
 // size: one option: accepted, refused values, and its place outside the argument hash
 #[test]
@@ -22,7 +19,7 @@ fn mg_req_0736_retries_left_option() {
         &files,
         &[
             "backfill",
-            "stg_orders",
+            "intermediate.stg_orders",
             "--from",
             "2026-01-01",
             "--json",
@@ -74,16 +71,27 @@ fn mg_req_0736_retries_left_option() {
 #[test]
 fn mg_req_0741_run_is_orchestrator_agnostic() {
     let project_toml = "name = \"sales\"\n";
-    let files = project(&[
-        ("project.toml", project_toml),
-        ("models/stg_orders.sql", "SELECT 1 AS id"),
+    let files = storing(project(&[
+        ("code/project.toml", project_toml),
         (
-            "models/orders_bad.sql",
+            "code/models/stg_orders.model.yaml",
+            "pauta: 1\nname: intermediate.stg_orders\ncode: {duckdb: stg_orders.sql}\n\
+             columns: {id: int32}\n",
+        ),
+        ("code/models/stg_orders.sql", "SELECT 1 AS id"),
+        (
+            "code/models/orders_bad.model.yaml",
+            "pauta: 1\nname: intermediate.orders_bad\n\
+             inputs: {stg_orders: intermediate.stg_orders}\ncode: {duckdb: orders_bad.sql}\n\
+             columns: {\"n\": int32}\n",
+        ),
+        (
+            "code/models/orders_bad.sql",
             "SELECT CAST('x' AS INTEGER) AS n FROM stg_orders",
         ),
-    ]);
+    ]));
     let ops = FileOps::new();
-    let database = RealDatabase::new(Path::new("/nonexistent"));
+    let database = extended();
     // Started by an orchestrator that retries: only an exit code 3 waits for the retry; this
     // run's own failure alerts with no scheduler (MG-REQ-0741.1).
     let args = ["run", "--json", "--retries-left", "2"];
@@ -91,8 +99,8 @@ fn mg_req_0741_run_is_orchestrator_agnostic() {
     assert_eq!(outcome.exit, 1, "{outcome:?}");
     assert_eq!(outcome.of("run_finished").len(), 1);
     let rows = ops.strings(&sql!("SELECT kind || ' ' || model FROM alerts"));
-    assert_eq!(rows, ["run_failed orders_bad"], "{outcome:?}");
+    assert_eq!(rows, ["run_failed intermediate.orders_bad"], "{outcome:?}");
     // Nothing of a scheduler was needed nor written.
-    let schedule = Path::new(ROOT).join(".mergus/ops/schedule");
+    let schedule = work("schedule");
     assert!(!files.exists(&schedule).unwrap());
 }

@@ -1,6 +1,6 @@
 //! Check, mark, verify and roll back the state of a project.
 //!
-//! [`State`] holds the state roots of a project, checks and marks their version
+//! [`State`] holds the published documents of a project, checks and marks their version
 //! (MG-REQ-1541). [`references`] lists the secret references of the files of a project
 //! (MG-REQ-1008). [`audit_chain`] and [`environment_chain`] walk the hash chains
 //! (MG-REQ-1054). [`verify`] checks a copy made while Mergus was stopped (MG-REQ-1551).
@@ -13,7 +13,9 @@ mod chains;
 mod copy;
 mod error;
 mod finding;
+mod moving;
 mod references;
+mod renaming;
 mod rollback;
 mod state;
 mod tables;
@@ -22,9 +24,14 @@ mod verify;
 use mergus_ports::{Database, FileSystem};
 
 pub use chains::{audit_chain, environment_chain};
-pub use copy::{PROJECT, missing_project, plain};
+pub use copy::{PROJECT, missing_project};
 pub use error::UpkeepError;
+pub use moving::{
+    Copied, MoveError, Moving, NOT_MOVED, ProjectMove, Side, former, hold_writers, left_behind,
+    moved_project, moved_since, remembered, set_catalog, used,
+};
 pub use references::references;
+pub use renaming::{NOT_RENAMED, RenameTold, Renaming, RenamingError, RowsCopied};
 pub use rollback::{RollbackError, RollbackPlan, find_rollback, roll_back};
 pub use state::State;
 pub use verify::{CopyToVerify, verify};
@@ -36,6 +43,6 @@ pub struct UpkeepPorts<'a> {
     pub files: &'a dyn FileSystem,
     /// The DuckDB that reads the tables of a copy; `None` without a cache for its extensions.
     pub database: Option<&'a dyn Database>,
-    /// The DuckDB that opens the ops database; `None` leaves that database alone.
+    /// The DuckDB that opens operations; `None` leaves them alone.
     pub ops_database: Option<&'a dyn Database>,
 }

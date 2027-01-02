@@ -3,8 +3,9 @@
 //! MG-REQ-0818).
 
 use mergus_contracts::Text;
+use mergus_ops::LineKind;
 use mergus_quality::{MonitorResult, TestResult};
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
 use crate::CheckResult;
 
@@ -38,12 +39,27 @@ impl ColumnProfile {
         }
         self.null_count as f64 / self.row_count as f64
     }
+
+    /// Its row of `profiles` (MG-REQ-0818).
+    fn row(&self) -> Map<String, Value> {
+        object(json!({
+            "model": self.model,
+            "column_name": self.column,
+            "scope": self.scope,
+            "row_count": self.row_count,
+            "null_count": self.null_count,
+            "null_ratio": self.null_ratio(),
+            "distinct_count": self.distinct_count,
+            "min_value": self.min_value,
+            "max_value": self.max_value,
+        }))
+    }
 }
 
 /// One quality output of stage 6, in the order the checks end.
 #[derive(Clone, Copy, Debug)]
 pub enum QualityRecord<'r> {
-    /// A test ended: its `quality_result` event, then its `ops.quality` row (MG-REQ-0813).
+    /// A test ended: its `quality_result` event, then its `quality` row (MG-REQ-0813).
     Test(&'r TestResult),
     /// A Menura integrity check ended (MG-REQ-0813.3).
     Integrity(&'r CheckResult),
@@ -61,6 +77,103 @@ pub enum QualityRecord<'r> {
     Profile(&'r ColumnProfile),
     /// A monitor ended (MG-REQ-0817.1).
     Monitor(&'r MonitorResult),
+}
+
+/// How a test, an integrity check or a monitor ended: the content of its `quality_result` event
+/// (MG-REQ-0813.1, MG-REQ-0817.1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CheckEnded<'r> {
+    /// The model.
+    pub model: &'r str,
+    /// The test, as it is named.
+    pub test: &'r str,
+    /// Its status.
+    pub status: &'r str,
+    /// The rows that fail it.
+    pub failing_rows: i64,
+}
+
+impl<'r> QualityRecord<'r> {
+    /// How the check ended, when the output is of one that did.
+    #[must_use]
+    pub fn ended(&self) -> Option<CheckEnded<'r>> {
+        self.checked().map(|(ended, ..)| ended)
+    }
+
+    /// How the check ended, with its kind and what a monitor measured.
+    fn checked(&self) -> Option<(CheckEnded<'r>, &'static str, Option<i64>)> {
+        Some(match *self {
+            Self::Test(result) => {
+                let ended = CheckEnded {
+                    model: &result.model,
+                    test: &result.test,
+                    status: result.outcome().as_str(),
+                    failing_rows: result.failing_rows,
+                };
+                (ended, "test", None)
+            }
+            Self::Integrity(result) => {
+                let ended = CheckEnded {
+                    model: &result.target,
+                    test: &result.check_id,
+                    status: result.status.name(),
+                    failing_rows: result.failing_rows,
+                };
+                (ended, "integrity", None)
+            }
+            Self::Monitor(result) => {
+                let ended = CheckEnded {
+                    model: &result.model,
+                    test: result.monitor.name(),
+                    status: result.status.as_str(),
+                    failing_rows: result.failing_rows(),
+                };
+                (ended, "monitor", result.measured)
+            }
+            Self::FailingRows { .. } | Self::Profile(_) => return None,
+        })
+    }
+
+    /// The rows of the ops tables that hold the output, each with its kind (MG-REQ-0813.4,
+    /// MG-REQ-0815, MG-REQ-0818).
+    #[must_use]
+    pub fn rows(&self) -> Vec<(LineKind, Map<String, Value>)> {
+        if let Some((ended, kind, measured)) = self.checked() {
+            let row = json!({
+                "model": ended.model,
+                "test": ended.test,
+                "kind": kind,
+                "status": ended.status,
+                "failing_rows": ended.failing_rows,
+                "measured": measured,
+            });
+            return vec![(LineKind::Quality, object(row))];
+        }
+        match self {
+            Self::FailingRows { model, test, rows } => (1_i64..)
+                .zip(*rows)
+                .map(|(number, row)| {
+                    let line = json!({
+                        "model": model,
+                        "test": test,
+                        "row_number": number,
+                        "row": row,
+                    });
+                    (LineKind::FailingRow, object(line))
+                })
+                .collect(),
+            Self::Profile(profile) => vec![(LineKind::Profile, profile.row())],
+            _ => Vec::new(),
+        }
+    }
+}
+
+/// The members of `value`, an object.
+fn object(value: Value) -> Map<String, Value> {
+    match value {
+        Value::Object(members) => members,
+        _ => Map::new(),
+    }
 }
 
 /// The run history of the monitors of one table (MG-REQ-0817).

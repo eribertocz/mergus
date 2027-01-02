@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use mergus_contracts::generated::mergus_plan_v1::Step;
-use mergus_quality::BLOCKED;
+use mergus_quality::{BLOCKED, BROKEN};
 
 use super::copy::Copied;
 use super::result_tests::TestOrder;
@@ -123,7 +123,7 @@ impl<'p> Progress<'p> {
         let failures = self.failures.iter();
         failures
             .filter(|(_, failure)| {
-                matches!(failure, RunError::Step(failure) if failure.code == Some(BLOCKED))
+                matches!(failure, RunError::Step(failure) if matches!(failure.code, Some(BLOCKED | BROKEN)))
             })
             .filter_map(|(position, _)| steps.get(*position))
             .map(|step| &step.fingerprint)

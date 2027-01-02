@@ -105,13 +105,11 @@ fn segment(transport: Transport, path: &Path) -> Segment {
     let schema = Arc::new(Schema::new(vec![Field::new("id", DataType::Int64, true)]));
     Segment {
         sql: SqlText::external(SQL),
-        params: vec![],
-        macros: vec![],
         catalogs: Vec::new(),
         snapshot: None,
         duckdb_files: Vec::new(),
         postgres: Vec::new(),
-        in_place: Vec::new(),
+        views: Vec::new(),
         inputs: Vec::new(),
         output: Table {
             name: "ids".to_owned(),

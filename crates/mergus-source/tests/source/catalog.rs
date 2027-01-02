@@ -1,5 +1,5 @@
 //! What a source says of its own tables: its row estimates and indexes (MG-REQ-0431,
-//! MG-REQ-0432) and the rows a read holds through a key (MG-REQ-0514).
+//! MG-REQ-0432).
 
 use std::sync::Arc;
 
@@ -7,12 +7,12 @@ use arrow::array::{ArrayRef, Int64Array, RecordBatch, StringArray};
 use mergus_ports::SqlValue;
 use mergus_sim::{DatabaseFaults, SimDatabase};
 use mergus_source::{
-    AttachedSource, DatabaseEngine, IncrementalReader, PG_ESTIMATES, PG_INDEXES, SCHEMA_ESTIMATES,
-    SCHEMA_INDEXES, SourceCare, Start, Unindexed, check_indexes, source_impact,
+    AttachedSource, DatabaseEngine, PG_ESTIMATES, PG_INDEXES, SCHEMA_ESTIMATES, SCHEMA_INDEXES,
+    SourceCare, Unindexed, check_indexes, declared_tables, estimated_rows, source_impact,
 };
 use serde_json::json;
 
-use crate::incremental::{attach, declared, describe, source};
+use crate::incremental::{attach, source};
 
 #[cfg(test)]
 fn text(value: &str) -> SqlValue {
@@ -72,42 +72,7 @@ fn mg_req_0431_mg_req_0432_the_catalog_of_a_source_is_read() {
     assert_eq!(impact(120), (Some(120), Some("sales_pk".to_owned())));
     // A table never analyzed has no estimate.
     assert_eq!(impact(-1).0, None);
-}
-
-/// A batch of one row of integers, `(column, value)`.
-#[cfg(test)]
-fn row(columns: &[(&str, i64)]) -> RecordBatch {
-    let column = |value: i64| -> ArrayRef { Arc::new(Int64Array::from(vec![value])) };
-    RecordBatch::try_from_iter(columns.iter().map(|(name, value)| (*name, column(*value)))).unwrap()
-}
-
-#[test]
-fn mg_req_0514_the_rows_through_a_key_are_counted_by_the_source() {
-    let database = describe(&[("sale_id", "BIGINT"), ("line", "BIGINT")]);
-    let nulls =
-        "SELECT count(*) FROM \"erp\".\"sales\" WHERE \"sale_id\" IS NULL OR \"line\" IS NULL";
-    database.record_query(nulls, Vec::new(), vec![row(&[("n", 0)])]);
-    let count = "SELECT count(*) FROM \"erp\".\"sales\"";
-    let answer = |filter: &str, params: Vec<SqlValue>, rows: i64| {
-        database.record_query(
-            format!("{count}{filter}"),
-            params,
-            vec![row(&[("n", rows)])],
-        );
-    };
-    answer("", Vec::new(), 9);
-    let (seven, two) = (SqlValue::Integer(7), SqlValue::Integer(2));
-    answer(" WHERE \"sale_id\" <= ?", vec![seven.clone()], 5);
-    let both = " WHERE (\"sale_id\", \"line\") <= (?, ?)";
-    answer(both, vec![seven, two], 4);
-    let through = row(&[("sale_id", 7), ("line", 2)]);
-    for (key, counted) in [(json!("sale_id"), 5), (json!(["sale_id", "line"]), 4)] {
-        let source = source(json!({ "key": key }), None);
-        let table = declared(&source);
-        let mut attached = attach(&database);
-        let start = Start::default();
-        let mut reader = IncrementalReader::open(&mut attached, &source, &table, start).unwrap();
-        assert_eq!(reader.rows_through(None).unwrap(), 9);
-        assert_eq!(reader.rows_through(Some(&through)).unwrap(), counted);
-    }
+    let table = &declared_tables(&keyed)[0];
+    let alone = |rows| estimated_rows(&mut postgres(rows), table).unwrap();
+    assert_eq!((alone(120), alone(-1)), (Some(120), None));
 }

@@ -1,20 +1,20 @@
-//! The ops of a command run in a project: its journal and its log in the ops directory, the
+//! The ops of a command run in a project: its journal and its log in the work folder, the
 //! journals other runs left, and the finalizer's load of its own journal (MG-REQ-1101 to
-//! MG-REQ-1104, MG-REQ-0277, MG-REQ-0278).
+//! MG-REQ-1104, MG-REQ-0277).
 
 pub(crate) mod alerts;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::time::Duration;
 
 use mergus_contracts::generated::mergus_events_v1::Actor;
 use mergus_ops::{
     AuditEntry, Field, Journal, JournalLines, JournalLock, LOAD_FAILED, Level, LineKind, Log,
-    MonitorHistory, Name, OpsError, OpsSettings, Planned, Waiting, append_audit, clean,
-    load_incident, monitor_history, prepare, rfc3339, run_report, write_report,
+    MonitorHistory, Name, OpsError, OpsSettings, Planned, append_audit, clean, load_incident,
+    monitor_history, prepare, rfc3339, run_report, write_report,
 };
-use mergus_ports::{Clock, FileSystem};
+use mergus_ports::{Clock, Database, FileSystem};
 use mergus_security::Witness;
 use serde_json::{Map, Value, json};
 
@@ -34,8 +34,8 @@ use mergus_contracts::{Diagnostic, Text, Told, text};
 /// The journal and the log of one command.
 pub(crate) struct Ops<'a> {
     files: &'a dyn FileSystem,
-    /// What opens the ops database, waiting while another process holds it (MG-REQ-1430.3).
-    database: Option<Waiting<'a>>,
+    /// What opens operations.
+    database: Option<&'a dyn Database>,
     clock: &'a dyn Clock,
     settings: OpsSettings,
     run_id: String,
@@ -45,7 +45,8 @@ pub(crate) struct Ops<'a> {
     /// Why the journal stopped being written, when it did.
     broken: Option<Text>,
     log: Log<'a>,
-    /// The engine and the start of each step started, by step id.
+    /// The engine and the start of each step started, by model: two models with the same code and
+    /// the same inputs have one step id.
     steps: BTreeMap<String, (String, String)>,
     /// The `timestamp` of the run's `run_started` event, once emitted.
     started_at: Option<String>,
@@ -54,6 +55,8 @@ pub(crate) struct Ops<'a> {
     /// The `command` of the run's `run_started` event, the `action` of its audit entry
     /// (MG-REQ-1055.1).
     action: String,
+    /// The tables of raw it goes on without, and why (MG-REQ-0755.5).
+    without: Option<(Vec<String>, Option<String>)>,
     /// The host name the operating system reports, the `host` of its audit entry.
     host: Option<String>,
     /// The witness that checks the audit entry (MG-REQ-0145).
@@ -67,8 +70,8 @@ pub(crate) struct Ops<'a> {
 impl<'a> Ops<'a> {
     /// The ops of the run `run_id` of the project the command works on: it takes the lock of
     /// its journal (MG-REQ-1102.6), loads the journals other runs left (MG-REQ-1102.4), then
-    /// creates its journal; `None` outside a project, which has no ops directory
-    /// (MG-REQ-0278.1). A lock that cannot be taken is a journal that cannot be created
+    /// creates its journal; `None` outside a project, or without a cache
+    /// directory for the work folder. A lock that cannot be taken is a journal that cannot be created
     /// (MG-REQ-1102.5). A project whose configuration is not valid gets no retention
     /// (MG-REQ-1104.1). State of another state version gets no ops: the command writes
     /// nothing (MG-REQ-1541.2).
@@ -77,13 +80,13 @@ impl<'a> Ops<'a> {
         if !crate::commands::state::current(ports, &root) {
             return None;
         }
-        let settings = settings(ports, &root);
+        let settings = settings(ports, &root).ok()?;
         let mut warnings = Vec::new();
         let lock = take_lock(ports.files, &settings, run_id, &mut warnings);
-        let database = ports.ops_waiting();
-        if let Some(database) = &database {
-            let now = ports.clock.now();
-            warnings.extend(recovered(database, ports.files, &settings, run_id, now));
+        let database = ports.ops_database;
+        if let Some(database) = database {
+            let left = recovered(database, ports.files, &settings, run_id, ports.clock);
+            warnings.extend(left);
         }
         let journal = match lock
             .as_ref()
@@ -111,6 +114,7 @@ impl<'a> Ops<'a> {
             started_at: None,
             warnings,
             action: String::new(),
+            without: None,
             host: ports.environment.host_name(),
             witness: ports.witness,
             planned: Planned::default(),
@@ -121,6 +125,13 @@ impl<'a> Ops<'a> {
     /// Keeps, for the run report, what the run takes from its plan and stage 4.
     pub(crate) fn planned(&mut self) -> &mut Planned {
         &mut self.planned
+    }
+
+    /// Keeps, for its audit entry, the `tables` that a person goes on without, and the `reason`
+    /// they gave (MG-REQ-0755.5).
+    pub(crate) fn goes_on_without(&mut self, tables: &BTreeSet<String>, reason: Option<&str>) {
+        let tables: Vec<String> = tables.iter().cloned().collect();
+        self.without = (!tables.is_empty()).then(|| (tables, reason.map(str::to_owned)));
     }
 
     /// The warnings of opening, once.
@@ -144,7 +155,7 @@ impl<'a> Ops<'a> {
         if event["type"] == "step_started" {
             let text = |key: &str| event[key].as_str().unwrap_or_default().to_owned();
             self.steps
-                .insert(text("step_id"), (text("engine"), text("timestamp")));
+                .insert(text("model"), (text("engine"), text("timestamp")));
         }
         self.append(LineKind::Event, event)?;
         if event["type"] == "step_finished" {
@@ -153,10 +164,11 @@ impl<'a> Ops<'a> {
         Ok(())
     }
 
-    /// Appends the `ops.steps` row of the `step_finished` event `event`, and logs it.
+    /// Appends the `steps` row of the `step_finished` event `event`, and logs it.
     fn step(&mut self, event: &Value) -> Result<(), CommandError> {
         let step_id = event["step_id"].as_str().unwrap_or_default();
-        let (engine, started_at) = self.steps.remove(step_id).unwrap_or_default();
+        let model = event["model"].as_str().unwrap_or_default();
+        let (engine, started_at) = self.steps.remove(model).unwrap_or_default();
         let row = json!({
             "run_id": self.run_id,
             "step_id": step_id,
@@ -173,7 +185,6 @@ impl<'a> Ops<'a> {
         });
         self.append(LineKind::Step, &row)?;
         let count = |key: &str| event[key].as_u64().unwrap_or_default();
-        let model = event["model"].as_str().unwrap_or_default();
         if let (Ok(event), Ok(model), Ok(key), Ok(rows), Ok(took)) = (
             Name::new("step_finished"),
             Name::new(model),
@@ -195,7 +206,7 @@ impl<'a> Ops<'a> {
         Ok(())
     }
 
-    /// Appends `row`, a row of the ops table of `kind`, with the run's `run_id` and
+    /// Appends `row`, a row of the table of `kind`, with the run's `run_id` and
     /// `recorded_at` now (MG-REQ-1102.2).
     ///
     /// # Errors
@@ -211,11 +222,10 @@ impl<'a> Ops<'a> {
         self.append(kind, &Value::Object(row))
     }
 
-    /// The monitor history of `model` in the ops tables, for this run (MG-REQ-0817); empty
-    /// when the ops database cannot be read, which never blocks a run (MG-REQ-0277).
+    /// The monitor history of `model` in operations, for this run (MG-REQ-0817); empty
+    /// when operations cannot be read, which never blocks a run (MG-REQ-0277).
     pub(crate) fn history(&self, model: &str) -> MonitorHistory {
-        let (Some(database), Some(started_at)) = (&self.database, self.started_at.as_deref())
-        else {
+        let (Some(database), Some(started_at)) = (self.database, self.started_at.as_deref()) else {
             return MonitorHistory::default();
         };
         monitor_history(database, self.files, &self.settings, model, started_at).unwrap_or_default()
@@ -236,7 +246,7 @@ impl<'a> Ops<'a> {
         }
     }
 
-    /// The finalizer's load: loads the journal with `finished` into the ops tables, appends
+    /// The finalizer's load: loads the journal with `finished` into operations, appends
     /// `finished` to it and commits (MG-REQ-1102.3, MG-REQ-1102.6). Returns the runs whose
     /// detail retention removed. Nothing to do without a journal (MG-REQ-1102.5).
     ///
@@ -251,18 +261,17 @@ impl<'a> Ops<'a> {
         let Some(journal) = self.journal.as_ref() else {
             return Ok(Vec::new());
         };
-        let Some(database) = &self.database else {
+        let Some(database) = self.database else {
             return Err(text!("runtime-cannot-open-ops"));
         };
         let pending = [(LineKind::Event, finished.clone())];
-        let now = self.clock.now();
         let prepared = prepare(
             database,
             self.files,
             &self.settings,
             journal.path(),
             &pending,
-            now,
+            self.clock,
         )
         .map_err(|error| error.text())?;
         self.append(LineKind::Event, finished)
@@ -270,7 +279,9 @@ impl<'a> Ops<'a> {
         if let Some(cause) = &self.broken {
             return Err(cause.clone());
         }
-        prepared.commit().map_err(|error| error.text())
+        prepared
+            .commit(self.files, &self.settings)
+            .map_err(|error| error.text())
     }
 
     /// The end of the finalizer, once `run_finished` is in the journal: writes the run report
@@ -290,7 +301,7 @@ impl<'a> Ops<'a> {
 
     /// Appends the audit entry of the command, which ends with exit `code` on `environment`,
     /// started by `actor` (MG-REQ-1055.1, MG-REQ-1107.2).
-    /// Nothing is appended when the ops directory cannot hold the journal, whose warning was
+    /// Nothing is appended when the work folder cannot hold the journal, whose warning was
     /// given (MG-REQ-1055.2). Returns the warning `MG-1101` of an entry that could not be
     /// appended.
     ///
@@ -304,9 +315,9 @@ impl<'a> Ops<'a> {
         actor: Option<&Actor>,
     ) -> Result<Option<Diagnostic>, CommandError> {
         let actor = actor.and_then(|actor| serde_json::to_value(actor).ok());
-        if self.journal.is_none() {
+        let (Some(_), Some(database)) = (&self.journal, self.database) else {
             return Ok(None);
-        }
+        };
         let entry = AuditEntry {
             time: self.clock.now(),
             action: &self.action,
@@ -315,13 +326,22 @@ impl<'a> Ops<'a> {
             actor: actor.as_ref(),
             host: self.host.as_deref(),
             exit_code: code,
+            without: self
+                .without
+                .as_ref()
+                .map(|(tables, reason)| (tables.as_slice(), reason.as_deref())),
         };
-        match append_audit(self.files, &self.settings, &entry, self.witness, self.clock) {
+        match append_audit(
+            (database, self.files, self.clock),
+            &self.settings,
+            &entry,
+            self.witness,
+        ) {
             Ok(()) => Ok(None),
             Err(OpsError::SecretLeak(leak)) => Err(CommandError::Internal(leak)),
             Err(error) => Ok(Some(warning(text!(
                 "runtime-audit-not-appended",
-                path = shown(&self.settings.audit()),
+                path = self.settings.place.name(),
                 error = &error
             )))),
         }
@@ -336,7 +356,9 @@ impl<'a> Ops<'a> {
         })?;
         let lines = JournalLines::parse(&shown, &String::from_utf8_lossy(&bytes))?;
         let report = run_report(&lines, &self.planned)?;
-        write_report(self.files, &self.settings, &report)
+        self.database.map_or(Ok(()), |database| {
+            write_report((database, self.files, self.clock), &self.settings, &report)
+        })
     }
 
     /// The warning `MG-1101` of a journal kept because of `cause` (MG-REQ-0277.1).
@@ -358,7 +380,7 @@ impl<'a> Ops<'a> {
             .read(journal.path())
             .ok()
             .and_then(|bytes| JournalLines::parse("", &String::from_utf8_lossy(&bytes)).ok())
-            .map_or_else(|| vec!["ops.runs".to_owned()], |lines| lines.tables());
+            .map_or_else(|| vec!["runs".to_owned()], |lines| lines.tables());
         let opened_at = rfc3339(self.clock.now());
         let row = load_incident(&self.run_id, &cause.to_string(), &affected, &opened_at);
         self.append(LineKind::Incident, &row)

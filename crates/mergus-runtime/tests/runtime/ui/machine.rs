@@ -1,7 +1,7 @@
 //! A machine with a small project, whose clock is simulated, whose programs write what the test
 //! says, and whose server only remembers.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -26,7 +26,15 @@ use super::programs::Programs;
 pub const ROOT: &str = "/work/shop";
 
 /// The private files of the servers of a project.
-pub const PLACE: &str = ".mergus/work/ui";
+pub fn place() -> PathBuf {
+    work("ui")
+}
+
+/// The place `part` has in the work folder of the project (MG-REQ-0540.1).
+pub fn work(part: &str) -> PathBuf {
+    let cache = Path::new("/home/ana/.cache").join("mergus");
+    mergus_project::work_folder(&cache, Path::new(ROOT)).join(part)
+}
 
 /// 2026-11-22T23:15:14Z, when the machine starts.
 pub const START: i128 = 1_795_389_314_000_000_000;
@@ -46,7 +54,7 @@ pub struct Machine {
     pub files: Arc<SimFileSystem>,
     pub site: Site,
     pub spawner: Programs,
-    /// The ops database, when there is one.
+    /// Operations, when there are any.
     pub incidents: Option<Incidents>,
     environment: SimEnvironment,
     clock: Still,
@@ -72,15 +80,20 @@ impl Machine {
             ),
         };
         machine.write(
-            "project.toml",
-            "name = \"shop\"\n\n[environments.dev.gold]\nprofile = \"local\"\nlocation = \"dev\"\n",
+            "code/project.toml",
+            "name = \"shop\"\n\n[environments.dev]\n",
         );
-        machine.write("models/orders.sql", "SELECT 1 AS id\n");
+        machine.write(
+            "code/models/orders.model.yaml",
+            "pauta: 1\nname: intermediate.orders\ncode: {duckdb: orders.sql}\n\
+             columns: {id: int32}\n",
+        );
+        machine.write("code/models/orders.sql", "SELECT 1 AS id\n");
         machine
     }
 
-    /// Writes the file `path` of the project.
-    pub fn write(&self, path: &str, text: &str) {
+    /// Writes the file `path`, from the folder of the project unless it is a whole path.
+    pub fn write(&self, path: impl AsRef<Path>, text: &str) {
         let path = Path::new(ROOT).join(path);
         self.files.create_dir_all(path.parent().unwrap()).unwrap();
         self.files.write(&path, text.as_bytes()).unwrap();
@@ -88,8 +101,7 @@ impl Machine {
 
     /// The name and the text of each private file of the server that starts with `prefix`.
     pub fn private(&self, prefix: &str) -> Vec<(String, String)> {
-        let place = Path::new(ROOT).join(PLACE);
-        let listed = self.files.list_dir(&place).unwrap_or_default();
+        let listed = self.files.list_dir(&place()).unwrap_or_default();
         let named = listed.into_iter().filter_map(|path| {
             let name = path.file_name()?.to_str()?.to_owned();
             // One that is removed meanwhile is not there.

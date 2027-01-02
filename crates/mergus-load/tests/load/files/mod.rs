@@ -22,7 +22,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
 
-use mergus_load::{FileLoadError, LoadMode};
+use mergus_load::{FileLoadError, LOADS, LoadMode};
 use mergus_ports::real::RealFileSystem;
 use mergus_ports::{Entry, FileSystem, Message, PortError, SeekRead};
 use serde_json::json;
@@ -100,7 +100,7 @@ fn mg_req_0453_content_decides_what_is_read() {
 
     unchanged_and_touched(&mut world, &orders);
     duplicates_and_moves(&mut world, &orders);
-    resume_skips_committed_files(&mut world, &orders);
+    resume_skips_kept_files(&mut world, &orders);
     changed_while_read(&mut world, &orders);
 }
 
@@ -155,23 +155,23 @@ fn duplicates_and_moves(world: &mut World, orders: &mergus_project::Source) {
     );
     assert_eq!(
         world
-            .raw
-            .at("exports__orders", world.raw.commits())
+            .store
+            .at("raw.orders", world.store.commits())
             .num_rows(),
         3
     );
 }
 
 #[cfg(test)]
-/// MG-REQ-0453.4: each file read is one commit; an interrupted load resumes with its load id
-/// and does not read again the files it committed.
-fn resume_skips_committed_files(world: &mut World, orders: &mergus_project::Source) {
+/// MG-REQ-0453.4: each file read is a part of the load; an interrupted load resumes with its
+/// load id and does not read again the files it kept.
+fn resume_skips_kept_files(world: &mut World, orders: &mergus_project::Source) {
     world.write("d.csv", b"id,amount\n4,40\n");
     world.write("e.csv", b"id,amount\n5,50\n");
-    let commits = world.raw.commits();
+    let commits = world.store.commits();
     assert!(world.load_with(&RealFileSystem, orders, Some(1)).is_err());
-    assert_eq!(world.raw.commits(), commits + 1);
-    // `d.csv` changed after its rows were committed: it is read again, its old rows dropped.
+    assert_eq!(world.store.commits(), commits);
+    // `d.csv` changed after its rows were kept: it is read again, its old rows dropped.
     world.write("d.csv", b"id,amount\n4,41\n");
     let resumed = world.load(orders).unwrap();
     assert!(resumed.resumed);
@@ -209,8 +209,8 @@ fn changed_while_read(world: &mut World, orders: &mergus_project::Source) {
     assert_eq!(statuses(world, &again.load_id), ["f.csv read 1"]);
 }
 
-/// A crash between the commit of the last file and the last commit of the load: the next load
-/// reads no file again, and its rows reach the current table.
+/// A crash between the last file and the commit of the load: the next load reads no file again,
+/// and its rows reach the current table.
 #[test]
 fn mg_req_1355_a_crash_before_the_last_commit_loses_no_row() {
     let mut world = World::new("last-commit");
@@ -220,17 +220,49 @@ fn mg_req_1355_a_crash_before_the_last_commit_loses_no_row() {
     world.write("a.csv", b"id,amount\n1,10\n");
     world.load(&orders).unwrap();
     world.write("b.csv", b"id,amount\n2,20\n");
-    let commits = world.raw.commits();
+    let commits = world.store.commits();
     assert!(world.load_with(&RealFileSystem, &orders, Some(1)).is_err());
-    assert_eq!(world.raw.commits(), commits + 1);
+    assert_eq!(world.store.commits(), commits);
     assert_eq!(sorted(&world.current(), "id"), ["1"]);
 
     let resumed = world.load(&orders).unwrap();
     assert!(resumed.resumed);
     assert_eq!(sorted(&world.current(), "id"), ["1", "2"]);
     assert_eq!(sorted(&world.changes(), "id"), ["1", "2"]);
-    // The next load finds nothing to do, and commits nothing.
-    let commits = world.raw.commits();
+    // The next load finds nothing to do, and commits its mark only.
+    let writes = world.store.writes.len();
     world.load(&orders).unwrap();
-    assert_eq!(world.raw.commits(), commits);
+    assert_eq!(world.store.writes[writes..].len(), 1);
+    assert_eq!(world.store.writes[writes].0, LOADS);
+}
+
+/// MG-REQ-0514.1 and MG-REQ-0453.4: a load that a person cancelled is not recorded; one that
+/// failed after a file was kept is, until the next one goes on with it.
+#[test]
+fn mg_req_0514_1_a_load_to_go_on_with_is_not_recorded_as_failed() {
+    let mut world = World::new("unrecorded");
+    world.clock.advance(Duration::from_secs(20 * 365 * 86_400));
+    let orders = source(json!({ "path": "*.csv", "format": "csv" }));
+    world.write("a.csv", b"id,amount\n1,10\n");
+    world.load(&orders).unwrap();
+    let recorded = world.loads().num_rows();
+    world.write("b.csv", b"id,amount\n2,20\n");
+    world.is_cancelled = true;
+    let error = world.load(&orders).unwrap_err();
+    assert!(matches!(error, FileLoadError::Cancelled), "{error}");
+    world.is_cancelled = false;
+    assert_eq!(world.loads().num_rows(), recorded);
+
+    world.write("f.csv", b"id,amount\n6,60\n");
+    let shifting = Shifting {
+        path: world.location().join("f.csv"),
+        seen: Mutex::new(0),
+    };
+    let error = world.load_with(&shifting, &orders, None).unwrap_err();
+    assert!(matches!(error, FileLoadError::Changed { .. }), "{error}");
+    assert_eq!(sorted(&world.changes(), "id"), ["1"]);
+    assert_eq!(world.loads().num_rows(), recorded + 1);
+    assert!(world.load(&orders).unwrap().resumed);
+    assert_eq!(world.loads().num_rows(), recorded + 1);
+    assert_eq!(sorted(&world.current(), "id"), ["1", "2", "6"]);
 }

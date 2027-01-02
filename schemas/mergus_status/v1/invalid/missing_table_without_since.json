@@ -1,0 +1,46 @@
+{
+  "contract": "mergus_status",
+  "contract_version": 1,
+  "environment": "prod",
+  "manifest_id": "01JF0000000000000000000000",
+  "checked_at": "2026-12-15T10:00:00.000Z",
+  "tables": [
+    {
+      "name": "gold.sales.orders",
+      "state": "failing",
+      "reasons": [
+        "last run 4bf92f3577b34da6a3ce929d0e0e4736 failed: MG-0701"
+      ],
+      "older_inputs": [
+        {
+          "table": "raw.stock",
+          "loaded_at": "2026-12-26T06:00:00.000Z"
+        }
+      ]
+    },
+    {
+      "name": "gold.sales.revenue",
+      "state": "warning",
+      "reasons": [
+        "data as of 2026-12-14T00:00:00.000Z, older than 6h",
+        "2 tests warned"
+      ]
+    },
+    {
+      "name": "gold.sales.shops",
+      "state": "healthy",
+      "reasons": []
+    }
+  ],
+  "raw_completed_at": "2026-12-26T06:00:00.000Z",
+  "missing_tables": [
+    {
+      "table": "raw.rates",
+      "code": "MG-0408"
+    },
+    {
+      "table": "raw.stock",
+      "failing_since": "2026-12-27T06:00:00.000Z"
+    }
+  ]
+}

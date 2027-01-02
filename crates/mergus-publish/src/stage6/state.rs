@@ -30,11 +30,8 @@ impl ProjectChecks<'_> {
         connection.interrupt_on(self.ports.cancel);
         let partitioned = self.partitioned(connection.as_mut(), version, tables, &previous)?;
         let built = &verified.summaries.built;
-        // The schema step 3 read, unless the documents have a later snapshot than it: that of the
-        // summaries, or their own (MG-REQ-0211.2).
-        let same =
-            verified.schema.is_none() || verified.schema_document_id.snapshot == version.as_str();
-        let (schema_id, schema) = if built.is_empty() && same {
+        // The schema that step 4 read, unless it built a summary.
+        let (schema_id, schema) = if built.is_empty() {
             (verified.schema_document_id.clone(), verified.schema.clone())
         } else {
             let names: Vec<&str> = built.iter().map(|b| b.plan.name.as_str()).collect();
@@ -90,6 +87,7 @@ impl ProjectChecks<'_> {
             };
             let table = Partitioned {
                 place: planned.place(),
+                staged: &|table| self.gold.session.staged(table),
                 column: &column,
                 grain,
                 token,
@@ -130,7 +128,7 @@ fn summary_builds<'a>(
             },
         );
     }
-    for check in &verified.summary_checks {
+    for check in verified.checks.iter().filter(|check| check.is_summary()) {
         let Ok(summary) = check.summary() else {
             continue;
         };

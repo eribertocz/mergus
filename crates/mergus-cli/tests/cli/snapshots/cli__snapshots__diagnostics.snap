@@ -4,26 +4,29 @@ expression: "printed(&root, &[&[\"validate\"]])"
 ---
 $ mergus validate
 exit code 1
-error[MG-0302]: model name `2orders` of `models/2orders.sql` is not a lowercase identifier; use `n_2orders`
-  --> models/2orders.sql
-   = why: A model, folder, schema, source or seed name does not match `^[a-z][a-z0-9_]{0,62}$`. The error suggests a valid name.
-   = fix: Rename it to the valid name the message suggests.
-   = more: mergus explain MG-0302
-
-error[MG-0304]: `project.toml` line 2: unknown key `nmae`; did you mean `name`?
-  --> project.toml:2
+error[MG-0304]: `code/project.toml` line 2: unknown key `nmae`; did you mean `name`?
+  --> code/project.toml:2
    |
  2 | nmae = 1
    | ^
-   = why: A configuration file holds a key its schema does not allow at that place. Sources are not declared in `project.toml`, and `include` is not a key. The error names the file, the line and the closest allowed key, when one is close enough.
+   = why: A configuration file holds a key its schema does not allow at that place. Sources are not declared in `code/project.toml`, and `include` is not a key. The error names the file, the line and the closest allowed key, when one is close enough.
    = fix: Rename the key to the suggested one, or remove it.
    = more: mergus explain MG-0304
 
-error[MG-0305]: `project.toml` line 5: key `limits.wall_time`: `soon` is not a duration; write a positive number and a unit, `second`, `minute`, `hour` or `day`, once or more, such as `"30 minutes"` or `"1 hour 30 minutes"`
-  --> project.toml:5
+error[MG-0305]: `code/project.toml` line 5: key `limits.wall_time`: `soon` is not a duration; write a positive number and a unit, `second`, `minute`, `hour` or `day`, once or more, such as `"30 minutes"` or `"1 hour 30 minutes"`
+  --> code/project.toml:5
    |
  5 | wall_time = "soon"
    | ^
    = why: A value of a configuration file has the wrong type or is not allowed by its schema, or a required key is missing. The error names the file, the line, the key and what the schema expects, with the closest allowed value when the value is one of a fixed list.
    = fix: Write a value of the expected type and form, or add the missing key.
    = more: mergus explain MG-0305
+
+error[MG-0661]: `code/models/totals.sql` line 1 column 16: the query reads `ordres`, which is not in `inputs` (Pauta T203)
+  --> code/models/totals.sql:1:16
+   |
+ 1 | SELECT id FROM ordres
+   |                ^
+   = why: The code of the model is not one query, reads something that is not in its `inputs`, cannot be prepared or run, or gives other columns or types than the declared ones; or the declaration asks for something that this version of Mergus does not run. The message names the rule of Pauta, one of `T201` to `T217`.
+   = fix: Correct the line that the error names: the code reads each table by its name in `inputs`, and gives the columns that `columns` says, with their types.
+   = more: mergus explain MG-0661

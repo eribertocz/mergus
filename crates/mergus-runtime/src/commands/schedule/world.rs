@@ -1,27 +1,27 @@
-//! What the scheduler of the binary reads: the project, read again at every tick, its ops
-//! tables, its sources, its gold and the runs of the project (MG-REQ-0731 to MG-REQ-0734).
+//! What the scheduler of the binary reads: the project, read again at every tick, its
+//! operations, its sources, its gold and the runs of the project (MG-REQ-0731 to MG-REQ-0734).
 
-use mergus_contracts::{Text, Told, text};
+use mergus_contracts::{Text, Told};
 use std::cell::RefCell;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::rc::Rc;
 
-use mergus_adapter_ducklake::{Zone, zone_storage};
-use mergus_catalog::{CatalogStore, Lease};
+use mergus_catalog::Lease;
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
 use mergus_cycle::{ReadPorts, read_project, seen};
 use mergus_load::{ListedFile, SourceCheck};
-use mergus_ops::alerts::{AlertKind, Findings, Incident, Resolved};
+use mergus_ops::alerts::{AlertKind, Findings, Incident};
 use mergus_ops::{OpsSettings, freshness_facts};
 use mergus_ports::{ParseOnce, Python, ReadOnce, Timestamp};
-use mergus_project::{Configuration, ReadProject, Schedule, read_configuration};
+use mergus_project::{Configuration, Model, ReadProject, Schedule, read_configuration};
 use mergus_publish::{
     FreshTable, Judged, Lineage, Taker, current_manifest, fresh_tables, judge, live_for_reader,
-    scratch_dir,
+    published_in, scratch_dir,
 };
 use mergus_schedule::{ScheduleWorld, ScheduledTable};
 
 use crate::commands::ops::alerts::Alerts;
+use crate::commands::ops::settings;
 use crate::commands::ports::Ports;
 
 /// The project as one turn of the scheduler reads it, once for every check of the turn
@@ -76,8 +76,8 @@ impl World<'_, '_> {
         Ok((every, seen))
     }
 
-    fn settings(&self, every: &Configuration) -> OpsSettings {
-        OpsSettings::of_project(&self.root, Some(&every.project.value))
+    fn settings(&self) -> Result<OpsSettings, Text> {
+        settings(self.ports, &self.root).map_err(|error| error.text())
     }
 
     /// The current manifest of the environment; `None` when it never published.
@@ -85,14 +85,6 @@ impl World<'_, '_> {
         current_manifest(self.ports.files, &self.root, seen, self.ports.env)
             .ok()
             .flatten()
-    }
-
-    /// The catalog of the gold of the environment; `None` without a `[gold]`.
-    fn gold(&self, seen: &Configuration) -> Option<CatalogStore<'_>> {
-        zone_storage(seen)
-            .into_iter()
-            .find(|storage| storage.zone == Zone::Gold)
-            .map(|gold| mergus_publish::gold_catalog(self.ports.files, &self.root, &gold.location))
     }
 
     /// The project as this turn reads it.
@@ -114,20 +106,16 @@ impl World<'_, '_> {
         Ok(read)
     }
 
-    fn reader(&self) -> Taker {
+    fn reader(&self, work: PathBuf) -> Taker {
         Taker {
             run_id: String::new(),
             command: "schedule".to_owned(),
             host: self.host.clone(),
             project: self.root.clone(),
+            work,
             pid: self.ports.spawner.own_id(),
         }
     }
-}
-
-/// The run lock of the run `run_id` of the project at `root` (MG-REQ-0503.3).
-fn run_lock(root: &Path, run_id: &str) -> PathBuf {
-    scratch_dir(root, run_id).with_extension("lock")
 }
 
 impl ScheduleWorld for World<'_, '_> {
@@ -139,19 +127,16 @@ impl ScheduleWorld for World<'_, '_> {
 
     fn freshness(&self, now: Timestamp) -> Result<Vec<(FreshTable, Judged)>, Text> {
         let project = self.read()?;
-        let (read, every) = &*project;
+        let (read, _) = &*project;
         let tables = fresh_tables(read);
         if tables.is_empty() {
             return Ok(Vec::new());
         }
-        let database = self
-            .ports
-            .ops_waiting()
-            .ok_or_else(|| text!("runtime-no-ops-database"))?;
+        let database = self.ports.operations().map_err(|error| error.text())?;
         let facts = freshness_facts(
-            &database,
+            database,
             self.ports.files,
-            &self.settings(every),
+            &self.settings()?,
             self.ports.env,
         )
         .map_err(|error| error.text())?;
@@ -170,18 +155,13 @@ impl ScheduleWorld for World<'_, '_> {
         let Some(manifest) = self.manifest(&seen) else {
             return Ok(());
         };
-        let findings = breach_findings(&manifest, breached, fresh);
+        let findings = mergus_publish::breach_findings(&manifest, breached, fresh);
         if findings.opened.is_empty() && findings.resolved.is_empty() {
             return Ok(());
         }
         let alerts = Alerts::of_project(self.ports, Some(&every.project.value));
         alerts
-            .record(
-                self.ports,
-                &self.settings(&every),
-                &manifest.run_id,
-                findings,
-            )
+            .record(self.ports, &self.settings()?, &manifest.run_id, findings)
             .map(drop)
     }
 
@@ -202,7 +182,7 @@ impl ScheduleWorld for World<'_, '_> {
         // `run_id` was never seen carries the scheduler's own.
         let run_id = run_id.unwrap_or(&self.run_id);
         alerts
-            .record(self.ports, &self.settings(&every), run_id, findings)
+            .record(self.ports, &self.settings()?, run_id, findings)
             .map(drop)
     }
 
@@ -215,9 +195,10 @@ impl ScheduleWorld for World<'_, '_> {
 
     fn live_lease(&self, now: Timestamp) -> Option<Lease> {
         let (_, seen) = self.configuration().ok()?;
-        let catalog = self.gold(&seen)?;
+        let catalog = published_in(self.ports.files, &seen.warehouse(&self.root));
+        let work = self.settings().ok()?.work;
         let found = catalog.read_lease(self.ports.clock, self.ports.env).ok()?;
-        live_for_reader(self.ports.files, &self.reader(), &found, now)
+        live_for_reader(self.ports.files, &self.reader(work), &found, now)
     }
 
     fn gold_tables(&self) -> Result<Vec<ScheduledTable>, Text> {
@@ -228,7 +209,7 @@ impl ScheduleWorld for World<'_, '_> {
             .layout
             .models
             .iter()
-            .filter(|model| model.published_name().is_some())
+            .filter(|model| Model::is_published(&model.name))
             .map(|model| ScheduledTable {
                 model: model.name.clone(),
                 sources: lineage
@@ -241,58 +222,11 @@ impl ScheduleWorld for World<'_, '_> {
     }
 
     fn run_alive(&self, run_id: &str) -> bool {
-        matches!(
-            self.ports
-                .files
-                .lock_existing(&run_lock(&self.root, run_id)),
-            Ok(None)
-        )
-    }
-}
-
-/// The incidents of `breached` and the resolutions of `fresh` (MG-REQ-0732, MG-REQ-1125.1):
-/// a `freshness_breach` rooted at the table, affecting it and its downstream tables in the
-/// current manifest `manifest`.
-pub(crate) fn breach_findings(
-    manifest: &MergusManifest,
-    breached: &[&FreshTable],
-    fresh: &[&FreshTable],
-) -> Findings {
-    let published: std::collections::BTreeSet<&str> = manifest
-        .tables
-        .iter()
-        .map(|table| table.name.as_str())
-        .collect();
-    let opened = breached
-        .iter()
-        .filter(|table| published.contains(table.table.as_str()))
-        .filter_map(|table| {
-            let affected = std::iter::once(table.table.clone())
-                .chain(
-                    table
-                        .downstream()
-                        .into_iter()
-                        .filter(|name| published.contains(name.as_str())),
-                )
-                .collect();
-            Incident::coded(
-                AlertKind::FreshnessBreach,
-                &table.table,
-                affected,
-                table.owner.clone(),
-            )
-        })
-        .collect();
-    let resolved = fresh
-        .iter()
-        .map(|table| Resolved {
-            kind: AlertKind::FreshnessBreach,
-            model: Some(table.table.clone()),
-        })
-        .collect();
-    Findings {
-        opened,
-        resolved,
-        duration_ms: None,
+        let Ok(settings) = self.settings() else {
+            return false;
+        };
+        // MG-REQ-0503.3: a run is alive while it holds its lock.
+        let lock = scratch_dir(&settings.work, run_id).with_extension("lock");
+        matches!(self.ports.files.lock_existing(&lock), Ok(None))
     }
 }

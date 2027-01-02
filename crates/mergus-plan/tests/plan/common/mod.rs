@@ -5,10 +5,16 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroU32;
+use std::path::Path;
 
 pub mod refresh;
 
 use mergus_plan::{Plan, PlanModel, PlanRequest, plan};
+use mergus_ports::FileSystem as _;
+use mergus_project::{
+    Identifier, ModelLanguage, Query, ReadModel, read_layout, read_model_options,
+};
+use mergus_sim::{SimFileSystem, WrittenModel};
 use serde_json::Value;
 
 /// A model `name` that reads `inputs`, whose code names them.
@@ -21,10 +27,18 @@ pub fn model(name: &str, inputs: &[&str]) -> PlanModel {
         ),
         code: format!("model {name} reads {}\n", inputs.join(", ")),
         config: BTreeMap::from([("refresh".to_owned(), Value::from("full"))]),
-        inputs: inputs.iter().map(|input| (*input).to_owned()).collect(),
+        inputs: inputs
+            .iter()
+            .map(|input| (local(input), (*input).to_owned()))
+            .collect(),
         published: false,
         steps: Vec::new(),
     }
+}
+
+/// The name that the models of these tests read the table `input` by.
+pub fn local(input: &str) -> String {
+    input.replace('.', "_")
 }
 
 /// The names `names` as a set.
@@ -36,7 +50,8 @@ pub fn names(names: &[&str]) -> BTreeSet<String> {
 /// of [`shop`].
 pub fn request(selected: &[&str]) -> PlanRequest {
     let mut request = PlanRequest::new("0.1.0", "dev", names(selected));
-    request.versions.insert("raw.erp__orders".to_owned(), None);
+    request.versions.insert("raw.orders".to_owned(), None);
+    // A result in work is enough: the store holds none.
     request
 }
 
@@ -51,10 +66,10 @@ pub fn planned(models: &[PlanModel], request: &PlanRequest) -> Plan {
     plan(models, request).unwrap()
 }
 
-/// The project `raw.erp__orders -> stg_orders -> fact_sales <- dim_customer`.
+/// The project `raw.orders -> stg_orders -> fact_sales <- dim_customer`.
 pub fn shop() -> Vec<PlanModel> {
     vec![
-        model("stg_orders", &["raw.erp__orders"]),
+        model("stg_orders", &["raw.orders"]),
         model("dim_customer", &[]),
         model("fact_sales", &["dim_customer", "stg_orders"]),
     ]
@@ -107,7 +122,6 @@ pub fn step(
                 column: (*column).to_owned(),
             })
             .collect(),
-        detected: Vec::new(),
     }
 }
 
@@ -116,4 +130,35 @@ pub fn with_steps(name: &str, steps: Vec<mergus_plan::ModelStep>) -> PlanModel {
     let mut made = model(name, &[]);
     made.steps = steps;
     made
+}
+
+/// What the project reader gives of the model that `written` says, with the code `definition` and
+/// the tests `tests`.
+pub fn read(written: &WrittenModel, definition: &str, tests: &[&str]) -> ReadModel {
+    let files = SimFileSystem::new();
+    let root = Path::new("/project");
+    let raw = ["raw.b", "raw.c"].map(|table| WrittenModel::external(table, &["id: int64"]));
+    for (path, text) in raw.iter().chain([written]).flat_map(WrittenModel::files) {
+        let path = root.join(path);
+        files.create_dir_all(path.parent().unwrap()).unwrap();
+        files.write(&path, text.as_bytes()).unwrap();
+    }
+    let layout = read_layout(&files, root).unwrap();
+    let options = read_model_options(&files, root, &layout).unwrap();
+    let model = layout.models.first().unwrap();
+    let query = Query {
+        names: BTreeMap::new(),
+        shaped_by_data: false,
+        tree: Value::Null,
+    };
+    ReadModel {
+        options: options.into_iter().next().unwrap(),
+        declaration: model.declaration.clone(),
+        identifier: Identifier::parse("mdl_aaaaaaaaaaaaaaaa").unwrap(),
+        code: definition.to_owned(),
+        query: (model.language == ModelLanguage::Sql).then_some(query),
+        definition_code: definition.to_owned(),
+        tests: tests.iter().map(|test| (*test).to_owned()).collect(),
+        inputs: Vec::new(),
+    }
 }

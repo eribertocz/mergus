@@ -4,7 +4,8 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use mergus_contracts::Text;
-use mergus_contracts::generated::mergus_lineage_v1::{Node, NodeKind, Version};
+use mergus_contracts::generated::mergus_lineage_v1::{Node, NodeKind, OlderInput, Version};
+use mergus_contracts::generated::mergus_manifest_v1 as manifest;
 
 use super::read::{RAW, Reader, Reading};
 use super::{Direction, Traced};
@@ -29,8 +30,6 @@ pub(super) struct Found {
 pub(super) struct Walk<'a> {
     traced: &'a Traced<'a>,
     readings: &'a BTreeMap<String, Reading>,
-    /// The table of each model in the manifest, by model.
-    tables: BTreeMap<&'a str, &'a str>,
     nodes: BTreeMap<String, Node>,
     edges: BTreeSet<(String, String)>,
     /// The run that reads each raw node, by its id: that of the first model found reading it.
@@ -41,15 +40,9 @@ pub(super) struct Walk<'a> {
 impl<'a> Walk<'a> {
     /// A walk of `traced` through `readings`, with nothing found yet.
     pub(super) fn new(traced: &'a Traced<'a>, readings: &'a BTreeMap<String, Reading>) -> Self {
-        let tables = traced
-            .models
-            .iter()
-            .map(|(table, model)| (model.as_str(), table.as_str()))
-            .collect();
         Self {
             traced,
             readings,
-            tables,
             nodes: BTreeMap::new(),
             edges: BTreeSet::new(),
             raw: BTreeMap::new(),
@@ -161,13 +154,18 @@ impl<'a> Walk<'a> {
     /// Adds the node of `model.column`, with the `data_version` of its manifest entry and,
     /// when `note`, the note of a Polars step; returns its id.
     fn model(&mut self, model: &str, column: Option<&str>, note: bool) -> String {
-        let table = self.tables.get(model).copied().unwrap_or(model);
-        let version = self
-            .traced
-            .manifest
-            .tables
-            .iter()
-            .find(|entry| entry.name == table)
+        let mut entries = self.traced.manifest.tables.iter();
+        let entry = entries.find(|entry| entry.name == model);
+        let older_inputs = entry
+            .and_then(|entry| entry.older_inputs.as_ref())
+            .map(|older| {
+                let input = |input: &manifest::OlderInput| OlderInput {
+                    table: input.table.clone(),
+                    loaded_at: input.loaded_at.clone(),
+                };
+                older.iter().map(input).collect()
+            });
+        let version = entry
             .and_then(|entry| entry.data_version.clone())
             .map(|data_version| Version {
                 data_version: Some(data_version),
@@ -185,6 +183,7 @@ impl<'a> Walk<'a> {
                 column: column.map(str::to_owned),
                 version,
                 note: note.then(|| Text::new(POLARS_NOTE).to_string()),
+                older_inputs,
             },
         );
         key
@@ -201,6 +200,7 @@ impl<'a> Walk<'a> {
             column: column.map(str::to_owned),
             version: None,
             note: None,
+            older_inputs: None,
         });
         key
     }

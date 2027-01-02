@@ -7,8 +7,8 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use mergus_load::{ListedFile, SourceCheck};
-use mergus_ports::Timestamp;
-use mergus_project::{Schedule, TriggerKind};
+use mergus_ports::{RETRIES, Timestamp};
+use mergus_project::{Schedule, Trigger, TriggerKind};
 use mergus_publish::{FreshTable, Judged, add};
 
 use super::decision::{ScheduledTable, decide};
@@ -34,14 +34,14 @@ pub struct Tick<'a> {
     pub gold: &'a [ScheduledTable],
 }
 
-/// The retries of a run the scheduler starts (MG-REQ-0736.1).
-pub const RETRIES: u32 = 3;
-
 /// What a tick decided.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Decision {
     /// The run to start: its reasons and its selection, empty for the whole environment.
     pub start: Option<(Vec<String>, Vec<String>)>,
+    /// Whether the run to start is a `mergus load` of the connections and tables of its selection,
+    /// empty for every one (MG-REQ-0733.8).
+    pub loads: bool,
     /// The `--retries-left` of the run to start (MG-REQ-0736.2).
     pub retries_left: u32,
     /// One line per check that failed.
@@ -125,6 +125,9 @@ pub fn tick(
     if !tick.busy && !state.paused {
         start(state, tick.now, &mut decision);
     }
+    if !tick.busy && !state.loads_paused && decision.start.is_none() {
+        start_loads(state, &mut decision);
+    }
     decide(state, tick, &mut decision);
     state.last_tick = Some(tick.now);
     decision
@@ -152,6 +155,35 @@ fn start(state: &mut ScheduleState, now: Timestamp, decision: &mut Decision) {
     }
 }
 
+/// Fills `decision` with the loads that wait, which no retry of the models holds.
+fn start_loads(state: &mut ScheduleState, decision: &mut Decision) {
+    if let Some(pending) = state.pending_loads.take() {
+        let names = pending.selections.map(|names| names.into_iter().collect());
+        decision.start = Some((pending.reasons, names.unwrap_or_default()));
+        decision.loads = true;
+    }
+}
+
+/// Adds what the `trigger` that fired for `reason` loads to the loads that wait: what its `load`
+/// says, or, for one of models while only their computing is paused, every table, or those of the
+/// `source` that has news (MG-REQ-0756.4). Whether the models of `trigger` are to run.
+fn loads(
+    state: &mut ScheduleState,
+    trigger: &Trigger,
+    (now, reason): (Timestamp, &Text),
+    source: Option<&String>,
+) -> bool {
+    let reason = reason.to_string();
+    if let Some(load) = &trigger.load {
+        state.add_loads(now, &reason, load.names());
+        return false;
+    }
+    if state.paused && !state.loads_paused {
+        state.add_loads(now, &reason, source.map(std::slice::from_ref));
+    }
+    true
+}
+
 /// The reasons of the triggers that fire at `tick`, the `cron` times since the previous tick
 /// first, then the `source` triggers whose `every` passed; one line per failed check.
 fn fired(
@@ -171,7 +203,9 @@ fn fired(
                 if fired {
                     remembered.last_fired_at = Some(tick.now);
                     let reason = text!("schedule-fired", trigger = &trigger.name);
-                    reasons.push((reason, None));
+                    if loads(state, trigger, (tick.now, &reason), None) {
+                        reasons.push((reason, None));
+                    }
                 }
             }
             TriggerKind::Source { source, every } => {
@@ -184,7 +218,9 @@ fn fired(
                         remembered.last_fired_at = Some(tick.now);
                         remembered.files.clone_from(listing);
                         let reason = text!("schedule-found", trigger = &trigger.name, source);
-                        reasons.push((reason, Some(format!("source:{source}+"))));
+                        if loads(state, trigger, (tick.now, &reason), Some(source)) {
+                            reasons.push((reason, Some(format!("source:{source}+"))));
+                        }
                     }
                     SourceCheck::Quiet => {}
                     SourceCheck::Failed(message) => lines.push(text!(

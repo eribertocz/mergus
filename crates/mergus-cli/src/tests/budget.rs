@@ -1,17 +1,15 @@
 //! MG-REQ-0716: the sessions of a run share the memory and the processors of the machine.
 
 use std::num::NonZeroU32;
-use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use mergus_cycle::Share;
-use mergus_ports::real::RealDatabase;
 use mergus_ports::{
-    Database, DatabaseConnection, DatabaseLocation, FileSystem, PortError, Resources, SessionLimit,
+    Database, DatabaseConnection, DatabaseLocation, PortError, Resources, SessionLimit,
 };
-use mergus_sim::{SimFileSystem, SimRandom};
+use mergus_sim::{SimFileSystem, SimRandom, WrittenModel};
 
-use crate::tests::{PROJECT, ROOT, Setup, project};
+use crate::tests::{PROJECT, ROOT, Setup, declare, extended, project, storing};
 
 /// The limit of each session opened, `None` for one without limit.
 type Opened = Arc<Mutex<Vec<Option<SessionLimit>>>>;
@@ -60,7 +58,7 @@ impl Database for Machine {
 fn limits(files: &SimFileSystem, args: &[&str], processors: u32) -> Vec<SessionLimit> {
     let opened = Opened::default();
     let machine = Machine {
-        inner: Box::new(RealDatabase::new(Path::new("/nonexistent"))),
+        inner: Box::new(extended()),
         resources: resources(processors),
         opened: Arc::clone(&opened),
     };
@@ -94,15 +92,25 @@ fn share(processors: u32, models: u32) -> SessionLimit {
     Share::of(resources(processors), NonZeroU32::new(models).unwrap()).session
 }
 
-/// A project of the models `models`: the name and the SQL of each.
-fn of(models: &[(&str, &str)]) -> SimFileSystem {
-    let texts: Vec<(String, &str)> = models
-        .iter()
-        .map(|(name, sql)| (format!("models/{name}.sql"), *sql))
-        .collect();
-    let mut entries = vec![("project.toml", PROJECT)];
-    entries.extend(texts.iter().map(|(path, sql)| (path.as_str(), *sql)));
-    project(&entries)
+/// A project of the models `models`: the name of each, the one it reads if any, and its SQL.
+fn of(models: &[(&str, &str, &str)]) -> SimFileSystem {
+    declared(models, "")
+}
+
+/// [`of`], with `more` in every declaration.
+fn declared(models: &[(&str, &str, &str)], more: &str) -> SimFileSystem {
+    let files = storing(project(&[("code/project.toml", PROJECT)]));
+    let models = models.iter().map(|(name, reads, sql)| {
+        let input = format!("intermediate.{reads}");
+        let inputs = if reads.is_empty() {
+            &[][..]
+        } else {
+            &[&*input]
+        };
+        WrittenModel::sql(&format!("intermediate.{name}"), inputs, &["id: int32"], sql).with(more)
+    });
+    declare(&files, &models.collect::<Vec<_>>());
+    files
 }
 
 const ONE: &str = "SELECT 1 AS id";
@@ -112,10 +120,10 @@ fn mg_req_0716_parallelism_respects_budget() {
     for (max_parallel, processors, models) in [("1", 8, 1), ("3", 8, 3), ("4", 8, 4), ("4", 2, 2)] {
         let args = ["run", "--max-parallel", max_parallel];
         let files = of(&[
-            ("a", ONE),
-            ("b", "SELECT 2 AS id"),
-            ("c", "SELECT 3 AS id"),
-            ("d", "SELECT 4 AS id"),
+            ("a", "", ONE),
+            ("b", "", "SELECT 2 AS id"),
+            ("c", "", "SELECT 3 AS id"),
+            ("d", "", "SELECT 4 AS id"),
         ]);
         let limits = limits(&files, &args, processors);
         // What runs beside no model has the whole of the share; each model, its part.
@@ -134,25 +142,21 @@ fn mg_req_0716_parallelism_respects_budget() {
 #[test]
 fn mg_req_0716_the_tests_of_a_model_share_as_the_model() {
     let of_models = |options: &str| {
-        let files = of(&[("a", ONE), ("b", "SELECT 2 AS id")]);
-        let path = Path::new(ROOT).join("models/mergus.toml");
-        files.write(&path, options.as_bytes()).unwrap();
+        let files = declared(&[("a", "", ONE), ("b", "", "SELECT 2 AS id")], options);
         let limits = limits(&files, &["run", "--max-parallel", "2"], 8);
         let one = share(8, 2);
         limits.iter().filter(|limit| **limit == one).count()
     };
-    let check = "checks = { not_null = [\"id\"] }\n";
-    let checks = ["[a]\n", check, "[b]\n", check].concat();
-    assert_eq!(of_models(&checks), of_models("") + 2);
+    assert_eq!(of_models("key: [id]"), of_models("") + 2);
 }
 
 #[test]
 fn mg_req_0716_a_model_alone_gets_the_whole_share() {
-    let alone = of(&[("a", ONE)]);
+    let alone = of(&[("a", "", ONE)]);
     let chain = of(&[
-        ("a", ONE),
-        ("b", "SELECT id FROM a"),
-        ("c", "SELECT id FROM b"),
+        ("a", "", ONE),
+        ("b", "a", "SELECT id FROM a"),
+        ("c", "b", "SELECT id FROM b"),
     ]);
     for (files, models) in [(alone, 1), (chain, 3)] {
         let limits = limits(&files, &["run"], 8);
@@ -167,8 +171,8 @@ fn mg_req_0716_a_model_alone_gets_the_whole_share() {
 
 #[test]
 fn mg_req_0716_a_preview_shares_as_a_run() {
-    let files = of(&[("a", ONE), ("b", "SELECT id FROM a")]);
-    let limits = limits(&files, &["preview", "b"], 8);
+    let files = of(&[("a", "", ONE), ("b", "a", "SELECT id FROM a")]);
+    let limits = limits(&files, &["preview", "intermediate.b"], 8);
     assert!(limits.len() >= 2, "{limits:?}");
     assert!(
         limits.iter().all(|limit| *limit == share(8, 1)),

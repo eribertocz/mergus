@@ -4,7 +4,6 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use mergus_adapter_ducklake::{Zone, zone_storage};
 use mergus_contracts::generated::mergus_plan_v1::StepAction;
 use mergus_plan::{Plan, Storage};
 use mergus_ports::{FileSystem, PortError};
@@ -60,16 +59,11 @@ impl Found {
 }
 
 /// Whether the run of `plan` in `environment` of `configuration`, that of every environment,
-/// publishes: it has a gold, and is no [`crate::MixedRun`] unless that gold is `prod`'s
+/// publishes: it is no [`crate::MixedRun`] unless its store is `prod`'s
 /// (MG-REQ-0719.5, MG-REQ-1203.5).
 #[must_use]
 pub fn publishes(configuration: &Configuration, environment: &str, plan: &Plan) -> bool {
-    let Ok(selected) = configuration.for_environment(environment) else {
-        return false;
-    };
-    let zones = zone_storage(&selected);
-    zones.iter().any(|storage| storage.zone == Zone::Gold)
-        && (shares_prod_gold(configuration, environment) || mixed_run(plan).is_none())
+    shares_prod_gold(configuration, environment) || mixed_run(plan).is_none()
 }
 
 impl Run<'_> {
@@ -79,7 +73,7 @@ impl Run<'_> {
         &self.found
     }
 
-    /// The fingerprints of the results a run of the project at `root` that starts now would find
+    /// The fingerprints of the results a run of the work folder `work` that starts now would find
     /// in work, deleting nothing and taking no lock: what makes a plan the one of that run
     /// (MG-REQ-0712). No row is read, so a result whose rows were damaged counts
     /// (MG-REQ-0707.1).
@@ -87,8 +81,8 @@ impl Run<'_> {
     /// # Errors
     ///
     /// Fails with [`RunError::Work`] when the work zone cannot be read.
-    pub fn results(files: &dyn FileSystem, root: &Path) -> Result<Found, RunError> {
-        let candidates = Candidates::new(files, root, root);
+    pub fn results(files: &dyn FileSystem, work: &Path) -> Result<Found, RunError> {
+        let candidates = Candidates::new(files, work, work);
         candidates.found(candidates.opening()?)
     }
 }
@@ -113,7 +107,7 @@ impl Candidates<'_> {
         match self.files.list_dir(&marks) {
             Ok(models) => Ok(!models.is_empty()),
             Err(PortError::NotFound(_)) => Ok(false),
-            Err(error) => Err(RunError::work(self.root, &marks, &error)),
+            Err(error) => Err(RunError::work(&marks, &error)),
         }
     }
 
@@ -138,13 +132,13 @@ impl Candidates<'_> {
         let mark = self.dir(fingerprint).join(UNPROVED).join(model);
         match self.files.remove_file(&mark) {
             Ok(()) | Err(PortError::NotFound(_)) => Ok(()),
-            Err(error) => Err(RunError::work(self.root, &mark, &error)),
+            Err(error) => Err(RunError::work(&mark, &error)),
         }
     }
 }
 
 /// Records what stage 6 of the run `run_id`, of the scratch directory `scratch`, of the project at
-/// `root` said of its results: a plan may take those that passed, and no later one takes those
+/// `work` said of its results: a plan may take those that passed, and no later one takes those
 /// that failed (MG-REQ-0803.3).
 ///
 /// # Errors
@@ -152,11 +146,11 @@ impl Candidates<'_> {
 /// Fails with [`RunError::Work`] when one cannot be recorded, deleted or marked.
 pub fn judge_results(
     files: &dyn FileSystem,
-    root: &Path,
+    work: &Path,
     (run_id, scratch): (&str, &Path),
     judged: &JudgedResults<'_>,
 ) -> Result<(), RunError> {
-    let candidates = Candidates::new(files, root, scratch);
+    let candidates = Candidates::new(files, work, scratch);
     for (fingerprint, model) in &judged.passed {
         candidates.prove(fingerprint, model)?;
     }

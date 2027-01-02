@@ -11,7 +11,7 @@ use super::{Answer, Answering, Machine, ROOT, ask, assert_story, flag, option, w
 fn mg_req_1301_a_project_is_made_once() {
     let mut machine = Machine::new(&[]);
     ask!(machine, init, InitRequest, flag("--dry-run"));
-    ask!(machine, init, InitRequest, option("--location", "lake"));
+    ask!(machine, init, InitRequest, option("--data", "lake"));
     ask!(machine, init, InitRequest);
     assert_story!(machine, "init");
 }
@@ -19,7 +19,7 @@ fn mg_req_1301_a_project_is_made_once() {
 #[test]
 fn mg_req_1301_a_person_is_asked_for_what_the_words_do_not_say() {
     let mut machine = Machine::new(&[]);
-    machine.person = Answering(Answer::Text("../bakery".to_owned()));
+    machine.person = Answering(Answer::Text("bakery".to_owned()));
     ask!(machine, init, InitRequest);
     machine.person = Answering(Answer::Cancelled);
     ask!(machine, init, InitRequest);
@@ -36,7 +36,7 @@ fn mg_req_1301_a_person_is_asked_for_what_the_words_do_not_say() {
 
 #[test]
 fn mg_req_1304_a_source_and_a_model_are_added_once() {
-    let mut machine = Machine::new(&[("project.toml", "name = \"shop\"\n")]);
+    let mut machine = Machine::new(&[("code/project.toml", "name = \"shop\"\n")]);
     ask!(
         machine,
         add_source,
@@ -77,12 +77,27 @@ fn mg_req_1304_a_source_and_a_model_are_added_once() {
 #[test]
 fn mg_req_0699_the_models_take_their_canonical_form() {
     let mut machine = Machine::new(&[
-        ("project.toml", "name = \"shop\"\n"),
-        ("models/orders.sql", "select 1 as id"),
-        ("models/broken.sql", "select from from"),
+        ("code/project.toml", "name = \"shop\"\n"),
+        (
+            "code/models/orders.model.yaml",
+            "pauta: 1\nname: intermediate.orders\ncode: {duckdb: orders.sql}\n\
+             columns: {id: int32}\n",
+        ),
+        ("code/models/orders.sql", "select 1 as id"),
+        (
+            "code/models/broken.model.yaml",
+            "pauta: 1\nname: intermediate.broken\ncode: {duckdb: broken.sql}\n\
+             columns: {id: int32}\n",
+        ),
+        ("code/models/broken.sql", "select from from"),
     ]);
     ask!(machine, fmt, FmtRequest);
-    machine.write("models/broken.sql", "SELECT id FROM orders\n");
+    machine.write(
+        "code/models/broken.model.yaml",
+        "pauta: 1\nname: intermediate.broken\ninputs: {orders: intermediate.orders}\n\
+         code: {duckdb: broken.sql}\ncolumns: {id: int32}\n",
+    );
+    machine.write("code/models/broken.sql", "SELECT id FROM orders\n");
     ask!(machine, fmt, FmtRequest, flag("--check"));
     ask!(machine, fmt, FmtRequest, flag("--dry-run"));
     ask!(machine, fmt, FmtRequest);
@@ -93,9 +108,9 @@ fn mg_req_0699_the_models_take_their_canonical_form() {
 #[test]
 fn mg_req_1007_a_secret_is_kept_and_never_told() {
     let mut machine = Machine::new(&[
-        ("project.toml", "name = \"shop\"\n"),
+        ("code/project.toml", "name = \"shop\"\n"),
         (
-            "sources/till.toml",
+            "code/sources/till.toml",
             "kind = \"database\"\nengine = \"postgresql\"\n\
              connection = { secret = \"till\" }\n[tables.sales]\n",
         ),
@@ -116,19 +131,31 @@ fn mg_req_1007_a_secret_is_kept_and_never_told() {
 fn mg_req_1346_doctor_says_where_each_setting_comes_from() {
     let mut machine = Machine::new(&[
         (
-            "project.toml",
-            "name = \"shop\"\n[raw]\nprofile = \"local\"\nlocation = \"raw\"\n\
-             [gold]\nprofile = \"shared\"\nlocation = \"gold\"\ncatalog = \"postgresql\"\n\
-             [environments.staging.gold]\nprofile = \"local\"\nlocation = \"staging\"\n\
+            "code/project.toml",
+            "name = \"shop\"\n[warehouse]\nlocation = \"gold\"\n\
+             [environments.staging.warehouse]\nlocation = \"staging\"\n\
              [environments.dev-ana]\n",
         ),
-        ("models/orders.sql", "SELECT 1 AS id\n"),
+        (
+            "code/models/orders.model.yaml",
+            "pauta: 1\nname: intermediate.orders\ncode: {duckdb: orders.sql}\n\
+             columns: {id: int32}\n",
+        ),
+        ("code/models/orders.sql", "SELECT 1 AS id\n"),
     ]);
     ask!(machine, doctor, DoctorRequest);
     ask!(machine, doctor, DoctorRequest, option("--env", "staging"));
     ask!(machine, doctor, DoctorRequest, option("--env", "dev-ana"));
     // No program of this machine can be confined.
-    machine.write("models/rated.py", "def rated(orders):\n    return orders\n");
+    machine.write(
+        "code/models/rated.model.yaml",
+        "pauta: 1\nname: intermediate.rated\ninputs: {orders: intermediate.orders}\n\
+         code: {python: {file: rated.py, function: rated}}\ncolumns: {id: int32}\n",
+    );
+    machine.write(
+        "code/models/rated.py",
+        "def rated(orders):\n    return orders\n",
+    );
     ask!(machine, doctor, DoctorRequest);
     // The user's own settings.
     let settings = Path::new("/home/ana/.config/mergus/config.toml");

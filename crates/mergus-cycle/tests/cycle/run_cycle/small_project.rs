@@ -16,6 +16,12 @@ pub fn root() -> &'static Path {
     Path::new("/p")
 }
 
+/// The work folder of the project.
+#[cfg(test)]
+pub fn work() -> &'static Path {
+    Path::new("/p/work")
+}
+
 /// `relative`, separated by `/`, under the root, one component at a time.
 #[cfg(test)]
 pub fn at(relative: &str) -> PathBuf {

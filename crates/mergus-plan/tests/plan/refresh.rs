@@ -1,4 +1,4 @@
-//! Refresh: MG-REQ-0651 to MG-REQ-0654.
+//! Refresh: MG-REQ-0652 to MG-REQ-0654.
 
 #![cfg(test)]
 
@@ -11,7 +11,7 @@ use mergus_plan::{Grain, Instant, Range, Refresh, plan, refresh};
 use serde_json::json;
 
 #[test]
-fn mg_req_0651_full_refresh_default() {
+fn mg_req_0712_full_refresh_default() {
     let mut plain = model("dim_customer", &[]);
     plain.config.remove("refresh");
     assert_eq!(refresh(&plain).unwrap(), Refresh::Full);

@@ -6,6 +6,7 @@ use serde_json::Value;
 
 use super::ConfigKind;
 use super::convert::{self, Converted, Segment, dotted};
+use super::warehouse::WAREHOUSE;
 use crate::{ProjectError, is_valid_name};
 
 /// The key of a reference to a secret by its name.
@@ -145,15 +146,13 @@ fn reference_keys(kind: ConfigKind, value: &Value) -> Vec<Vec<Segment>> {
         ConfigKind::Project => {
             push(&["alerts", "webhook"]);
             push(&["alerts", "signing_key"]);
-            for zone in ["raw", "gold", "ops"] {
-                if value.get(zone).is_some_and(is_cloud) {
-                    push(&[zone, "catalog"]);
-                }
+            if value.get(WAREHOUSE).is_some_and(in_postgres) {
+                push(&[WAREHOUSE, "catalog"]);
             }
             let environments = value.get("environments").and_then(Value::as_object);
             for (name, environment) in environments.into_iter().flatten() {
-                if environment.get("gold").is_some_and(is_cloud) {
-                    push(&["environments", name, "gold", "catalog"]);
+                if environment.get(WAREHOUSE).is_some_and(in_postgres) {
+                    push(&["environments", name, WAREHOUSE, "catalog"]);
                 }
             }
         }
@@ -161,10 +160,10 @@ fn reference_keys(kind: ConfigKind, value: &Value) -> Vec<Vec<Segment>> {
     keys
 }
 
-/// Whether the catalog of the zone `table` is a PostgreSQL one, given by a secret; the
-/// catalog of any other profile is a path (MG-REQ-0521).
-fn is_cloud(table: &Value) -> bool {
-    table.get("profile").and_then(Value::as_str) == Some("cloud")
+/// Whether the catalog of the store `table` is in PostgreSQL, given by a secret; the only
+/// other one is the word `sqlite` (MG-REQ-0532.1).
+fn in_postgres(table: &Value) -> bool {
+    table.get("catalog").is_some_and(Value::is_object)
 }
 
 /// The value at `at`, a path of table keys.

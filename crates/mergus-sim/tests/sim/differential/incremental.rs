@@ -1,16 +1,16 @@
 //! Incremental loads by periods against a full rebuild: a source table changes period after
-//! period and is loaded incrementally after each; a second raw zone loads only its final
+//! period and is loaded incrementally after each; a second store loads only its final
 //! state, in one load. Both current tables must hold the same rows.
 
 use std::collections::BTreeMap;
 use std::num::NonZeroU32;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use arrow::array::RecordBatch;
 use mergus_adapter::StorageAdapter;
 use mergus_adapter_ducklake::DuckLakeAdapter;
-use mergus_load::{Stores, TableLoad, load_table};
+use mergus_load::{PartFiles, Stores, TableLoad, load_table};
 use mergus_ports::real::RealFileSystem;
 use mergus_ports::{
     Database, DatabaseLocation, DuckLakeCatalog, FileSystem, SqlValue, Timestamp, sql,
@@ -39,7 +39,7 @@ const DAY_ONE: i64 = 1_767_225_600_000_000;
 const HOUR: i64 = 3_600_000_000;
 /// The hours of one period.
 const PERIOD: i64 = 10;
-/// The metadata columns that name a load: they differ between the two zones by design.
+/// The metadata columns that name a load: they differ between the two stores by design.
 const LOAD_COLUMNS: [&str; 2] = ["_load_id", "_extracted_at"];
 
 /// One row of the source: `sale_id`, `amount` and `updated_at` in hours after [`DAY_ONE`].
@@ -54,7 +54,7 @@ pub fn agree(real: &Real, seed: u64) {
     let chunk = draw
         .chance(50)
         .then(|| NonZeroU32::new(u32::try_from(draw.between(1, 5)).unwrap()).unwrap());
-    let Some(mut incremental) = Zones::open(real, &dir.join("incremental"), seed) else {
+    let Some(mut incremental) = Loaded::open(real, &dir.join("incremental"), seed) else {
         return;
     };
     let file = dir.join("erp.duckdb");
@@ -64,7 +64,7 @@ pub fn agree(real: &Real, seed: u64) {
         store(&real.database, &file, &rows);
         incremental.load(real, &file, &source, &table, chunk);
     }
-    let Some(mut full) = Zones::open(real, &dir.join("full"), seed) else {
+    let Some(mut full) = Loaded::open(real, &dir.join("full"), seed) else {
         return;
     };
     full.load(real, &file, &source, &table, chunk);
@@ -72,9 +72,9 @@ pub fn agree(real: &Real, seed: u64) {
     same_result(pair, seed, false, incremental.current(), full.current());
 }
 
-/// The source `erp`, as `mergus-project` reads `sources/erp.toml`.
+/// The source `erp`, as `mergus-project` reads `code/sources/erp.toml`.
 fn source() -> Source {
-    let path = "sources/erp.toml";
+    let path = "code/sources/erp.toml";
     let value = toml_to_json(path, SOURCE).unwrap();
     Source {
         name: "erp".to_owned(),
@@ -139,30 +139,30 @@ fn store(database: &dyn Database, file: &Path, rows: &BTreeMap<i64, Row>) {
     }
 }
 
-/// The raw and ops zones of one world, on real DuckLake, and its clock.
-struct Zones {
-    raw: DuckLakeAdapter,
-    ops: DuckLakeAdapter,
+/// The store of one world, on real DuckLake, and its clock.
+struct Loaded {
+    store: DuckLakeAdapter,
+    /// Where its loads keep what they read until it is in the store.
+    parts: PathBuf,
     clock: SimClock,
     random: SimRandom,
 }
 
-impl Zones {
-    /// New, empty zones under `dir`. `None` when DuckLake is unavailable and `CI` is unset.
+impl Loaded {
+    /// A new, empty store under `dir`. `None` when DuckLake is unavailable and `CI` is unset.
     fn open(real: &Real, dir: &Path, seed: u64) -> Option<Self> {
         RealFileSystem.create_dir_all(dir).unwrap();
-        let zone = |name: &str| {
-            let catalog = DuckLakeCatalog {
-                alias: name.to_owned(),
-                metadata: dir.join(format!("{name}.ducklake")).display().to_string(),
-                data_path: dir.join(name).display().to_string(),
-            };
-            crate::differential::pinned::open(real, &catalog)
+        let catalog = DuckLakeCatalog {
+            alias: "store".to_owned(),
+            metadata: dir.join("catalog.ducklake").display().to_string(),
+            data_path: dir.join("data").display().to_string(),
+            encrypted: true,
+            writer: None,
         };
         let start = Timestamp::from_unix_nanos(i128::from(DAY_ONE + 100 * HOUR) * 1_000);
         Some(Self {
-            raw: zone("raw")?,
-            ops: zone("ops")?,
+            parts: dir.join("work").join("loads"),
+            store: crate::differential::pinned::open(real, &catalog)?,
             clock: SimClock::new(seed, start, ClockFaults::default()),
             random: SimRandom::new(seed),
         })
@@ -182,17 +182,19 @@ impl Zones {
             source,
             table,
             chunk_rows: chunk,
-            raw_version: self.raw.latest().unwrap(),
-            ops_version: self.ops.latest().unwrap(),
+            version: self.store.latest().unwrap(),
             pii_key: None,
         };
         let mut stores = Stores {
-            raw: &mut self.raw,
-            ops: &mut self.ops,
+            store: &mut self.store,
             clock: &self.clock,
             random: &self.random,
             cancel: None,
             witness: None,
+            parts: PartFiles {
+                files: &RealFileSystem,
+                folder: &self.parts,
+            },
         };
         load_table(&mut stores, &mut attached, &load).unwrap();
         self.clock.advance(Duration::from_secs(60));
@@ -200,10 +202,10 @@ impl Zones {
 
     /// The rows of the current table, without the columns that name the load.
     fn current(&self) -> Rows {
-        let version = self.raw.latest().unwrap().unwrap();
+        let version = self.store.latest().unwrap().unwrap();
         let batches: Vec<RecordBatch> = self
-            .raw
-            .read_at("erp__sales", &version)
+            .store
+            .read_at("raw.sales", &version)
             .unwrap()
             .map(Result::unwrap)
             .collect();

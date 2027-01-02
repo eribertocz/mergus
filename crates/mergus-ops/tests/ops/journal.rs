@@ -7,8 +7,8 @@ use crate::common;
 use std::path::{Path, PathBuf};
 
 use common::{
-    FILES, NOW, RUN, clock, database, finalize, finished, reopen, settings, started, step, strings,
-    temp_root,
+    FILES, RUN, clock, clock_at, database, finalize, finished, reopen, settings, started, step,
+    strings, temp_root,
 };
 use mergus_ops::{
     Field, Journal, JournalLines, JournalLock, Level, LineKind, Log, Name, OpsError, OpsSettings,
@@ -51,9 +51,7 @@ fn crashed(root: &Path, settings: &OpsSettings) -> PathBuf {
     let kept = journal.close();
     let line = json!({"kind": "step", "data": step(OTHER, "orders", 3, AT)});
     assert_eq!(lines(&kept)[1], line);
-    let expected = root
-        .join(".mergus/ops/journal")
-        .join(format!("{OTHER}.jsonl"));
+    let expected = root.join("work/journal").join(format!("{OTHER}.jsonl"));
     assert_eq!(kept, expected);
     kept
 }
@@ -66,14 +64,7 @@ fn mg_req_1102_journal_survives_crash() {
     let copy = FILES.read(&kept).unwrap();
 
     // The next run loads it first, then deletes it.
-    let recovery = recover(
-        &database(&root),
-        &FILES,
-        &settings,
-        RUN,
-        Timestamp::from_unix_nanos(NOW),
-    )
-    .unwrap();
+    let recovery = recover(&database(), &FILES, &settings, RUN, &clock()).unwrap();
     assert_eq!(recovery.loaded, std::slice::from_ref(&kept));
     assert!(!FILES.exists(&kept).unwrap());
     let mut store = reopen(&root);
@@ -91,14 +82,7 @@ fn mg_req_1102_journal_survives_crash() {
 
     // Loading it twice adds no row twice.
     FILES.write(&kept, &copy).unwrap();
-    recover(
-        &database(&root),
-        &FILES,
-        &settings,
-        RUN,
-        Timestamp::from_unix_nanos(NOW),
-    )
-    .unwrap();
+    recover(&database(), &FILES, &settings, RUN, &clock()).unwrap();
     let mut store = reopen(&root);
     for rows in [
         sql!("SELECT count(*) FROM runs"),
@@ -107,14 +91,14 @@ fn mg_req_1102_journal_survives_crash() {
         assert_eq!(strings(&mut store, &rows), ["1"], "{rows}");
     }
     drop(store);
-    locked_journals(&root, &settings);
+    locked_journals(&settings);
 }
 
 #[cfg(test)]
 /// MG-REQ-1102.4 and .6: a journal whose lock a live command holds is skipped, and loaded once
 /// the lock is released; only its owner deletes its lock file, and recovery deletes a free
 /// lock file with no journal only when it is more than 24 hours old.
-fn locked_journals(root: &Path, settings: &OpsSettings) {
+fn locked_journals(settings: &OpsSettings) {
     let held = JournalLock::take(&FILES, settings, OTHER).unwrap().unwrap();
     assert!(
         JournalLock::take(&FILES, settings, OTHER)
@@ -127,8 +111,8 @@ fn locked_journals(root: &Path, settings: &OpsSettings) {
         .append(LineKind::Event, &started(OTHER, AT))
         .unwrap();
     let live = journal.close();
-    let now = Timestamp::from_unix_nanos(NOW);
-    let recovery = recover(&database(root), &FILES, settings, RUN, now).unwrap();
+    let now = clock();
+    let recovery = recover(&database(), &FILES, settings, RUN, &now).unwrap();
     assert_eq!(recovery.skipped, std::slice::from_ref(&live));
     assert!(recovery.loaded.is_empty());
     assert!(FILES.exists(&live).unwrap());
@@ -138,14 +122,14 @@ fn locked_journals(root: &Path, settings: &OpsSettings) {
     drop(held);
     assert!(!journal_locked(&FILES, settings, OTHER).unwrap());
     let lock_file = settings.journal_lock(OTHER);
-    let recovery = recover(&database(root), &FILES, settings, RUN, now).unwrap();
+    let recovery = recover(&database(), &FILES, settings, RUN, &now).unwrap();
     assert_eq!(recovery.loaded, [live]);
     assert!(FILES.exists(&lock_file).unwrap());
     let modified = FILES.entry(&lock_file).unwrap().modified.unix_nanos();
     let hours = |count: i128| Timestamp::from_unix_nanos(modified + count * 3_600_000_000_000);
-    recover(&database(root), &FILES, settings, RUN, hours(23)).unwrap();
+    recover(&database(), &FILES, settings, RUN, &clock_at(hours(23))).unwrap();
     assert!(FILES.exists(&lock_file).unwrap());
-    recover(&database(root), &FILES, settings, RUN, hours(25)).unwrap();
+    recover(&database(), &FILES, settings, RUN, &clock_at(hours(25))).unwrap();
     assert!(!FILES.exists(&lock_file).unwrap());
 
     // A lock tested without being held leaves no file; its owner deletes it on release.
@@ -176,14 +160,7 @@ fn mg_req_1102_journals_load_oldest_first() {
     }
     let older_time = FILES.entry(&older).unwrap().modified;
     assert!(older_time < FILES.entry(&newer).unwrap().modified);
-    let recovery = recover(
-        &database(&root),
-        &FILES,
-        &settings,
-        RUN,
-        Timestamp::from_unix_nanos(NOW),
-    )
-    .unwrap();
+    let recovery = recover(&database(), &FILES, &settings, RUN, &clock()).unwrap();
     assert_eq!(recovery.loaded, [older, newer]);
     let mut store = reopen(&root);
     assert_eq!(
@@ -199,13 +176,7 @@ fn mg_req_1102_finalizer_loads_then_deletes_the_journal() {
     let mut journal = Journal::create(&FILES, &settings, RUN, None).unwrap();
     journal.append(LineKind::Event, &started(RUN, AT)).unwrap();
     let end = finished(RUN, "2026-11-22T23:15:16.000Z", 0);
-    finalize(
-        &root,
-        &settings,
-        journal,
-        &end,
-        Timestamp::from_unix_nanos(NOW),
-    );
+    finalize(&settings, journal, &end, clock().now());
     let mut store = reopen(&root);
     let mine = sql!(
         "SELECT status || ' ' || exit_code || ' ' || duration_ms || ' ' \
@@ -236,13 +207,7 @@ fn mg_req_1101_run_id_everywhere() {
     for line in lines(&settings.log(RUN)) {
         assert_eq!(line["run_id"], RUN, "{line}");
     }
-    finalize(
-        &root,
-        &settings,
-        journal,
-        &finished(RUN, AT, 0),
-        clock.now(),
-    );
+    finalize(&settings, journal, &finished(RUN, AT, 0), clock.now());
     let mut store = reopen(&root);
     for sql in [
         sql!("SELECT DISTINCT run_id FROM runs"),
@@ -290,13 +255,7 @@ fn mg_req_0276_ops_tables_hold_no_secret_or_pii() {
             .unwrap()
             .contains("hunter2")
     );
-    finalize(
-        &root,
-        &settings,
-        journal,
-        &finished(RUN, AT, 0),
-        clock().now(),
-    );
+    finalize(&settings, journal, &finished(RUN, AT, 0), clock().now());
     let mut store = reopen(&root);
     for table in mergus_ops::tables::TABLES {
         let name = table.name;
@@ -305,12 +264,12 @@ fn mg_req_0276_ops_tables_hold_no_secret_or_pii() {
             "SELECT count(*) FROM {table} t WHERE CAST(t AS VARCHAR) LIKE '%hunter2%'",
             table
         );
-        assert_eq!(strings(&mut store, &sql), ["0"], "ops.{name}");
+        assert_eq!(strings(&mut store, &sql), ["0"], "{name}");
     }
 }
 
 #[cfg(test)]
-/// A database that cannot be opened, as when another process holds `ops.duckdb`.
+/// A database that cannot be opened, as when its disk fails.
 struct Locked;
 
 #[cfg(test)]
@@ -342,7 +301,7 @@ fn mg_req_0277_ops_failure_does_not_block_publication() {
         &settings,
         journal.path(),
         &pending,
-        clock().now(),
+        &clock(),
     );
     let Err(error) = failed else {
         panic!("the locked database was written")
@@ -350,7 +309,7 @@ fn mg_req_0277_ops_failure_does_not_block_publication() {
     // The caller keeps the journal and records the incident in it.
     let text = String::from_utf8(FILES.read(journal.path()).unwrap()).unwrap();
     let affected = JournalLines::parse("j", &text).unwrap().tables();
-    assert_eq!(affected, ["ops.runs", "ops.steps"]);
+    assert_eq!(affected, ["operations.runs", "operations.steps"]);
     let incident = load_incident(RUN, &error.to_string(), &affected, AT);
     journal.append(LineKind::Incident, &incident).unwrap();
     journal.append(LineKind::Event, &end).unwrap();
@@ -358,15 +317,15 @@ fn mg_req_0277_ops_failure_does_not_block_publication() {
     assert!(FILES.exists(&kept).unwrap());
 
     // A later run loads it, with its incident.
-    let now = Timestamp::from_unix_nanos(NOW);
-    let recovery = recover(&database(&root), &FILES, &settings, OTHER, now).unwrap();
+    let now = clock();
+    let recovery = recover(&database(), &FILES, &settings, OTHER, &now).unwrap();
     assert_eq!(recovery.loaded, [kept]);
     let mut store = reopen(&root);
     let incidents = sql!(
         "SELECT code || ' ' || state || ' ' || affected_tables || ' ' || run_id \
                      FROM incidents"
     );
-    let expected = format!("MG-1101 open [\"ops.runs\",\"ops.steps\"] {RUN}");
+    let expected = format!("MG-1101 open [\"operations.runs\",\"operations.steps\"] {RUN}");
     assert_eq!(strings(&mut store, &incidents), [expected]);
     assert!(
         strings(&mut store, &sql!("SELECT cause FROM incidents"))[0].contains("Could not set lock")
@@ -375,4 +334,41 @@ fn mg_req_0277_ops_failure_does_not_block_publication() {
         strings(&mut store, &sql!("SELECT status FROM runs")),
         ["succeeded"]
     );
+}
+
+/// MG-REQ-0536.3: the rows of a failed test are kept until it passes in its own environment. A
+/// contract is not a test, and says nothing of one with its name.
+#[test]
+fn mg_req_0536_3_failing_rows_are_of_a_test_and_its_environment() {
+    let root = temp_root("failing-rows");
+    let settings = settings(&root);
+    let quality = |kind: &str| {
+        let row = json!({"run_id": RUN, "model": "orders", "test": "not_null_id", "kind": kind,
+            "status": "passed", "failing_rows": 0, "measured": null, "recorded_at": AT});
+        (LineKind::Quality, row)
+    };
+    let failing = |id: i64| {
+        let row =
+            json!({"run_id": RUN, "model": "orders", "test": "not_null_id", "row": {"id": id}});
+        (LineKind::FailingRow, row)
+    };
+    let run = |environment: &str, line: (LineKind, Value)| {
+        let mut journal = Journal::create(&FILES, &settings, RUN, None).unwrap();
+        let mut start = started(RUN, AT);
+        start["environment"] = json!(environment);
+        journal.append(LineKind::Event, &start).unwrap();
+        journal.append(line.0, &line.1).unwrap();
+        finalize(&settings, journal, &finished(RUN, AT, 0), clock().now());
+        let kept = FILES.list_dir(&settings.failing_rows()).unwrap_or_default();
+        kept.len()
+    };
+    assert_eq!(run("prod", failing(1)), 1);
+    assert_eq!(
+        run("staging", failing(2)),
+        2,
+        "each environment has its own"
+    );
+    assert_eq!(run("prod", quality("contract")), 2);
+    assert_eq!(run("staging", quality("test")), 1);
+    assert_eq!(run("prod", quality("test")), 0);
 }

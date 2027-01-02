@@ -1,20 +1,21 @@
 //! Finding the project: the nearest directory, from the current one upwards, that holds
-//! `project.toml` (MG-REQ-1344), or the directory of the file `--project-file` names
+//! `project.toml` (MG-REQ-1344), or the one of the folder `--project` names
 //! (MG-REQ-1354.2); and the cache directory `[cache]` sets (MG-REQ-1550.2).
 
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
+use mergus_cycle::CycleError;
 use mergus_ports::{Environment, FileSystem, Operation, Place, PortError, PortName};
-use mergus_upkeep::plain;
+use mergus_project::{CODE, plain, work_folder};
 
 use crate::commands::args;
 use crate::commands::backup;
 use crate::commands::error::CommandError;
-use crate::commands::table::{Command, PROJECT_FILE};
+use crate::commands::table::{Command, PROJECT_FOLDER};
 
 /// The name of the file that makes a directory a project.
-const PROJECT_TOML: &str = "project.toml";
+const PROJECT_TOML: &str = "code/project.toml";
 
 /// Returns the root of the project the command works on.
 ///
@@ -29,51 +30,45 @@ pub(crate) fn find(
     let start = environment
         .current_dir()
         .map_err(|error| CommandError::Unreadable(error.text()))?;
-    for directory in start.ancestors() {
-        let found = files
-            .exists(&directory.join(PROJECT_TOML))
-            .map_err(|error| CommandError::Unreadable(error.text()))?;
-        if found {
-            return Ok(directory.to_path_buf());
-        }
-    }
-    Err(CommandError::ProjectNotFound {
+    above(files, &start)?.ok_or_else(|| CommandError::ProjectNotFound {
         start: start.display().to_string(),
     })
 }
 
-/// Returns the directory of the file `given` to `--project-file`, relative to the current
-/// directory (MG-REQ-1354.2).
+/// Returns the folder `given` to `--project`, relative to the current directory: that of the
+/// project, `code/` or any folder inside them (MG-REQ-0538.3).
 ///
 /// # Errors
 ///
-/// Fails with [`CommandError::NotAProjectFile`] when `given` is not an existing file named
-/// `project.toml`, and with [`CommandError::Unreadable`] when that cannot be known.
-pub(crate) fn of_file(
+/// Fails with [`CommandError::NotAProject`] when no project is in `given` or in a folder above
+/// it, and with [`CommandError::Unreadable`] when that cannot be known.
+pub(crate) fn of_folder(
     environment: &dyn Environment,
     files: &dyn FileSystem,
     given: &str,
 ) -> Result<PathBuf, CommandError> {
     let unreadable = |error: PortError| CommandError::Unreadable(error.text());
-    let refused = || CommandError::NotAProjectFile {
+    let start = environment.current_dir().map_err(unreadable)?;
+    let found = above(files, &plain(&start.join(given)))?;
+    found.ok_or_else(|| CommandError::NotAProject {
         given: given.to_owned(),
-    };
-    let path = if Path::new(given).is_absolute() {
-        PathBuf::from(given)
-    } else {
-        environment.current_dir().map_err(unreadable)?.join(given)
-    };
-    if path.file_name() != Some(OsStr::new(PROJECT_TOML)) {
-        return Err(refused());
-    }
-    // A directory of that name exists too, and only a directory can be listed.
-    if !files.exists(&path).map_err(unreadable)? || files.list_dir(&path).is_ok() {
-        return Err(refused());
-    }
-    path.parent().map(plain).ok_or_else(refused)
+    })
 }
 
-/// An environment whose current directory is the one of `--project-file`, so that every
+/// The folder of the project that holds `start`: the nearest one with `code/project.toml`.
+fn above(files: &dyn FileSystem, start: &Path) -> Result<Option<PathBuf>, CommandError> {
+    for directory in start.ancestors() {
+        let found = files
+            .exists(&directory.join(PROJECT_TOML))
+            .map_err(|error| CommandError::Unreadable(error.text()))?;
+        if found {
+            return Ok(Some(directory.to_path_buf()));
+        }
+    }
+    Ok(None)
+}
+
+/// An environment whose current directory is the one of `--project`, so that every
 /// command finds that project at once, without walking (MG-REQ-1354.2).
 pub(crate) struct ProjectEnvironment<'a> {
     pub(crate) inner: &'a dyn Environment,
@@ -134,8 +129,8 @@ pub(crate) fn of_command(environment: &dyn Environment, files: &dyn FileSystem) 
     if invocation.command == Command::BackupVerify {
         return backup::project_of(environment, &invocation).ok();
     }
-    match invocation.value(PROJECT_FILE) {
-        Some(given) => of_file(environment, files, given).ok(),
+    match invocation.value(PROJECT_FOLDER) {
+        Some(given) => of_folder(environment, files, given).ok(),
         None => find(environment, files).ok(),
     }
 }
@@ -150,9 +145,37 @@ pub(crate) fn cache_of(files: &dyn FileSystem, root: &Path) -> Option<PathBuf> {
     (!location.is_empty()).then(|| root.join(location))
 }
 
-/// Whether `path` names a text a project is written in, `.toml`, `.sql` or `.py`, outside its
-/// `.mergus` directory: the files a command reads once (MG-REQ-1355.1).
+/// The work folder of the project at `root`, in the cache folder of the user of `environment`
+/// (MG-REQ-0540.1).
+///
+/// # Errors
+///
+/// Fails with [`CycleError::NoDatabase`] when the user has no cache directory.
+pub(crate) fn work_of(
+    environment: &dyn Environment,
+    files: &dyn FileSystem,
+    root: &Path,
+) -> Result<PathBuf, CommandError> {
+    let cache = cache_folder(environment, files, root).ok_or(CycleError::NoDatabase)?;
+    Ok(work_folder(&cache, root))
+}
+
+/// The cache folder of the project at `root`: the one it sets, or `mergus/` in the user cache
+/// directory of `environment`; `None` without one.
+pub(crate) fn cache_folder(
+    environment: &dyn Environment,
+    files: &dyn FileSystem,
+    root: &Path,
+) -> Option<PathBuf> {
+    cache_of(files, root).or_else(|| Some(environment.cache_dir()?.join("mergus")))
+}
+
+/// Whether `path` names a text a project is written in, a `.toml`, `.sql`, `.py` or `.model.yaml` in
+/// its `code/`: the files a command reads once (MG-REQ-1355.1).
 pub(crate) fn is_project_file(path: &Path) -> bool {
     let extension = path.extension().and_then(OsStr::to_str);
-    matches!(extension, Some("toml" | "sql" | "py")) && !path.iter().any(|part| part == ".mergus")
+    let name = path.file_name().and_then(OsStr::to_str);
+    let is_declaration = name.is_some_and(|name| name.ends_with(".model.yaml"));
+    (is_declaration || matches!(extension, Some("toml" | "sql" | "py")))
+        && path.components().any(|part| part.as_os_str() == CODE)
 }

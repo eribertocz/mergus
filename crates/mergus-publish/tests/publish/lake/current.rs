@@ -2,19 +2,16 @@
 
 use mergus_catalog::{CatalogStore, DocumentKind};
 use mergus_contracts::generated::mergus_manifest_v1::{MergusManifest, Table};
+use mergus_publish::published_in;
 use serde_json::Value;
 
-use super::{Lake, OWN, published};
+use super::{Lake, published};
 
 impl Lake {
     /// The catalog that `environment` publishes to.
     pub(super) fn catalog(&self, environment: &str) -> CatalogStore<'_> {
-        let gold = if environment == OWN {
-            &self.own
-        } else {
-            &self.gold
-        };
-        CatalogStore::local(&self.files, gold)
+        let read = self.read(environment);
+        published_in(&self.files, &read.configuration.warehouse(&read.root))
     }
 
     /// The current manifest of `environment`.

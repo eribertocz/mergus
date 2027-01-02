@@ -1,6 +1,6 @@
 //! `.py` models read through the tree of the [`Python`] port, never imported (MG-REQ-0611):
 //! public functions are steps (MG-REQ-0612), each returns a Polars LazyFrame (MG-REQ-0687.1),
-//! parameter names wire the steps (MG-REQ-0614, MG-REQ-0695), the function named like the file is the
+//! parameter names wire the steps (MG-REQ-0614), the function that its declaration names is the
 //! result (MG-REQ-0615), steps never make data eager (MG-REQ-0616), and the `lib` modules a
 //! model imports are fingerprint inputs (MG-REQ-0618), the only other imports are `polars` and
 //! the standard library (MG-REQ-0687.2), and Python functions applied to rows are warned of
@@ -10,20 +10,19 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use mergus_ports::{PortError, Python, PythonFunction, PythonTree};
 
-use crate::{KnownTables, LayoutError, ProjectError, ProjectWarning, PythonModelError, StepError};
+use crate::{LayoutError, ProjectError, ProjectWarning, PythonModelError};
 
-mod annotation;
 mod eager;
 mod imports;
 mod lib_modules;
-mod listing;
 mod returns;
 mod row_functions;
 mod stdlib;
 mod wiring;
 
+pub(crate) use stdlib::STDLIB;
+
 pub use lib_modules::{PythonLib, PythonLibModule, read_python_lib};
-pub use listing::read_python_steps;
 
 /// A `.py` model whose steps passed the checks of MG-REQ-0612 to MG-REQ-0616
 /// and MG-REQ-0687.
@@ -31,7 +30,7 @@ pub use listing::read_python_steps;
 pub struct PythonModel {
     /// The path of the model, relative to the project root.
     pub path: String,
-    /// The model name, the file stem: the name of the step that is its result (MG-REQ-0615).
+    /// The name of the step that is its result (MG-REQ-0615).
     pub name: String,
     /// Its steps, in the order of the file (MG-REQ-0612.1).
     pub steps: Vec<PythonStep>,
@@ -77,42 +76,32 @@ pub struct StepInput {
 pub enum InputSource {
     /// Another step of the same file.
     Step(String),
-    /// A model of the project.
-    Model(String),
-    /// A raw table of a source or a seed, named without its schema: `erp__sales`,
-    /// `seed__countries`.
-    Raw(String),
-    /// A parameter of the project or of a run, resolved before every other name
-    /// (MG-REQ-0695).
-    Parameter(String),
+    /// The table of the input of this local name (MG-REQ-0388).
+    Table(String),
 }
 
 /// Reads the `.py` model at `path` holding `bytes` through `python`, which parses it without
-/// importing it (MG-REQ-0611). Its parameters resolve against its own steps and `known`;
-/// `lib` gives the `lib` modules it may import, their fingerprints and their warnings.
+/// importing it (MG-REQ-0611). Its result is the function `name`, and its parameters resolve against
+/// its own steps and `inputs`, the table of each local name of its declaration; `lib` gives the `lib` modules it may import, their fingerprints and their warnings.
 ///
 /// # Errors
 ///
 /// Fails with [`LayoutError::Invalid`] carrying the syntax error of a file that is not valid
-/// Python, the [`StepError::None`] of one without a public function (MG-REQ-0671.4), or else
-/// every [`PythonModelError`] and [`crate::ParameterError`] of the file: async steps, invalid
+/// Python, or else every [`PythonModelError`] of the file: async steps, invalid
 /// returns, parameters, cycles, the missing result, eager calls, then imports, each group in the
 /// order of the file. An async step is reported once: neither its readers nor a missing result
 /// repeat it.
 /// Fails with [`LayoutError::Port`] when `python` fails otherwise.
 pub fn read_python_model(
-    path: &str,
+    (path, name): (&str, &str),
     bytes: &[u8],
-    known: &KnownTables,
+    inputs: &BTreeMap<String, String>,
     lib: &PythonLib,
     python: &dyn Python,
 ) -> Result<PythonModel, LayoutError> {
-    let (name, tree) = (stem(path), parse(path, bytes, python)?);
+    let tree = parse(path, bytes, python)?;
     let (mut problems, rejected) = (Vec::new(), rejected(&tree));
     let functions = steps_of(path, &tree, &mut problems);
-    if functions.is_empty() && rejected.is_empty() {
-        return Err(no_step(path));
-    }
     for function in &functions {
         returns::check(path, function, &tree, &mut problems);
     }
@@ -123,21 +112,18 @@ pub fn read_python_model(
     });
     let mut steps: Vec<PythonStep> = unwired.collect();
     let names = wiring::Names {
-        model: name,
         rejected: &rejected,
-        known,
+        inputs,
     };
-    let mut problems: Vec<ProjectError> = problems.into_iter().map(Into::into).collect();
     wiring::wire(path, &names, &functions, &mut steps, &mut problems);
     if !steps.iter().any(|step| step.name == name) && !rejected.contains(name) {
         let (path, stem) = (path.to_owned(), name.to_owned());
-        problems.push(PythonModelError::MissingResult { path, stem }.into());
+        problems.push(PythonModelError::MissingResult { path, stem });
     }
-    let mut last = Vec::new();
-    eager::check(path, &tree, &mut last);
-    lib.check_imports(path, &tree.imports, &mut last);
-    problems.extend(last.into_iter().map(ProjectError::Python));
+    eager::check(path, &tree, &mut problems);
+    lib.check_imports(path, &tree.imports, &mut problems);
     if !problems.is_empty() {
+        let problems = problems.into_iter().map(ProjectError::Python).collect();
         return Err(LayoutError::Invalid(problems));
     }
     let lib_inputs = lib.fingerprint_inputs(&tree.imports);
@@ -149,12 +135,6 @@ pub fn read_python_model(
         warnings: own.into_iter().chain(lib.warnings(&lib_inputs)).collect(),
         lib_inputs,
     })
-}
-
-/// The error of the `.py` model at `path` without a public function (MG-REQ-0671.4).
-fn no_step(path: &str) -> LayoutError {
-    let path = path.to_owned();
-    LayoutError::Invalid(vec![StepError::None { path }.into()])
 }
 
 /// The tree of the file at `path` holding `bytes`. A syntax error is a problem of the file
@@ -211,12 +191,6 @@ fn rejected(tree: &PythonTree) -> BTreeSet<&str> {
         .filter(|function| function.is_async && !function.name.starts_with('_'))
         .map(|function| function.name.as_str())
         .collect()
-}
-
-/// The stem of the file at `path`: its name without its last extension.
-fn stem(path: &str) -> &str {
-    let name = path.rsplit('/').next().unwrap_or(path);
-    name.rsplit_once('.').map_or(name, |(stem, _)| stem)
 }
 
 /// A line or column of the tree as a `usize`.

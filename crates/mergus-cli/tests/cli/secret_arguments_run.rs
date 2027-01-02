@@ -8,7 +8,8 @@ use std::path::{Path, PathBuf};
 use mergus_ports::real::{RealFileSystem, RealProcess};
 use mergus_ports::{FileSystem, Process, ProcessCommand};
 
-use crate::support::{has_extensions, new_project, write};
+use crate::support::{declare, has_extensions, new_project};
+use mergus_sim::WrittenModel;
 
 /// The password of the values given.
 const PASSWORD: &str = "hunter2";
@@ -56,20 +57,17 @@ fn mg_req_1002_no_file_holds_a_secret_of_the_command_line() {
         return;
     }
     let root = new_project("secret-arguments");
-    write(&root.join("models").join("kept.sql"), "SELECT 1 AS id");
-    let declared = String::from_utf8(RealFileSystem.read(&root.join("project.toml")).unwrap());
-    let declared = format!("{}\n[parameters]\ncountry = \"PE\"\n", declared.unwrap());
-    write(&root.join("project.toml"), &declared);
+    let kept = WrittenModel::sql("intermediate.kept", &[], &["id: int32"], "SELECT 1 AS id");
+    declare(&root, &[kept]);
 
     let url = format!("postgres://u:{PASSWORD}@h/db");
-    let param = format!("country=\"{url}\"");
     // The second call of the key has other arguments: `--json`.
     let commands: [(&[&str], [i32; 2]); 5] = [
         (&["run", "--force-schema", "--reason", &url], [0, 0]),
         (&["run", "--idempotency-key", &url], [0, 1]),
         (&["run", &url], [1, 1]),
         (&["run", "--exclude", &url], [1, 1]),
-        (&["preview", "kept", "--param", &param], [1, 1]),
+        (&["preview", "intermediate.kept", "--step", &url], [1, 1]),
     ];
     for (command, expected) in commands {
         for (more, expected) in [[].as_slice(), &["--json"]].into_iter().zip(expected) {

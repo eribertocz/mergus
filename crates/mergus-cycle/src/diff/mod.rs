@@ -6,27 +6,29 @@ mod ops;
 mod rows;
 mod sections;
 
-use std::collections::BTreeMap;
 use std::path::Path;
 
-use mergus_adapter_ducklake::{Profile, Zone, ZoneStorage, resolve_location, zone_storage};
-use mergus_catalog::{CatalogStore, DocumentId, DocumentKind};
+use mergus_catalog::{DocumentId, DocumentKind};
 use mergus_contracts::generated::mergus_diff_v1::{MergusDiff, SchemaGate, Side};
 use mergus_contracts::generated::mergus_manifest_v1::MergusManifest;
 use mergus_contracts::{Contract, Text, Told, ValidDocument, displayed, text, validate};
+use mergus_load::CatalogSecrets;
 use mergus_ops::OpsSettings;
 use mergus_ports::{Database, FileSystem};
 use mergus_project::Configuration;
+use mergus_publish::{Previous, published_in};
 use serde_json::Value;
 
 /// What `mergus diff` reads through.
 #[derive(Clone, Copy)]
 pub struct DiffPorts<'a> {
-    /// The files of the project, of each gold and of the ops directory.
+    /// The files of the project, of each store and of the ops directory.
     pub files: &'a dyn FileSystem,
-    /// The DuckDB each gold catalog is attached on to read its pinned versions.
+    /// The DuckDB each store is attached on to read its pinned versions.
     pub database: &'a dyn Database,
-    /// The DuckDB that opens `ops.duckdb`.
+    /// The secrets of the catalogs in PostgreSQL.
+    pub secrets: &'a CatalogSecrets<'a>,
+    /// The DuckDB that opens operations.
     pub ops_database: &'a dyn Database,
 }
 
@@ -39,9 +41,6 @@ pub struct DiffProject<'a> {
     pub configuration: &'a Configuration,
     /// Its ops settings.
     pub ops: &'a OpsSettings,
-    /// The model of each published table, by the table's name; a table it does not name is
-    /// its own model.
-    pub models: &'a BTreeMap<String, String>,
 }
 
 /// Why `mergus diff` cannot compare two environments.
@@ -80,10 +79,8 @@ displayed!(DiffError);
 pub(crate) struct Compared {
     /// The environment.
     pub(crate) environment: String,
-    /// Its gold.
-    pub(crate) gold: ZoneStorage,
-    /// Whether its gold is encrypted.
-    pub(crate) encrypted: bool,
+    /// The configuration it sees, which says where its store is.
+    pub(crate) configuration: Configuration,
     /// Its current manifest.
     pub(crate) manifest: MergusManifest,
     /// The `catalog_schema` document of the manifest.
@@ -98,8 +95,8 @@ pub(crate) struct Compared {
 /// # Errors
 ///
 /// Fails with [`DiffError::NeverPublished`] when an environment has no current manifest, and
-/// with [`DiffError::Unreadable`] when an environment is not declared, its gold is `cloud`,
-/// or anything it reads cannot be read.
+/// with [`DiffError::Unreadable`] when an environment is not declared, or
+/// anything it reads cannot be read.
 pub fn diff(
     ports: &DiffPorts<'_>,
     project: &DiffProject<'_>,
@@ -110,10 +107,10 @@ pub fn diff(
     let newer = compared(ports.files, project, to)?;
     let models = sections::models(&older, &newer);
     let schema = sections::schema(&older, &newer, &models);
-    let rows = rows::rows(ports.database, project.root, &older, &newer)?;
+    let rows = rows::rows(ports, project.root, &older, &newer)?;
     let quality = ops::OpsRuns::read(ports, project, &older, &newer)?;
-    let tests = sections::tests(&models, project.models, &quality);
-    let cost = sections::cost(&older, &newer, project.models, &quality);
+    let tests = sections::tests(&models, &quality);
+    let cost = sections::cost(&older, &newer, &quality);
     let document = MergusDiff {
         contract: MergusDiff::NAME.to_owned(),
         contract_version: i64::from(MergusDiff::VERSION),
@@ -170,15 +167,8 @@ fn compared(
     let never = || DiffError::NeverPublished {
         environment: environment.to_owned(),
     };
-    let gold = zone_storage(&configuration)
-        .into_iter()
-        .find(|storage| storage.zone == Zone::Gold)
-        .ok_or_else(never)?;
-    if gold.profile == Profile::Cloud {
-        return Err(failed(text!("cycle-cloud-gold")));
-    }
-    let store = CatalogStore::local(files, &resolve_location(project.root, &gold.location));
-    let current = mergus_publish::Previous::read(&store, environment)
+    let store = published_in(files, &configuration.warehouse(project.root));
+    let current = Previous::read(&store, environment)
         .map_err(|error| failed(error.text()))?
         .ok_or_else(never)?;
     let manifest = current.manifest().clone();
@@ -193,8 +183,7 @@ fn compared(
         .map_err(|error| failed(text!("cycle-schema-not-json", error)))?;
     Ok(Compared {
         environment: environment.to_owned(),
-        encrypted: configuration.gold_encrypted(),
-        gold,
+        configuration,
         manifest,
         schema,
     })

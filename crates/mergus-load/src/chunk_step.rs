@@ -1,21 +1,23 @@
-//! The last commit of a load by chunks and its row of `ops.loads` (MG-REQ-0413,
-//! MG-REQ-0415.3, MG-REQ-0418.1), and the row of a load that failed before any commit.
+//! The commit of a load by chunks, with its row of `mergus.loads` (MG-REQ-0413, MG-REQ-0415.3,
+//! MG-REQ-0469), and the row of a load that failed.
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 
 use arrow::datatypes::SchemaRef;
-use mergus_adapter::VersionRef;
-use mergus_ports::Timestamp;
+use mergus_adapter::{AdapterError, VersionRef};
+use mergus_ports::{CancelToken, Timestamp};
 use mergus_source::{IncrementalReader, LateRows};
 
 use crate::RawError;
-use crate::chunk_finish::{Target, last_commit};
+use crate::chunk_finish::{Target, last_rows};
 use crate::chunk_load::{LoadOutcome, Stores, TableLoad};
 use crate::chunk_names::Named;
 use crate::file_names::stage_names;
 use crate::load_error::LoadError;
+use crate::parts::Parts;
 use crate::raw_rows::Metadata;
-use crate::registry::{LoadMode, LoadRecord, LoadResult, checked_record_load, micros};
+use crate::registry::{LoadMode, LoadRecord, LoadResult, micros, write_record};
 
 /// The load in progress.
 pub(crate) struct Step<'a> {
@@ -30,11 +32,23 @@ pub(crate) struct Step<'a> {
     /// The bound of the load, its `watermark_after`: the largest incremental value the source
     /// held when it began; `None` without one (MG-REQ-0465).
     pub(crate) bound: Option<String>,
+    /// The rows of that load.
+    pub(crate) last_rows: Option<u64>,
+    /// The bytes it is estimated to keep in the work folder (MG-REQ-0469.5).
+    pub(crate) room: u64,
+    /// The hash of what its declaration reads.
+    pub(crate) what: String,
+    /// The last load of the table that ended well.
+    pub(crate) after: Option<String>,
     /// When the last `compare` of the table ran: the latest non-NULL `deletes_checked_at`.
     pub(crate) checked: Option<Timestamp>,
-    /// Whether it resumes an unfinished load.
+    /// Whether it goes on from the parts of an unfinished load (MG-REQ-0469.2).
     pub(crate) resumed: bool,
-    /// The name each raw column of the table holds by `ops.raw_columns` (MG-REQ-0408).
+    /// Whether `mergus.loads` holds its row already, as a load that failed.
+    pub(crate) known: bool,
+    /// What it read and is not in the store yet.
+    pub(crate) parts: RefCell<Parts<'a>>,
+    /// The name each raw column of the table holds by `mergus.raw_columns` (MG-REQ-0408).
     pub(crate) held: BTreeMap<String, String>,
     /// The raw names the load gives, once its read is open.
     pub(crate) named: Named,
@@ -57,20 +71,19 @@ pub(crate) type Shape = (SchemaRef, SchemaRef);
 pub(crate) struct Progress {
     /// The shape of its rows; `None` when no row and no current table gave a schema.
     pub(crate) shape: Option<Shape>,
-    /// The latest version of raw.
-    pub(crate) raw_version: Option<VersionRef>,
     /// Whether raw holds every column of its rows, each of its type.
     pub(crate) held: bool,
-    /// The rows read, those committed before a resume included (MG-REQ-0514).
+    /// The rows read, those of the parts it goes on from included (MG-REQ-0514).
     pub(crate) read: i64,
     /// The keys of the chunk read last, to find one read twice (MG-REQ-0518.3): each chunk
     /// starts after the largest key of the one before it.
     pub(crate) seen: BTreeSet<arrow::row::OwnedRow>,
 }
 
-/// Ends the load of `step`: appends the deletes of a due `compare` to `changes` and changes
-/// the rows of `current` whose keys the load touched, in the same commit, then records the
-/// load in `ops.loads` with its watermark (MG-REQ-0418.1, MG-REQ-0413, MG-REQ-0460.4).
+/// Ends the load of `step`: appends its rows and the deletes of a due `compare` to `changes`,
+/// changes the rows of `current` whose keys the load touched, and records the load in
+/// `mergus.loads` with its watermark, all in one commit (MG-REQ-0469, MG-REQ-0413,
+/// MG-REQ-0460.4, MG-REQ-0542.1).
 pub(crate) fn finish(
     stores: &mut Stores<'_>,
     reader: &mut IncrementalReader<'_>,
@@ -85,47 +98,24 @@ pub(crate) fn finish(
     };
     let Some((source, schema)) = progress.shape else {
         ended.read = 0;
-        return recorded(stores, step, progress.raw_version, ended);
+        return recorded(stores, step, ended).map_err(|error| record_failed(stores, step, error));
     };
-    let unchanged = progress.held && !step.resumed && progress.raw_version == step.load.raw_version;
+    let unchanged = progress.held && step.parts.borrow().is_empty();
     let target = Target {
         changes,
         current,
         unchanged,
-        version: progress.raw_version,
         source,
         schema,
     };
     let compare = reader.compare_due(step.checked, step.extracted_at);
-    let (raw_version, late) = match last_commit(stores, reader, step, &target, compare) {
-        Ok(ended) => ended,
-        Err(error) => return Err(record_failed(stores, step, true, error)),
-    };
+    ended.late = last_rows(stores, reader, step, &target, compare)
+        .map_err(|error| record_failed(stores, step, error))?;
     ended.checked = compare.then_some(step.extracted_at);
-    ended.late = late;
-    recorded(stores, step, Some(raw_version), ended)
+    recorded(stores, step, ended).map_err(|error| record_failed(stores, step, error))
 }
 
-/// Records the unfinished load of `step`, whose last commit was made: only its `ops.loads`
-/// row was missing (MG-REQ-0418.2). Whether it compared is known again from its
-/// `_extracted_at` and the last compare.
-pub(crate) fn record_only(
-    stores: &mut Stores<'_>,
-    reader: &mut IncrementalReader<'_>,
-    step: &Step<'_>,
-) -> Result<LoadOutcome, LoadError> {
-    let compare = reader.compare_due(step.checked, step.extracted_at);
-    let read = reader.rows_through(None)?;
-    let ended = Ended {
-        read,
-        checked: compare.then_some(step.extracted_at),
-        late: None,
-    };
-    let raw_version = step.load.raw_version.clone();
-    recorded(stores, step, raw_version, ended)
-}
-
-/// How a load ended, for its `ops.loads` row.
+/// How a load ended, for its `mergus.loads` row.
 struct Ended {
     /// The rows read (MG-REQ-0514).
     read: i64,
@@ -135,13 +125,12 @@ struct Ended {
     late: Option<LateRows>,
 }
 
-/// Records the finished load of `step` in `ops.loads`, in one commit with the raw columns it
-/// added in `ops.raw_columns` (MG-REQ-0408), with its bound as `watermark_after`,
+/// Commits the rows of the finished load of `step` with its row of `mergus.loads` and the raw
+/// columns it added in `mergus.raw_columns` (MG-REQ-0408), with its bound as `watermark_after`,
 /// or the previous watermark without one (MG-REQ-0465.2, MG-REQ-0413).
 fn recorded(
     stores: &mut Stores<'_>,
     step: &Step<'_>,
-    raw_version: Option<VersionRef>,
     ended: Ended,
 ) -> Result<LoadOutcome, LoadError> {
     let watermark = step.bound.clone().or_else(|| step.before.clone());
@@ -155,25 +144,44 @@ fn recorded(
     );
     let load = [record.load_id.as_str(), &record.source, &record.table];
     let named = &step.named.given;
-    stage_names((&mut *stores.ops, stores.witness), load, named).map_err(RawError::Registry)?;
-    let ops_version =
-        checked_record_load(stores.ops, stores.witness, &record).map_err(RawError::Registry)?;
-    let mut outcome = outcome(step, raw_version, ops_version, ended.read, watermark);
+    stage_names((&mut *stores.store, stores.witness), load, named).map_err(RawError::Registry)?;
+    write(stores, step, &record).map_err(RawError::Registry)?;
+    let version = stores.store.commit().map_err(RawError::Storage)?;
+    // The load is in the store: parts that stay are those of a load that another followed, which
+    // the next one deletes (MG-REQ-0469.4).
+    step.parts.borrow_mut().clear().ok();
+    let mut outcome = outcome(step, version, ended.read, watermark);
     outcome.late = ended.late;
     outcome.renumbered.clone_from(&step.named.renumbered);
     Ok(outcome)
 }
 
-/// Records `step` as failed with the code of `error` when it committed nothing, and returns
-/// `error`. A load that committed a chunk stays unfinished, for the next load to resume
-/// (MG-REQ-0418.2).
+/// Writes `record`, the row of the load of `step`, in place of the one that says that it failed
+/// before, when there is one: a load has one row (MG-REQ-0542.1).
+fn write(
+    stores: &mut Stores<'_>,
+    step: &Step<'_>,
+    record: &LoadRecord,
+) -> Result<(), AdapterError> {
+    let failed = step.load.version.as_ref().filter(|_| step.known);
+    write_record(stores.store, stores.witness, (record, failed))
+}
+
+/// Records `step` as failed with the code of `error`, and returns `error`. Its parts stay for the
+/// next load to go on from (MG-REQ-0469.2), unless they hold a key twice or cannot be read: the
+/// next load begins again. A load that was cancelled did not fail.
 pub(crate) fn record_failed(
     stores: &mut Stores<'_>,
     step: &Step<'_>,
-    committed: bool,
     error: LoadError,
 ) -> LoadError {
-    if committed {
+    // The failure of the load is the error reported, here and below; what it had written and
+    // not committed is forgotten, or nothing more is committed.
+    if error.spoils_parts() {
+        step.parts.borrow_mut().clear().ok();
+    }
+    let cancelled = stores.cancel.is_some_and(CancelToken::is_cancelled);
+    if stores.store.discard().is_err() || cancelled || matches!(error, LoadError::Cancelled) {
         return error;
     }
     let mut record = record(
@@ -185,12 +193,13 @@ pub(crate) fn record_failed(
         LoadResult::Failed,
     );
     record.error_code = error.code().map(str::to_owned);
-    // The failure of the load is the error reported; its row is a best effort.
-    checked_record_load(stores.ops, stores.witness, &record).ok();
+    if write(stores, step, &record).is_ok() {
+        stores.store.commit().ok();
+    }
     error
 }
 
-/// The row of `ops.loads` of `step`, ending now.
+/// The row of `mergus.loads` of `step`, ending now.
 fn record(
     stores: &Stores<'_>,
     step: &Step<'_>,
@@ -225,16 +234,14 @@ fn record(
 /// The outcome of `step`.
 fn outcome(
     step: &Step<'_>,
-    raw_version: Option<VersionRef>,
-    ops_version: VersionRef,
+    version: VersionRef,
     rows: i64,
     watermark: Option<String>,
 ) -> LoadOutcome {
     LoadOutcome {
         load_id: step.load_id.clone(),
         resumed: step.resumed,
-        raw_version,
-        ops_version,
+        version,
         rows,
         watermark,
         late: None,

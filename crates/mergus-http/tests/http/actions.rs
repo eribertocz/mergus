@@ -82,7 +82,7 @@ fn mg_req_1409_an_action_that_fails_says_why() {
             title: "The title".to_owned(),
             message: "what happened".to_owned(),
             hint: "what to do".to_owned(),
-            location: Some("project.toml:2".to_owned()),
+            location: Some("code/project.toml:2".to_owned()),
             internal,
         };
         let answer = thread::scope(|scope| {
@@ -95,7 +95,7 @@ fn mg_req_1409_an_action_that_fails_says_why() {
         let body: Value = serde_json::from_str(&answer.body).unwrap();
         let expected = json!({
             "type": "about:blank", "title": "The title", "status": status, "code": "MG-0304",
-            "message": "what happened", "hint": "what to do", "location": "project.toml:2",
+            "message": "what happened", "hint": "what to do", "location": "code/project.toml:2",
         });
         assert_eq!(body, expected);
     }

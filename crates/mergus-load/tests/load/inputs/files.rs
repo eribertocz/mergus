@@ -1,29 +1,39 @@
-//! The columns the models see of a `files` source, described before any load.
+//! The columns that raw has of a `files` source.
 
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use mergus_cycle::{ReadPorts, read_project};
-use mergus_load::{InputPorts, InputStores, RunInputs};
+use mergus_load::{InputPorts, InputStores, RawLoads, Wanted};
 use mergus_ports::FileSystem;
 use mergus_ports::real::{RealDatabase, RealFileSystem, RealSqlParser};
+use mergus_project::Source;
+use mergus_source::SourceCare;
 
-use crate::inputs::shared::Shared;
-use crate::inputs::world::{World, column_names, plan};
+use crate::inputs::world::{World, loadable, run_all};
 
 /// A project on disk whose one model reads a table of files; its directory.
 #[cfg(test)]
 fn written() -> PathBuf {
     let root = crate::scratch::new_in(env!("CARGO_TARGET_TMPDIR"), "files-seen");
     for (path, text) in [
-        ("project.toml", "name = \"sales\"\n"),
+        ("code/project.toml", "name = \"sales\"\n"),
         (
-            "sources/exports.toml",
+            "code/sources/exports.toml",
             "kind = \"files\"\nlocation = \"exports\"\n[tables.orders]\npath = \"*.csv\"\n\
              format = \"csv\"\n[pii]\n\"orders.phone\" = \"block\"\n",
         ),
         ("exports/a.csv", "id,city,phone\n1,Lima,555\n"),
-        ("models/o.sql", "SELECT id FROM raw.exports__orders"),
+        (
+            "code/sources/orders.model.yaml",
+            "pauta: 1\nname: raw.orders\nexternal: true\ncolumns: {id: int64}\n",
+        ),
+        (
+            "code/models/o.model.yaml",
+            "pauta: 1\nname: intermediate.o\ninputs: {orders: raw.orders}\n\
+             code: {duckdb: o.sql}\ncolumns: {id: int64}\n",
+        ),
+        ("code/models/o.sql", "SELECT id FROM orders"),
     ] {
         let path = root.join(path);
         RealFileSystem
@@ -34,10 +44,9 @@ fn written() -> PathBuf {
     root
 }
 
-/// MG-REQ-0704: a run plans with the columns its files have, before it loads them,
-/// without a `block` one, which raw does not hold (MG-REQ-1031.3).
+/// MG-REQ-1031.3: raw has the columns of the files, without a `block` one.
 #[test]
-fn mg_req_0704_the_columns_of_files_are_known_before_their_load() {
+fn mg_req_1031_raw_has_the_columns_of_files_without_a_blocked_one() {
     let world = World::new(&[]);
     let root = written();
     let read_ports = ReadPorts {
@@ -53,22 +62,21 @@ fn mg_req_0704_the_columns_of_files_are_known_before_their_load() {
         clock: &world.clock,
         random: &world.random,
         environment: "dev",
+        work: &root,
     };
     let stores = InputStores {
-        raw: Box::new(Shared::default()),
-        ops: Box::new(Shared::default()),
-        raw_version: None,
-        ops_version: None,
+        store: Box::new(world.store.clone()),
+        version: None,
         pii_key: None,
         witness: None,
+        stopped: BTreeMap::new(),
     };
-    let plan = plan(&project, &BTreeSet::new());
-    let mut attach = |_: &_, _: &_| panic!("files are not attached");
-    let inputs = RunInputs::with_stores(&ports, &project, &plan, stores, &mut attach).unwrap();
-    let columns = column_names(&inputs.columns()["raw.exports__orders"]);
-    assert_eq!(columns[..2], ["id BIGINT", "city VARCHAR"]);
-    assert_eq!(
-        columns[2..4],
-        ["_source_file VARCHAR", "_source_row BIGINT"]
-    );
+    let attach = |_: &Source, _: &SourceCare| panic!("files are not attached");
+    let (project, every) = (loadable(&project), Wanted::default());
+    let loads = RawLoads::with_stores(&ports, project, every, stores, Box::new(attach)).unwrap();
+    run_all(&loads).unwrap();
+    let schema = world.store.latest("raw.orders").schema();
+    let names: Vec<&String> = schema.fields().iter().map(|field| field.name()).collect();
+    assert_eq!(names[..4], ["id", "city", "_source_file", "_source_row"]);
+    assert!(!names.iter().any(|name| *name == "phone"));
 }

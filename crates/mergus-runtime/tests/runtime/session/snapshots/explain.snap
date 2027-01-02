@@ -2,27 +2,32 @@
 source: crates/mergus-runtime/tests/runtime/session/reading.rs
 ---
 
-$ explain cities
-event {"arguments":["explain","cities"],"command":"explain","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
-event {"duration_ms":0,"exit_code":0,"result":{"model":{"file":"models/cities.sql","identifier":"mdl_fdsllyueonvcsyhg","inputs":["orders"],"name":"cities","options":[{"list":false,"name":"by","values":[{"origin":"default","value":"null"}]},{"list":true,"name":"checks","values":[]},{"list":false,"name":"deletes","values":[{"origin":"default","value":"\"ignore\""}]},{"list":false,"name":"fresh","values":[{"origin":"default","value":"null"}]},{"list":false,"name":"inherit","values":[{"origin":"default","value":"true"}]},{"list":false,"name":"key","values":[{"origin":"default","value":"null"}]},{"list":false,"name":"lookback","values":[{"origin":"default","value":"0"}]},{"list":false,"name":"materialize","values":[{"origin":"default","value":"false"}]},{"list":false,"name":"nondeterministic","values":[{"origin":"default","value":"[]"}]},{"list":false,"name":"output","values":[{"origin":"default","value":"null"}]},{"list":false,"name":"owner","values":[{"origin":"default","value":"null"}]},{"list":false,"name":"partition_by","values":[{"origin":"default","value":"null"}]},{"list":false,"name":"pii","values":[{"origin":"default","value":"null"}]},{"list":false,"name":"publish","values":[{"origin":"convention","value":"false"}]},{"list":false,"name":"refresh","values":[{"origin":"default","value":"\"full\""}]},{"list":true,"name":"tags","values":[]},{"list":false,"name":"wall_time","values":[{"origin":"default","value":"null"}]}],"read_by":["best"]}},"retryable":false,"sequence":2,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
+$ explain intermediate.cities
+event {"arguments":["explain","intermediate.cities"],"command":"explain","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"duration_ms":0,"exit_code":0,"result":{"model":{"file":"code/models/cities.sql","identifier":"mdl_hdh7ehung6cwnxqc","inputs":["intermediate.orders"],"name":"intermediate.cities","options":[{"list":true,"name":"checks","values":[]},{"list":false,"name":"description","values":[{"origin":"default","value":"null"}]},{"list":false,"name":"every","values":[{"origin":"default","value":"null"}]},{"list":false,"name":"fresh","values":[{"origin":"default","value":"null"}]},{"list":false,"name":"inherit","values":[{"origin":"default","value":"true"}]},{"list":false,"name":"key","values":[{"origin":"default","value":"null"}]},{"list":false,"name":"memory","values":[{"origin":"default","value":"null"}]},{"list":false,"name":"order_by","values":[{"origin":"default","value":"null"}]},{"list":false,"name":"owner","values":[{"origin":"default","value":"null"}]},{"list":false,"name":"partitioned_by","values":[{"origin":"default","value":"null"}]},{"list":false,"name":"pii","values":[{"origin":"default","value":"null"}]},{"list":false,"name":"run_alone","values":[{"origin":"default","value":"false"}]},{"list":true,"name":"tags","values":[]},{"list":false,"name":"wall_time","values":[{"origin":"default","value":"null"}]}],"read_by":["gold.trade.best"]}},"retryable":false,"sequence":2,"status":"succeeded","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
 Result(
     CommandResult {
         models: None,
         catalog: None,
         model: Some(
             ExplainedModel {
-                name: "cities",
-                identifier: "mdl_fdsllyueonvcsyhg",
-                file: "models/cities.sql",
+                name: "intermediate.cities",
+                identifier: "mdl_hdh7ehung6cwnxqc",
+                file: "code/models/cities.sql",
                 inputs: [
-                    "orders",
+                    "intermediate.orders",
                 ],
                 read_by: [
-                    "best",
+                    "gold.trade.best",
                 ],
                 options: [
                     EffectiveOption {
-                        name: "by",
+                        name: "checks",
+                        list: true,
+                        values: [],
+                    },
+                    EffectiveOption {
+                        name: "description",
                         list: false,
                         values: [
                             OptionValue {
@@ -33,16 +38,11 @@ Result(
                         ],
                     },
                     EffectiveOption {
-                        name: "checks",
-                        list: true,
-                        values: [],
-                    },
-                    EffectiveOption {
-                        name: "deletes",
+                        name: "every",
                         list: false,
                         values: [
                             OptionValue {
-                                value: "\"ignore\"",
+                                value: "null",
                                 origin: Default,
                                 location: None,
                             },
@@ -82,40 +82,18 @@ Result(
                         ],
                     },
                     EffectiveOption {
-                        name: "lookback",
+                        name: "memory",
                         list: false,
                         values: [
                             OptionValue {
-                                value: "0",
+                                value: "null",
                                 origin: Default,
                                 location: None,
                             },
                         ],
                     },
                     EffectiveOption {
-                        name: "materialize",
-                        list: false,
-                        values: [
-                            OptionValue {
-                                value: "false",
-                                origin: Default,
-                                location: None,
-                            },
-                        ],
-                    },
-                    EffectiveOption {
-                        name: "nondeterministic",
-                        list: false,
-                        values: [
-                            OptionValue {
-                                value: "[]",
-                                origin: Default,
-                                location: None,
-                            },
-                        ],
-                    },
-                    EffectiveOption {
-                        name: "output",
+                        name: "order_by",
                         list: false,
                         values: [
                             OptionValue {
@@ -137,7 +115,7 @@ Result(
                         ],
                     },
                     EffectiveOption {
-                        name: "partition_by",
+                        name: "partitioned_by",
                         list: false,
                         values: [
                             OptionValue {
@@ -159,22 +137,11 @@ Result(
                         ],
                     },
                     EffectiveOption {
-                        name: "publish",
+                        name: "run_alone",
                         list: false,
                         values: [
                             OptionValue {
                                 value: "false",
-                                origin: Convention,
-                                location: None,
-                            },
-                        ],
-                    },
-                    EffectiveOption {
-                        name: "refresh",
-                        list: false,
-                        values: [
-                            OptionValue {
-                                value: "\"full\"",
                                 origin: Default,
                                 location: None,
                             },
@@ -204,6 +171,11 @@ Result(
         python: None,
         preview: None,
         parameters: None,
+        store_open: None,
+        catalog_move: None,
+        table_renamed: None,
+        loaded: None,
+        versions: None,
     },
 )
 exit code 0
@@ -226,6 +198,11 @@ Result(
         python: None,
         preview: None,
         parameters: None,
+        store_open: None,
+        catalog_move: None,
+        table_renamed: None,
+        loaded: None,
+        versions: None,
     },
 )
 exit code 0
@@ -233,33 +210,33 @@ exit code 0
 $ explain MG-9999
 event {"arguments":["explain","MG-9999"],"command":"explain","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
 event {"code":"MG-1311","hint":"Use the code the message suggests, as printed by the error that sent you here.","message":"error code `MG-9999` does not exist","sequence":2,"severity":"error","timestamp":"2026-11-22T23:15:14.000Z","type":"diagnostic"}
-Diagnostic(Resolved { diagnostic: Diagnostic { code: "MG-1311", warning: false, message: "error code `MG-9999` does not exist", location: None, hint: None, next: [], source: None }, hint: "Use the code the message suggests, as printed by the error that sent you here.", why: "`mergus explain` was given an argument of the form `MG-` and four digits that is not a code of the error catalog.", exit_code: 1 })
+Diagnostic(Resolved { diagnostic: Diagnostic { code: "MG-1311", rule: None, warning: false, message: "error code `MG-9999` does not exist", location: None, hint: None, next: [], source: None }, hint: "Use the code the message suggests, as printed by the error that sent you here.", why: "`mergus explain` was given an argument of the form `MG-` and four digits that is not a code of the error catalog.", exit_code: 1 })
 event {"duration_ms":0,"exit_code":1,"retryable":false,"sequence":3,"status":"failed","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
-Diagnostic { code: "MG-1311", warning: false, message: "error code `MG-9999` does not exist", location: None, hint: None, next: [], source: None }
+Diagnostic { code: "MG-1311", rule: None, warning: false, message: "error code `MG-9999` does not exist", location: None, hint: None, next: [], source: None }
 exit code 1
 
 $ explain MG-1399
 event {"arguments":["explain","MG-1399"],"command":"explain","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
 event {"code":"MG-1311","hint":"Use `MG-1309`.","message":"error code `MG-1399` does not exist; did you mean `MG-1309`?","sequence":2,"severity":"error","timestamp":"2026-11-22T23:15:14.000Z","type":"diagnostic"}
-Diagnostic(Resolved { diagnostic: Diagnostic { code: "MG-1311", warning: false, message: "error code `MG-1399` does not exist; did you mean `MG-1309`?", location: None, hint: Some("Use `MG-1309`."), next: [], source: None }, hint: "Use `MG-1309`.", why: "`mergus explain` was given an argument of the form `MG-` and four digits that is not a code of the error catalog.", exit_code: 1 })
+Diagnostic(Resolved { diagnostic: Diagnostic { code: "MG-1311", rule: None, warning: false, message: "error code `MG-1399` does not exist; did you mean `MG-1309`?", location: None, hint: Some("Use `MG-1309`."), next: [], source: None }, hint: "Use `MG-1309`.", why: "`mergus explain` was given an argument of the form `MG-` and four digits that is not a code of the error catalog.", exit_code: 1 })
 event {"duration_ms":0,"exit_code":1,"retryable":false,"sequence":3,"status":"failed","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
-Diagnostic { code: "MG-1311", warning: false, message: "error code `MG-1399` does not exist; did you mean `MG-1309`?", location: None, hint: Some("Use `MG-1309`."), next: [], source: None }
+Diagnostic { code: "MG-1311", rule: None, warning: false, message: "error code `MG-1399` does not exist; did you mean `MG-1309`?", location: None, hint: Some("Use `MG-1309`."), next: [], source: None }
 exit code 1
 
 $ explain MG-130
 event {"arguments":["explain","MG-130"],"command":"explain","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
 event {"code":"MG-1310","hint":"Use the name the message suggests, or run `mergus ls` to list every model.","message":"model `MG-130` does not exist","sequence":2,"severity":"error","timestamp":"2026-11-22T23:15:14.000Z","type":"diagnostic"}
-Diagnostic(Resolved { diagnostic: Diagnostic { code: "MG-1310", warning: false, message: "model `MG-130` does not exist", location: None, hint: None, next: [], source: None }, hint: "Use the name the message suggests, or run `mergus ls` to list every model.", why: "A selector, or `mergus explain`, names a model or a source the project does not have. The command stops before selecting or explaining anything.", exit_code: 1 })
+Diagnostic(Resolved { diagnostic: Diagnostic { code: "MG-1310", rule: None, warning: false, message: "model `MG-130` does not exist", location: None, hint: None, next: [], source: None }, hint: "Use the name the message suggests, or run `mergus ls` to list every model.", why: "A selector, or `mergus explain`, names a model or a source the project does not have. The command stops before selecting or explaining anything.", exit_code: 1 })
 event {"duration_ms":0,"exit_code":1,"retryable":false,"sequence":3,"status":"failed","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
-Diagnostic { code: "MG-1310", warning: false, message: "model `MG-130` does not exist", location: None, hint: None, next: [], source: None }
+Diagnostic { code: "MG-1310", rule: None, warning: false, message: "model `MG-130` does not exist", location: None, hint: None, next: [], source: None }
 exit code 1
 
-$ explain citis
-event {"arguments":["explain","citis"],"command":"explain","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
-event {"code":"MG-1310","hint":"Use `cities`.","message":"model `citis` does not exist; did you mean `cities`?","sequence":2,"severity":"error","timestamp":"2026-11-22T23:15:14.000Z","type":"diagnostic"}
-Diagnostic(Resolved { diagnostic: Diagnostic { code: "MG-1310", warning: false, message: "model `citis` does not exist; did you mean `cities`?", location: None, hint: Some("Use `cities`."), next: [], source: None }, hint: "Use `cities`.", why: "A selector, or `mergus explain`, names a model or a source the project does not have. The command stops before selecting or explaining anything.", exit_code: 1 })
+$ explain intermediate.citis
+event {"arguments":["explain","intermediate.citis"],"command":"explain","environment":"prod","sequence":1,"timestamp":"2026-11-22T23:15:14.000Z","type":"run_started"}
+event {"code":"MG-1310","hint":"Use `intermediate.cities`.","message":"model `intermediate.citis` does not exist; did you mean `intermediate.cities`?","sequence":2,"severity":"error","timestamp":"2026-11-22T23:15:14.000Z","type":"diagnostic"}
+Diagnostic(Resolved { diagnostic: Diagnostic { code: "MG-1310", rule: None, warning: false, message: "model `intermediate.citis` does not exist; did you mean `intermediate.cities`?", location: None, hint: Some("Use `intermediate.cities`."), next: [], source: None }, hint: "Use `intermediate.cities`.", why: "A selector, or `mergus explain`, names a model or a source the project does not have. The command stops before selecting or explaining anything.", exit_code: 1 })
 event {"duration_ms":0,"exit_code":1,"retryable":false,"sequence":3,"status":"failed","timestamp":"2026-11-22T23:15:14.000Z","type":"run_finished"}
-Diagnostic { code: "MG-1310", warning: false, message: "model `citis` does not exist; did you mean `cities`?", location: None, hint: Some("Use `cities`."), next: [], source: None }
+Diagnostic { code: "MG-1310", rule: None, warning: false, message: "model `intermediate.citis` does not exist; did you mean `intermediate.cities`?", location: None, hint: Some("Use `intermediate.cities`."), next: [], source: None }
 exit code 1
 
 $ schema explain
@@ -284,7 +261,7 @@ document {
         },
         {
           "kind": "option",
-          "name": "--project-file",
+          "name": "--project",
           "repeatable": false,
           "required": false,
           "type": "string"

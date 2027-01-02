@@ -5,13 +5,11 @@ mod backfill;
 mod code;
 #[cfg(test)]
 mod common;
-mod execution_gates;
 mod fingerprint;
+mod form;
 mod gates;
 mod lineage;
 mod lookback;
-mod names;
-mod parameters;
 mod plan;
 mod refresh;
 mod segments;

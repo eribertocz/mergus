@@ -27,7 +27,7 @@ fn source() -> Source {
     Source {
         name: "erp".to_owned(),
         file: ConfigFile {
-            path: "sources/erp.toml".to_owned(),
+            path: "code/sources/erp.toml".to_owned(),
             canonical: value.to_string(),
             value,
         },
@@ -87,8 +87,8 @@ fn attached(
 /// The raw columns of `people`, without the metadata columns.
 fn raw_columns(world: &World) -> Vec<String> {
     world
-        .raw
-        .latest("erp__people")
+        .store
+        .latest("raw.people")
         .schema()
         .fields()
         .iter()
@@ -98,9 +98,9 @@ fn raw_columns(world: &World) -> Vec<String> {
 }
 
 #[cfg(test)]
-/// The rows of `ops.raw_columns` of the load `load_id`, as `raw_name <- file_name`.
+/// The rows of `mergus.raw_columns` of the load `load_id`, as `raw_name <- file_name`.
 fn recorded(world: &World, load_id: &str) -> Vec<String> {
-    let rows = world.ops.latest("raw_columns");
+    let rows = world.store.latest("mergus.raw_columns");
     let ids = texts(&rows, "load_id");
     let raw = texts(&rows, "raw_name");
     let named = texts(&rows, "file_name");
@@ -150,7 +150,7 @@ fn mg_req_0408_source_columns_equal_but_for_case_numbered() {
     assert!(second.renumbered.is_empty(), "{:?}", second.renumbered);
     assert!(recorded(&world, &second.load_id).is_empty());
     assert_eq!(raw_columns(&world), ["id", "City", "city_1"]);
-    let current = world.raw.latest("erp__people");
+    let current = world.store.latest("raw.people");
     assert_eq!(texts(&current, "City"), [Some("Eva".to_owned())]);
     assert_eq!(texts(&current, "city_1"), [Some("eva".to_owned())]);
 }
@@ -172,20 +172,19 @@ fn mg_req_1033_a_numbered_column_keeps_its_decision() {
         source: &source,
         table: &table,
         chunk_rows: None,
-        raw_version: None,
-        ops_version: None,
+        version: None,
         pii_key: Some(&key),
     };
     let mut stores = Stores {
-        raw: &mut world.raw,
-        ops: &mut world.ops,
+        store: &mut world.store,
         clock: &world.clock,
         random: &world.random,
         cancel: None,
         witness: None,
+        parts: world.work.parts(),
     };
     load_table(&mut stores, &mut attached, &load).unwrap();
-    let current = world.raw.latest("erp__people");
+    let current = world.store.latest("raw.people");
     assert_eq!(texts(&current, "City"), [Some("Ana".to_owned())]);
     let pseudonym = key.pseudonym(None, Some("ana"));
     assert!(pseudonym.is_some());

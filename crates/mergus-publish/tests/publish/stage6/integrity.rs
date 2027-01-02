@@ -6,7 +6,6 @@ use std::path::PathBuf;
 
 use arrow::array::Int64Array;
 use mergus_adapter::VersionRef;
-use mergus_catalog::PinnedTable;
 use mergus_contracts::generated::mergus_events_v1::MergusEventsSeverity;
 use mergus_menura::{Check, IntegrityChecks};
 use mergus_plan::StepFailure;
@@ -15,7 +14,9 @@ use mergus_ports::{
     CancelToken, Clock, Database, DatabaseConnection, DatabaseLocation, DuckLakeCatalog,
     Environment, FileSystem, PortError, SqlText, sql,
 };
-use mergus_publish::{CheckEvent, CheckSession, CheckStatus, Integrity, pin_sources, run_checks};
+use mergus_publish::{
+    CheckEvent, CheckSession, CheckStatus, Integrity, PinnedTable, pin_sources, run_checks,
+};
 use serde_json::{Value, json};
 
 pub(super) fn hash(digit: char) -> String {
@@ -108,8 +109,10 @@ fn gold() -> Option<Box<dyn DatabaseConnection>> {
         alias: "gold".to_owned(),
         metadata: dir.join("metadata.ducklake").display().to_string(),
         data_path: dir.join("data").display().to_string(),
+        encrypted: false,
+        writer: None,
     };
-    match connection.attach_ducklake(&catalog) {
+    match connection.attach_ducklake(&catalog, &mergus_ports::DuckLakeAccess::default()) {
         Ok(()) => Some(connection),
         Err(error @ PortError::ExtensionUnavailable { .. }) => {
             assert!(
@@ -138,9 +141,9 @@ fn snapshot(connection: &mut dyn DatabaseConnection) -> String {
 fn pinned(name: &str, table: &str, version: &str) -> PinnedTable {
     PinnedTable {
         name: name.to_owned(),
-        location: "gold".to_owned(),
         table: table.to_owned(),
         version: VersionRef::new(version),
+        staged: None,
     }
 }
 

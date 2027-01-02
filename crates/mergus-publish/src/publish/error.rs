@@ -3,6 +3,7 @@
 use mergus_contracts::{Text, Told, displayed, text};
 
 use mergus_adapter::AdapterError;
+use mergus_adapter_ducklake::store_code;
 use mergus_catalog::{CatalogError, ChainError, DocumentError, PinError, TokenError};
 use mergus_plan::{GateError, StepFailure};
 use mergus_ports::PortError;
@@ -11,10 +12,7 @@ use mergus_ports::PortError;
 /// document Mergus built that does not match Menura's schema (MG-1304).
 const INTERNAL: &str = "MG-1304";
 
-/// The code of a gold catalog that exists unencrypted (MG-REQ-1053.1).
-const UNENCRYPTED: &str = "MG-0503";
-
-/// The code of gold storage that cannot be opened, read or written: exit code 3, retryable
+/// The code of a store that cannot be opened, read or written: exit code 3, retryable
 /// (MG-REQ-0905.1).
 pub const GOLD_STORAGE: &str = "MG-0902";
 
@@ -60,7 +58,7 @@ impl Told for PublicationStep {
 
 displayed!(PublicationStep);
 
-/// Why stage 6 stopped. The pointer did not move: the run published nothing (MG-REQ-0902).
+/// Why stage 6 stopped. The pointer did not move: the run published nothing (MG-REQ-0906).
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum PublishError {
@@ -84,7 +82,7 @@ pub enum PublishError {
     Gold {
         /// The step.
         step: PublicationStep,
-        /// The gold location.
+        /// The store.
         location: String,
         /// What stage 6 asked of it.
         operation: Text,
@@ -96,7 +94,7 @@ pub enum PublishError {
     Storage {
         /// The step.
         step: PublicationStep,
-        /// The gold location.
+        /// The store.
         location: String,
         /// What stage 6 asked of it.
         operation: Text,
@@ -112,12 +110,6 @@ pub enum PublishError {
         column: String,
         /// Its Arrow type.
         data_type: String,
-    },
-    /// `[gold]` sets `encrypted = true` and the gold catalog exists unencrypted: it is
-    /// refused as raw is (MG-REQ-1053.1).
-    Unencrypted {
-        /// The catalog: its file, or the secret reference of its connection.
-        catalog: String,
     },
     /// A pin recipe or the catalogs of the tables were refused.
     Pin(#[from] PinError),
@@ -220,12 +212,20 @@ impl PublishError {
             | Self::Storage { step, .. }
             | Self::Chain { step, .. }
             | Self::Catalog { step, .. } => Some(*step),
-            Self::Unencrypted { .. } => Some(PublicationStep::Commit),
             Self::Lease(_) => Some(PublicationStep::Pointer),
             Self::Pin(_) | Self::Token(_) | Self::NoToken { .. } => Some(PublicationStep::Tokens),
             Self::Invariant { .. } => Some(PublicationStep::Manifest),
             Self::InvalidDocument { .. } | Self::StateRule(_) => Some(PublicationStep::Documents),
             Self::NoLevel { .. } | Self::UnstorableType { .. } => None,
+        }
+    }
+
+    /// The rule of Pauta that a blocking check breaks (MG-REQ-0600.4).
+    #[must_use]
+    pub fn rule(&self) -> Option<&str> {
+        match self {
+            Self::Check { failure, .. } => failure.rule.as_deref(),
+            _ => None,
         }
     }
 
@@ -242,9 +242,9 @@ impl PublishError {
                 .first()
                 .and_then(|failure| failure.code)
                 .unwrap_or(INTERNAL),
-            Self::Gold { .. } | Self::Storage { .. } => GOLD_STORAGE,
+            Self::Gold { source, .. } => store_code(source).unwrap_or(GOLD_STORAGE),
+            Self::Storage { .. } => GOLD_STORAGE,
             Self::UnstorableType { .. } => UNSTORABLE_TYPE,
-            Self::Unencrypted { .. } => UNENCRYPTED,
             Self::Chain { source, .. } => chain_code(source),
             Self::StateRule(source) => source.code().unwrap_or(INTERNAL),
             Self::Catalog { source, .. } => catalog_code(source),
@@ -305,7 +305,6 @@ impl Told for PublishError {
                 column,
                 data_type,
             } => text!("publish-unstorable-type", column, model, data_type),
-            Self::Unencrypted { catalog } => text!("publish-unencrypted", catalog),
             Self::Pin(error) => text!("publish-pin", error),
             Self::Token(error) => text!("publish-token", error),
             Self::NoToken { table } => text!("publish-no-token", table),
@@ -338,5 +337,30 @@ fn chain_code(error: &ChainError) -> &'static str {
     match error {
         ChainError::Store(store) => catalog_code(store),
         _ => error.code().unwrap_or(INTERNAL),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use mergus_contracts::Text;
+
+    use super::{PublicationStep, PublishError, StepFailure};
+
+    /// MG-REQ-0600.4: a test that blocks says the rule that the table breaks.
+    #[test]
+    fn mg_req_0600_4_a_failed_check_says_its_rule() {
+        let of = |rule: Option<&str>| PublishError::Check {
+            step: PublicationStep::Tests,
+            failure: StepFailure {
+                rule: rule.map(str::to_owned),
+                name: "gold.a".to_owned(),
+                code: None,
+                message: Text::verbatim("one"),
+            },
+        };
+        assert_eq!(of(Some("T207")).rule(), Some("T207"));
+        assert_eq!(of(None).rule(), None);
+        let model = "gold.a".to_owned();
+        assert_eq!(PublishError::NoLevel { model }.rule(), None);
     }
 }

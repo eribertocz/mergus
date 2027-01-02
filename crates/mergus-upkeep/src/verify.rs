@@ -1,20 +1,20 @@
 //! The check of a copy of the durable places of a project made while Mergus was stopped, which
 //! changes nothing (MG-REQ-1551).
 //!
-//! The copy holds one directory per place, named `project`, `raw`, `gold` and `ops`
-//! (MG-REQ-1550). [`Copy`] replaces each location of the configuration by its directory in the
-//! copy, so that every check reads the copy; [`tables`] reads the tables the current manifests
+//! The copy holds the folder of the project as `project`, and each place that it has elsewhere as
+//! `warehouse`, `data` or `files` (MG-REQ-1550). [`Copy`] replaces each place of the configuration
+//! by its directory in the copy, so that every check reads the copy; [`tables`] reads the tables the current manifests
 //! pin.
 
 use std::path::Path;
 
-use mergus_catalog::{CatalogStore, read_marker};
+use mergus_catalog::CatalogStore;
 use mergus_contracts::{Diagnostic, Told};
-use mergus_ops::{OpsSettings, ops_state};
-use mergus_project::Configuration;
+use mergus_ops::{OpsPlace, OpsSettings, audit_log};
+use mergus_ports::{DatabaseLocation, Extension};
+use mergus_project::{Configuration, is_dev};
 
 use crate::copy::Copy;
-use crate::state::of_binary;
 use crate::{UpkeepError, UpkeepPorts, audit_chain, environment_chain, tables};
 
 /// A copy to verify.
@@ -35,7 +35,7 @@ pub struct CopyToVerify<'a> {
 ///
 /// # Errors
 ///
-/// Fails when the file system cannot tell whether a place or the ops database is there.
+/// Fails when the file system cannot tell whether a place or operations is there.
 pub fn verify(
     ports: UpkeepPorts<'_>,
     copy: CopyToVerify<'_>,
@@ -48,40 +48,39 @@ pub fn verify(
     let root = &directory.join(crate::PROJECT);
     let Copy {
         configuration,
-        golds,
         missing: mut findings,
     } = Copy::of(ports.files, directory, configuration)?;
-    let settings = OpsSettings::of_project(root, Some(&configuration.project.value));
-    findings.extend(other_state(ports, root, &settings, scratch)?);
-    findings.extend(broken(audit_chain(
-        ports.files,
-        directory,
-        &settings.audit(),
-    )));
+    findings.extend(audit(ports, root, scratch)?);
     let mut stores = Vec::new();
     for environment in configuration.environments() {
-        let Some(gold) = golds.get(&environment) else {
-            continue;
-        };
-        if !stores.contains(gold) {
-            let state = CatalogStore::local(ports.files, gold).check_state();
-            findings.extend(state.err().map(|error| (&UpkeepError::from(&error)).into()));
-            stores.push(gold.clone());
-        }
         let Ok(seen) = configuration.for_environment(&environment) else {
             continue;
         };
+        // The store of one person is in no copy (MG-REQ-0540.3).
+        let warehouse = seen.warehouse(root);
+        if is_dev(&environment) || warehouse.in_object_store() {
+            continue;
+        }
+        if !stores.contains(&warehouse.published) {
+            let state = CatalogStore::local(ports.files, &warehouse.published).check_state();
+            findings.extend(state.err().map(|error| (&UpkeepError::from(&error)).into()));
+            stores.push(warehouse.published.clone());
+        }
         findings.extend(broken(environment_chain(
             ports.files,
             root,
             &seen,
             &environment,
         )));
+        // A place that the copy lacks is reported once, not for each of its tables.
+        if !ports.files.exists(&warehouse.location).unwrap_or(true) {
+            continue;
+        }
         // The walk of the chain reports a manifest that is missing or cannot be read.
         if let Ok(Some(manifest)) =
             mergus_publish::current_manifest(ports.files, root, &seen, &environment)
         {
-            findings.extend(tables::unreadable(ports, &seen, &manifest, scratch));
+            findings.extend(tables::unreadable(ports, &warehouse, &manifest, scratch));
         }
     }
     Ok(findings)
@@ -95,42 +94,46 @@ fn broken(chain: Result<(usize, Vec<Diagnostic>), UpkeepError>) -> Vec<Diagnosti
     }
 }
 
-/// The finding of `.mergus/` and of the ops database when they are of another state version than
-/// the binary (MG-REQ-1541). The database is opened from a copy in `scratch`.
-fn other_state(
+/// The findings of the audit log of the operations of the project at `root`, read from a copy of
+/// their file in `scratch`; an operations that cannot be read is one.
+fn audit(
     ports: UpkeepPorts<'_>,
     root: &Path,
-    settings: &OpsSettings,
     scratch: &Path,
 ) -> Result<Vec<Diagnostic>, UpkeepError> {
-    let mut found = Vec::new();
-    let state = root.join(".mergus");
-    let marker = read_marker(ports.files, &state)
-        .map_err(|error| UpkeepError::from(&error))
-        .and_then(|version| version.map_or(Ok(()), |version| of_binary(&state, version)));
-    found.extend(marker.err().map(|error| Diagnostic::from(&error)));
-    let database = settings.database();
+    let place = OpsPlace::in_project(root);
+    let (Some(database), Some(file)) = (ports.ops_database, place.file()) else {
+        return Ok(Vec::new());
+    };
     let exists = ports
         .files
-        .exists(&database)
+        .exists(file)
         .map_err(|error| UpkeepError::Unreadable(error.text()))?;
-    let Some(duckdb) = ports.ops_database.filter(|_| exists) else {
-        return Ok(found);
-    };
-    let ops = scratch.join("ops");
-    let opened = tables::duplicate(ports.files, &database, &ops)
+    if !exists {
+        return Ok(Vec::new());
+    }
+    // Without the extension in the cache, the log cannot be read (MG-REQ-1551.7).
+    let loaded = database
+        .connect(&DatabaseLocation::InMemory)
+        .map_err(|error| UpkeepError::Unreadable(error.text()))
+        .map(|mut connection| tables::load_cached(connection.as_mut(), Extension::Sqlite))?;
+    if let Err(unread) = loaded {
+        let hint = unread.hint();
+        let found: Diagnostic = (&UpkeepError::Unreadable(unread.reason)).into();
+        return Ok(vec![Diagnostic {
+            hint: hint.or(found.hint),
+            ..found
+        }]);
+    }
+    let copied = scratch.join("operations");
+    let log = tables::duplicate(ports.files, file, &copied)
         .map_err(|error| error.text())
-        .and_then(|_| {
-            let copied = serde_json::json!({
-                "ops": { "profile": "local", "location": ops.display().to_string() }
-            });
-            let settings = OpsSettings::of_project(root, Some(&copied));
-            ops_state(duckdb, ports.files, &settings).map_err(|error| error.text())
+        .and_then(|copy| {
+            let settings = OpsSettings::new(OpsPlace::Sqlite(copy), copied, None);
+            audit_log(database, ports.files, &settings).map_err(|error| error.text())
         });
-    let error = match opened {
-        Ok(version) => version.and_then(|found| of_binary(&database, found).err()),
-        Err(message) => Some(UpkeepError::Unreadable(message)),
-    };
-    found.extend(error.as_ref().map(Diagnostic::from));
-    Ok(found)
+    Ok(match log {
+        Ok(log) => audit_chain(&log, root, &place).1,
+        Err(message) => vec![(&UpkeepError::Unreadable(message)).into()],
+    })
 }

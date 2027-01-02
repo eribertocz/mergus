@@ -1,26 +1,15 @@
-//! MG-REQ-1541: the state version of a catalog root and of its pending records. State of
+//! MG-REQ-1541: the state version of a catalog root. State of
 //! another version is refused and left as it is (MG-REQ-1546.2).
 
 #![cfg(test)]
 
-use crate::common;
-
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use common::{manifest_id, objects};
-use mergus_catalog::{
-    CatalogError, CatalogStore, Pending, STATE_VERSION, StateFound, create_marker, marker,
-    parse_marker, read_marker,
-};
+use crate::common::objects;
+use mergus_catalog::{CatalogError, CatalogStore, STATE_VERSION, StateFound, marker, parse_marker};
 use mergus_ports::{FileSystem, Message, ObjectStore, PortError};
 use mergus_sim::SimFileSystem;
-
-const RUN: &str = "0af7651916cd43dd8448eb211c80319c";
-
-/// A pending record without a `state_version`.
-const UNMARKED: &str =
-    r#"{"manifest_id":"1111111111111111111111111111111a","run_id":"r08","tables":["gold.a"]}"#;
 
 fn path(parts: &[&str]) -> PathBuf {
     parts
@@ -28,14 +17,11 @@ fn path(parts: &[&str]) -> PathBuf {
         .fold(PathBuf::from("/gold"), |path, part| path.join(part))
 }
 
-/// A catalog root under `/gold` with a manifest and its pending record, neither marked.
+/// A catalog root under `/gold` with a manifest and no marker.
 fn unmarked(fs: &SimFileSystem) {
     let manifest = path(&["catalog", "manifests", "m.json"]);
     fs.create_dir_all(manifest.parent().unwrap()).unwrap();
     fs.write(&manifest, b"{}").unwrap();
-    let record = path(&["catalog", "envs", "prod", "pending", "r08.json"]);
-    fs.create_dir_all(record.parent().unwrap()).unwrap();
-    fs.write(&record, UNMARKED.as_bytes()).unwrap();
 }
 
 #[test]
@@ -51,16 +37,6 @@ fn mg_req_1541_marker_carries_the_state_version() {
     ] {
         assert_eq!(parse_marker(bad.as_bytes()), None, "{bad}");
     }
-    let fs = SimFileSystem::new();
-    let dir = Path::new("/project/.mergus");
-    assert_eq!(read_marker(&fs, dir).unwrap(), None);
-    create_marker(&fs, dir).unwrap();
-    assert_eq!(read_marker(&fs, dir).unwrap(), Some(STATE_VERSION));
-    fs.write(&dir.join("state_version"), b"nope").unwrap();
-    assert!(matches!(
-        read_marker(&fs, dir),
-        Err(CatalogError::MalformedStateVersion { .. })
-    ));
 }
 
 #[test]
@@ -98,30 +74,6 @@ fn mg_req_1541_catalog_root_state_is_checked() {
 }
 
 #[test]
-fn mg_req_1541_pending_record_carries_the_state_version() {
-    let fs = SimFileSystem::new();
-    unmarked(&fs);
-    let store = CatalogStore::local(&fs, Path::new("/gold"));
-    // A record without a version is older state: MG-1504, not a malformed record.
-    let error = store.pending("prod").unwrap_err();
-    assert_eq!(error.code(), Some("MG-1504"), "{error:?}");
-    assert_eq!(
-        store.read_pending("prod", "r08").unwrap_err().code(),
-        Some("MG-1504")
-    );
-    // A record of a newer state version: MG-1501.
-    let record = path(&["catalog", "envs", "prod", "pending", "r08.json"]);
-    let newer = r#"{"manifest_id":null,"run_id":"r08","state_version":3,"tables":[]}"#;
-    fs.write(&record, newer.as_bytes()).unwrap();
-    assert_eq!(store.pending("prod").unwrap_err().code(), Some("MG-1501"));
-    // A record written now carries the state version and is read back.
-    fs.remove_file(&record).unwrap();
-    let written = Pending::new(RUN, Some(&manifest_id('2')), ["gold.a".to_owned()]);
-    store.write_pending("prod", &written).unwrap();
-    assert_eq!(store.pending("prod").unwrap(), [written]);
-}
-
-#[test]
 fn mg_req_1541_object_store_catalog_root_is_checked() {
     let objects = objects();
     let store = CatalogStore::object(&objects, "lake/gold");
@@ -148,8 +100,9 @@ impl FileSystem for Raced {
         let found = self.fs.read(file);
         if file.ends_with("state_version") && !self.looked.swap(true, Ordering::SeqCst) {
             let root = path(&["catalog"]);
-            create_marker(&self.fs, &root).unwrap();
             self.fs.create_dir_all(&root.join("envs")).unwrap();
+            let marked = marker(STATE_VERSION);
+            self.fs.write(&root.join("state_version"), &marked).unwrap();
             self.fs.write(&root.join("envs").join("lock"), b"").unwrap();
         }
         found
@@ -196,12 +149,15 @@ fn mg_req_1541_state_another_command_marks_meanwhile_is_not_older() {
 #[test]
 fn mg_req_1541_commands_that_start_together_share_the_marker() {
     let fs = SimFileSystem::new();
-    let dir = Path::new("/project/.mergus");
-    create_marker(&fs, dir).unwrap();
-    create_marker(&fs, dir).unwrap();
-    assert_eq!(read_marker(&fs, dir).unwrap(), Some(STATE_VERSION));
+    let marked = || CatalogStore::local(&fs, Path::new("/gold"));
+    marked().mark_state().unwrap();
+    marked().mark_state().unwrap();
+    let found = marked().state_version().unwrap();
+    assert_eq!(found, StateFound::Version(STATE_VERSION));
     // Any other failure is told.
-    let error = create_marker(&NoWrites(fs), Path::new("/other")).unwrap_err();
+    let refused = NoWrites(fs);
+    let other = CatalogStore::local(&refused, Path::new("/other"));
+    let error = other.mark_state().unwrap_err();
     assert!(matches!(error, CatalogError::Port { .. }), "{error}");
 }
 

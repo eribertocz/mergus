@@ -1,10 +1,13 @@
 //! The one path every command goes through: its project, its idempotency key, its journal, its
 //! events, its diagnostics and its exit code.
 
-use mergus_ops::JournalLock;
-use mergus_ports::{FileSystem, ParseOnce, ReadOnce};
+use std::cell::OnceCell;
 
-use crate::{Done, Listener, Message, Outcome};
+use mergus_command::answers::Answer;
+use mergus_ops::JournalLock;
+use mergus_ports::{FileSystem, ParseOnce, ReadOnce, Writer};
+
+use crate::{Done, Listener, Message, Outcome, Transcript};
 
 use super::args::{self, Invocation, Presentation};
 use super::audit::audit_verify;
@@ -13,7 +16,7 @@ use super::doctor::doctor;
 use super::environment::undeclared;
 use super::error::{CommandError, unexpected};
 use super::halt::Halt;
-use super::idempotency::{self, Found};
+use super::idempotency;
 use super::init::init;
 use super::name::VERSION;
 use super::output::{Output, diagnostic_line, internal_line};
@@ -21,11 +24,11 @@ use super::ports::Ports;
 use super::project::{self, ProjectEnvironment};
 use super::scaffold::{add_source, new_model};
 use super::secret::secret_set;
-use super::table::{Command, DRY_RUN, ENV, IDEMPOTENCY_KEY, PROJECT_FILE};
+use super::table::{Command, DRY_RUN, ENV, IDEMPOTENCY_KEY, PROJECT_FOLDER};
 use super::validate::validate_command;
 use super::{
-    backup, cli_schema, dev, diff, exit, explain, language, ls, plan, preview, promote, python,
-    rollback, run, run_id, run_status, schedule, status, trace, ui, why,
+    backup, cli_schema, dev, diff, exit, explain, language, load, ls, moving, plan, preview,
+    promote, python, rollback, run, run_id, run_status, schedule, status, trace, ui, why,
 };
 use mergus_contracts::{Diagnostic, text};
 
@@ -58,12 +61,16 @@ impl Ended {
 /// Performs the command of `words`, heard by `listener`, and returns how it ended
 /// (MG-REQ-0262). A command given `--idempotency-key` runs at most once per key and
 /// arguments (MG-REQ-1313). The journal lock of the command is released last, after its
-/// idempotency result (MG-REQ-1102.6). With `--project-file` it works on the project of that
+/// idempotency result (MG-REQ-1102.6). With `--project` it works on the project of that
 /// file, or stops with `MG-1320` (MG-REQ-1354.2). `--version` alone says the version
 /// (MG-REQ-1354.1), and `--help` what the binary or a command accepts (MG-REQ-1356).
 pub(crate) fn perform(ports: &Ports<'_>, words: &[String], listener: &mut dyn Listener) -> Done {
     let asked = if args::wants_version(words) {
-        Some(Outcome::Version(VERSION))
+        Some(Outcome::Version {
+            mergus: VERSION,
+            pauta: mergus_project::PAUTA_VERSION,
+            pauta_commit: mergus_project::PAUTA_COMMIT,
+        })
     } else {
         args::help(words).map(Outcome::Help)
     };
@@ -71,11 +78,11 @@ pub(crate) fn perform(ports: &Ports<'_>, words: &[String], listener: &mut dyn Li
         return only(asked, listener);
     }
     let parsed = args::parse(words).ok();
-    let given = parsed.as_ref().and_then(|it| it.value(PROJECT_FILE));
+    let given = parsed.as_ref().and_then(|it| it.value(PROJECT_FOLDER));
     let Some(given) = given else {
         return in_project(ports, (words, parsed), listener);
     };
-    let (root, refused) = match project::of_file(ports.environment, ports.files, given) {
+    let (root, refused) = match project::of_folder(ports.environment, ports.files, given) {
         Ok(root) => (Some(root), None),
         Err(error) => (None, Some(error)),
     };
@@ -113,11 +120,15 @@ fn in_project(
     let Some(invocation) = keyed else {
         return once(ports, words, None, listener).release(ports.files);
     };
-    let claim = match idempotency::find(ports, &invocation) {
-        Ok(Found::Claimed(claim)) => claim,
-        Ok(Found::Replay(kept)) => {
+    let claimed = match idempotency::find(ports, &invocation) {
+        Ok(Err(claimed)) => claimed,
+        Ok(Ok(kept)) => {
             let mut done = Done::default();
-            if listener.replay(&kept.transcript).is_ok() {
+            let transcript = Transcript {
+                stdout: kept.stdout,
+                stderr: kept.stderr,
+            };
+            if listener.replay(&transcript).is_ok() {
                 done.exit_code = kept.exit_code;
                 return done;
             }
@@ -130,22 +141,21 @@ fn in_project(
             done.exit_code = exit::INTERNAL;
             return done;
         }
-        Ok(Found::Refused(error)) | Err(error) => {
-            return once(ports, words, Some(error), listener).release(ports.files);
-        }
+        Err(error) => return once(ports, words, Some(error), listener).release(ports.files),
     };
     let ended = once(ports, words, None, listener);
     // MG-REQ-1313.3: neither a retryable result nor a refused confirmation is kept, and the
     // claim is released.
-    let settled = if !idempotency::is_kept(ended.done.exit_code) || ended.refused {
-        idempotency::release(ports, &claim)
-    } else {
-        let kept = idempotency::Kept {
-            transcript: listener.transcript(),
+    let kept = idempotency::is_kept(ended.done.exit_code) && !ended.refused;
+    let answer = kept.then(|| {
+        let transcript = listener.transcript();
+        Answer {
+            stdout: transcript.stdout,
+            stderr: transcript.stderr,
             exit_code: ended.done.exit_code,
-        };
-        idempotency::keep(ports, &invocation, &claim.path, &kept)
-    };
+        }
+    });
+    let settled = idempotency::settle(ports, &claimed, &invocation, answer.as_ref());
     finish(settled, ended, ports, listener)
 }
 
@@ -197,6 +207,7 @@ fn reported(
     listener: &mut dyn Listener,
 ) -> Ended {
     let asked = Presentation::of(words);
+    let writer = OnceCell::new();
     let mut output = Output::new(
         Box::new(listener),
         asked.json,
@@ -206,6 +217,12 @@ fn reported(
     .traced(trace::of(ports.environment))
     .spoken(asked.language);
     output.hide(words);
+    // A command that writes to the store fails when the system does not say whose process it is.
+    let writer = writer.get_or_init(|| Writer {
+        who: ports.environment.account().unwrap_or_default(),
+        run_id: output.run_id().to_owned(),
+    });
+    let ports = &ports.written_by(writer);
     // MG-REQ-1541.2, MG-REQ-1541.3: state of another version stops a command that needs it.
     let failure = failure.or_else(|| super::state::refused(ports, words));
     let code = match drive(ports, words, failure, &mut output) {
@@ -292,7 +309,10 @@ fn dispatch(
     match invocation.command {
         Command::Promote => promote::command(ports, invocation, output),
         Command::Run | Command::Backfill => run::command(ports, invocation, output),
+        Command::Load => load::command(ports, invocation, output).or_else(Halt::ending),
         Command::Rollback => rollback::command(ports, invocation, output),
+        Command::CatalogMove => moving::command(ports, invocation, output),
+        Command::Mv => super::renaming::command(ports, invocation, output),
         Command::RunStatus => run_status::command(ports, invocation, output),
         Command::Schedule
         | Command::SchedulePause
@@ -307,6 +327,7 @@ fn dispatch(
                 Command::Preview => preview::command(ports, invocation, output),
                 Command::Dev => dev::command(ports, invocation, output),
                 Command::Why => why::command(ports, invocation, output),
+                Command::Versions => super::versions::command(ports, invocation, output),
                 _ => execute(ports, invocation, output).map_err(Halt::from),
             };
             found.map_or_else(Halt::ending, |found| Ok((exit::SUCCESS, found)))
@@ -341,6 +362,7 @@ fn execute(
         Command::Validate => return validate_command(ports, output),
         Command::AuditVerify => return audit_verify(ports, output),
         Command::BackupVerify => return backup::verify(ports, invocation, output),
+        Command::CatalogOpen => return moving::open(ports, output),
         Command::Doctor => return doctor(ports, invocation, output),
         Command::SecretSet => return secret_set(ports, invocation, output),
         Command::Status | Command::Lineage | Command::Audit => {

@@ -1,18 +1,16 @@
-//! How a run goes, read from the ops directory without changing it (MG-REQ-1316.2,
+//! How a run goes, read from its journal and from operations without changing them (MG-REQ-1316.2,
 //! MG-REQ-1316.4, MG-REQ-1316.5): its journal lock, then its report, its journal or its
-//! `ops.runs` row.
+//! row of `runs`.
 
 use arrow::array::{Array, Int64Array, StringArray};
-use mergus_ports::{
-    Database, DatabaseConnection, DatabaseLocation, FileSystem, Message, PortError, SqlText,
-    SqlValue, message, quote_qualified, sql,
-};
+use mergus_ports::{Database, FileSystem, PortError, SqlValue, sql};
 use serde_json::Value;
 
 use crate::error::OpsError;
 use crate::lock::journal_locked;
+use crate::report::report_of;
 use crate::settings::OpsSettings;
-use crate::tables::{RUNS, SCHEMA, Table};
+use crate::store::OpsStore;
 
 /// A step started and not finished yet.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -25,7 +23,7 @@ pub struct CurrentStep {
     pub started_at: String,
 }
 
-/// What the ops directory says about one run.
+/// What is known about one run.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct RunState {
     /// `running`, `crashed`, `succeeded` or `failed`.
@@ -43,16 +41,14 @@ pub struct RunState {
     pub report: Option<Value>,
 }
 
-/// Reads the state of the run `run_id` in the ops directory of `settings`, creating nothing:
-/// `running` while its journal lock is held; otherwise from its report, else its journal,
-/// else its `ops.runs` row read from `ops.duckdb` opened read-only through `database`.
-/// `None` when none of them knows the run.
+/// Reads the state of the run `run_id` of the project of `settings`, creating nothing: `running`
+/// while its journal lock is held; otherwise from its report, else its journal, else its row of
+/// `runs`. `None` when none of them knows the run.
 ///
 /// # Errors
 ///
 /// Fails with [`OpsError::File`] when a file exists but cannot be read, and with
-/// [`OpsError::Database`] when `ops.duckdb` cannot be opened or read; its source is
-/// [`PortError::Conflict`] when another process holds it.
+/// [`OpsError::Database`] when operations cannot be opened or read.
 pub fn run_state(
     files: &dyn FileSystem,
     database: &dyn Database,
@@ -67,11 +63,12 @@ pub fn run_state(
         state.current_steps = current_steps(&events);
         return Ok(Some(state));
     }
-    if let Some(bytes) = read_optional(files, &settings.report(run_id))? {
-        let report: Value = serde_json::from_slice(&bytes).map_err(|error| OpsError::File {
-            path: settings.report(run_id).display().to_string(),
-            source: PortError::Failed(Message::said(error)),
-        })?;
+    let mut store = OpsStore::read(database, files, settings)?;
+    let report = match store.as_mut() {
+        Some(store) => report_of(store, run_id)?,
+        None => None,
+    };
+    if let Some(report) = report {
         let text = |key: &str| report.get(key).and_then(Value::as_str).map(str::to_owned);
         return Ok(Some(RunState {
             status: text("status").unwrap_or_default(),
@@ -97,7 +94,10 @@ pub fn run_state(
         }
         return Ok(Some(state));
     }
-    runs_row(database, files, settings, run_id)
+    match store.as_mut() {
+        Some(store) => runs_row(store, run_id),
+        None => Ok(None),
+    }
 }
 
 /// The contents of the file at `path`, `None` when it does not exist.
@@ -150,8 +150,11 @@ fn current_steps(events: &[Value]) -> Vec<CurrentStep> {
         .iter()
         .filter(|event| event["type"] == "step_started")
         .filter(|started| {
+            // Two models with the same code and the same inputs have one step id.
             !events.iter().any(|event| {
-                event["type"] == "step_finished" && event["step_id"] == started["step_id"]
+                event["type"] == "step_finished"
+                    && event["step_id"] == started["step_id"]
+                    && event["model"] == started["model"]
             })
         })
         .map(|event| CurrentStep {
@@ -164,61 +167,19 @@ fn current_steps(events: &[Value]) -> Vec<CurrentStep> {
     steps
 }
 
-/// The quoted name of the ops table `table` in the database `connection` opened: its catalog,
-/// the schema `ops` and the table.
-pub(crate) fn table_of(
-    connection: &mut dyn DatabaseConnection,
-    table: &Table,
-) -> Result<SqlText, PortError> {
-    let catalog = connection
-        .query_arrow(&sql!("SELECT current_database()"), &[])?
-        .first()
-        .and_then(|batch| {
-            let column = batch.column(0).as_any().downcast_ref::<StringArray>()?;
-            (!column.is_empty() && column.is_valid(0)).then(|| column.value(0).to_owned())
-        })
-        .ok_or_else(|| PortError::Failed(message!("ops-no-current-database")))?;
-    Ok(quote_qualified(&[catalog.as_str(), SCHEMA, table.name]))
-}
-
-/// The status, exit code, command and environment of `run_id` in `ops.runs`, `ops.duckdb`
-/// opened read-only and never created; `None` when the file or the row does not exist.
-fn runs_row(
-    database: &dyn Database,
-    files: &dyn FileSystem,
-    settings: &OpsSettings,
-    run_id: &str,
-) -> Result<Option<RunState>, OpsError> {
-    let location = settings.database();
-    let path = location.display().to_string();
-    let failed = |source| OpsError::Database {
-        path: path.clone(),
-        source,
-    };
-    if !files.exists(&location).map_err(failed)? {
-        return Ok(None);
-    }
-    let mut connection = match database.connect(&DatabaseLocation::ReadOnly(location)) {
-        Ok(connection) => connection,
-        Err(PortError::NotFound(_)) => return Ok(None),
-        Err(source) => return Err(failed(source)),
-    };
-    let table = table_of(connection.as_mut(), &RUNS).map_err(failed)?;
+/// The status, exit code, command and environment of `run_id` in `runs`; `None` when it has no row.
+fn runs_row(store: &mut OpsStore, run_id: &str) -> Result<Option<RunState>, OpsError> {
     let sql = sql!(
-        "SELECT status, CAST(exit_code AS BIGINT), command, environment FROM {table} \
-         WHERE run_id = ?",
-        table
+        "SELECT status, CAST(exit_code AS BIGINT), command, environment FROM runs WHERE run_id = ?"
     );
-    let batches = connection
-        .query_arrow(&sql, &[SqlValue::Text(run_id.to_owned())])
-        .map_err(failed)?;
+    let batches = store.query(&sql, &[SqlValue::Text(run_id.to_owned())])?;
     Ok(batches
         .iter()
         .find(|batch| batch.num_rows() > 0)
         .map(row_state))
 }
 
-/// The state the first row of `batch`, a row of `ops.runs`, gives.
+/// The state the first row of `batch`, a row of `runs`, gives.
 fn row_state(batch: &arrow::record_batch::RecordBatch) -> RunState {
     let text = |index: usize| {
         batch

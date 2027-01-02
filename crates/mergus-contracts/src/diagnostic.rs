@@ -19,6 +19,8 @@ pub struct Location {
 pub struct Diagnostic {
     /// Its `MG-####` code.
     pub code: &'static str,
+    /// The rule of Pauta that it breaks, such as `T203` (MG-REQ-0600.4).
+    pub rule: Option<String>,
     /// Whether it is a warning, which does not fail the command (MG-REQ-0416).
     pub warning: bool,
     /// What was found.
@@ -41,7 +43,7 @@ impl Location {
     /// ```
     /// use mergus_contracts::Location;
     ///
-    /// let place = Location::at("models/gold/orders.sql", Some(3));
+    /// let place = Location::at("code/models/gold/orders.sql", Some(3));
     /// assert_eq!((place.line, place.column), (Some(3), None));
     /// ```
     #[must_use]
@@ -70,6 +72,7 @@ impl Diagnostic {
     pub fn of_code(code: &'static str, message: Text) -> Self {
         Self {
             code,
+            rule: None,
             warning: false,
             message,
             location: None,

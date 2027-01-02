@@ -8,10 +8,10 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use common::{FILES, NOW, RUN, database, event, reopen, settings, started, step};
+use common::{FILES, RUN, clock, database, event, reopen, settings, started, step};
 use common::{strings, temp_root};
 use mergus_ops::{Journal, JournalLines, LineKind, OpsError, recover};
-use mergus_ports::{FileSystem, PortError, SeekRead, Timestamp, sql};
+use mergus_ports::{FileSystem, PortError, SeekRead, sql};
 use serde_json::json;
 
 const OTHER: &str = "0af7651916cd43dd8448eb211c80319c";
@@ -34,8 +34,7 @@ fn mg_req_1102_torn_last_line_loads() {
     bytes.extend_from_slice(br#"{"kind":"step","data":{"run_id":"0af76"#);
     FILES.write(&path, &bytes).unwrap();
 
-    let now = Timestamp::from_unix_nanos(NOW);
-    let recovery = recover(&database(&root), &FILES, &settings, RUN, now).unwrap();
+    let recovery = recover(&database(), &FILES, &settings, RUN, &clock()).unwrap();
     assert_eq!(recovery.loaded, std::slice::from_ref(&path));
     assert!(recovery.kept.is_empty());
     let mut store = reopen(&root);

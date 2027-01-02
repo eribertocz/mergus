@@ -19,12 +19,10 @@ plan-history-without = el modelo de historial `{ $model }` no declara { $missing
     [key] `key`
    *[by] `by`
   }; declara la clave de negocio y la columna o columnas que detectan un cambio
-plan-backfill-without-partition = el modelo `{ $model }` no se puede recalcular hacia atrás: no tiene `partition_by`; dale `partition_by = "date_trunc('<grain>', <column>)"`
+plan-backfill-without-partition = el modelo `{ $model }` no se puede recalcular hacia atrás: su declaración no tiene `parts`, así que no tiene períodos que volver a calcular; ejecútalo sin `backfill`
 plan-backfill-without-rebuild = el modelo de historial `{ $model }` no se puede recalcular hacia atrás sin confirmar la reconstrucción de su historial; hacerlo reconstruye cada versión que contiene
 plan-step-failure = { $name }: { $message }
 
-plan-can-differ = `{ $name }` en la línea { $line }, columna { $column } puede devolver resultados distintos con los mismos datos
-plan-fix-nondeterministic = hazlo determinista, o decláralo con `nondeterministic = ["{ $name }"]`
 plan-polars-level = un segmento que no es de Polars tiene un nivel de Polars
 plan-boundaries-not-sorted = sus fronteras no están ordenadas por `from` y luego `to`
 plan-secret-does-not-resolve = el secreto `{ $secret }` no se resuelve
@@ -37,8 +35,6 @@ plan-part-lambda = una función lambda
 plan-part-position = una posición como `#1`
 plan-part-table-function = una función de tabla en `FROM`
 plan-part-alias = un alias de tabla que nombra sus columnas, como `t(a, b)`
-plan-lossy = la columna `{ $column }` de tipo `{ $data_type }` pierde información de DuckDB a Polars en la frontera del segmento { $from } al segmento { $to }
-plan-fix-cast = convierte `{ $column }` en el paso `{ $step }` a un tipo que Polars conserve, por ejemplo `VARCHAR` o `DECIMAL(38, <scale>)`
 plan-gate-error = { $code }: barrera `{ $gate }`{ $about ->
     [step] , modelo `{ $model }`, paso `{ $step }`
     [model] , modelo `{ $model }`

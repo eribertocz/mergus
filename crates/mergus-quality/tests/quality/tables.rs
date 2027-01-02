@@ -57,6 +57,7 @@ fn each_item_is_one_test() {
         json!({ "relationship": { "customer_id": "customers.id" } }),
         json!({ "freshness": { "sale_date": "1 day 12 hours" } }),
         json!({ "row_count_change": 20 }),
+        json!({ "one_row": true }),
     ];
     let warnings = [json!({ "expect": "amount >= 0 AND note <> 'a \"b\"'" })];
     let entries = read(&model(&items, &warnings)).unwrap();
@@ -77,6 +78,7 @@ fn each_item_is_one_test() {
             ("relationship.customer_id = \"customers.id\"", Action::Block),
             ("freshness.sale_date = \"1 day 12 hours\"", Action::Block),
             ("row_count_change = 20", Action::Block),
+            ("one_row = true", Action::Block),
             (
                 "expect = \"amount >= 0 AND note <> 'a \\\"b\\\"'\"",
                 Action::Warn
@@ -92,7 +94,7 @@ fn malformed() -> Vec<Value> {
         json!({ "unique": "Order Id" }),
         json!({ "unique": [] }),
         json!({ "unique": ["id", 1] }),
-        json!({ "unique": "1id" }),
+        json!({ "unique": "a.b" }),
         json!({ "unique": "" }),
         json!({ "accepted_values": { "status": [["x"]] } }),
         json!({ "relationship": { "customer_id": "customers.*" } }),
@@ -107,6 +109,7 @@ fn malformed() -> Vec<Value> {
         json!({ "row_count_change": -1 }),
         json!({ "expect": "amount >=" }),
         json!({ "expect": "amount > $limit" }),
+        json!({ "one_row": false }),
     ]
 }
 
@@ -141,7 +144,21 @@ fn wrong_items_are_refused() {
     );
 }
 
-/// MG-REQ-0806.8: a sorted text per item with its action, however its value is written.
+/// MG-REQ-0600.4: an empty column and a repeated key break a rule of Pauta, and nothing else does.
+#[test]
+fn mg_req_0600_4_a_test_says_the_rule_of_pauta_it_is_of() {
+    for (item, rule) in [
+        (json!({ "not_null": "id" }), Some("T206")),
+        (json!({ "unique": "id" }), Some("T207")),
+        (json!({ "one_row": true }), Some("T207")),
+        (json!({ "row_count_change": 20 }), None),
+    ] {
+        assert_eq!(common::test(&item).rule(), rule, "{item}");
+    }
+}
+
+/// MG-REQ-0806.8: a sorted text per item with its action, however its value is written. What says
+/// whether a table is late or its rows change a lot is in no fingerprint (MG-REQ-0391.3).
 #[cfg(test)]
 fn each_test_has_one_text() {
     let checks = [
@@ -158,8 +175,6 @@ fn each_test_has_one_text() {
         "block accepted_values.status = [\"paid\", 1, 0.5, true]",
         "block expect = \"amount IS NULL OR amount BETWEEN 0 AND 10\"",
         "block expect = \"rate IS NULL OR rate <= 0.5e0\"",
-        "block freshness.day = \"36 hours\"",
-        "block row_count_change = 20",
         "block unique = \"id\"",
         "warn not_null = \"a\"",
         "warn not_null = \"b\"",
@@ -219,7 +234,7 @@ fn errors_of_the_project_are_located() {
     assert_eq!((found[0].0, found[0].1), ("MG-0802", Some(1)));
     assert_eq!((found[1].0, found[1].1), ("MG-0803", Some(2)));
     assert!(
-        found[0].2.starts_with("`models/mergus.toml` line 1: "),
+        found[0].2.starts_with("`code/models/mergus.toml` line 1: "),
         "{}",
         found[0].2
     );

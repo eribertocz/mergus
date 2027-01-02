@@ -6,7 +6,8 @@ use crate::commands::validate::GoldGuarantee;
 
 #[test]
 fn mg_req_0522_guarantee_line_and_warning() {
-    let table = |level| GoldGuarantee::new("gold.web.visits", "models/gold/web/visits.sql", level);
+    let table =
+        |level| GoldGuarantee::new("gold.web.visits", "code/models/gold/web/visits.sql", level);
     assert_eq!(
         table(TableLevel::A).line(),
         "guarantee gold.web.visits: Verified (level A)"
@@ -27,7 +28,7 @@ fn mg_req_0522_guarantee_line_and_warning() {
     assert!(warning.warning);
     assert_eq!(warning.message, live);
     let location = warning.location.unwrap();
-    assert_eq!(location.file, "models/gold/web/visits.sql");
+    assert_eq!(location.file, "code/models/gold/web/visits.sql");
     assert_eq!(location.line, Some(1));
     assert!(crate::commands::catalog::entry("MG-0509").is_some());
 }

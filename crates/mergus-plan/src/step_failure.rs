@@ -9,6 +9,8 @@ pub struct StepFailure {
     pub name: String,
     /// Its `MG-####` code (MG-REQ-0008); `None` for a port failure without one.
     pub code: Option<&'static str>,
+    /// The rule of Pauta that it breaks, such as `T203` (MG-REQ-0600.4).
+    pub rule: Option<String>,
     /// What failed.
     pub message: Text,
 }

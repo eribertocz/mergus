@@ -6,8 +6,9 @@
 use std::fmt::Write as _;
 
 use crate::support;
+use mergus_sim::WrittenModel;
 
-use support::{has_extensions, new_project, run, write};
+use support::{declare, has_extensions, new_project, run, write};
 
 /// Codes enough that DuckLake writes a Parquet file rather than inlining them.
 const MANY: i64 = 50_000;
@@ -22,9 +23,11 @@ fn mg_req_0718_cli_run_stops_at_bytes_scanned() {
     for id in 0..MANY {
         writeln!(codes, "{id}").unwrap();
     }
-    write(&root.join("seeds").join("codes.csv"), &codes);
-    let sql = "SELECT id FROM raw.seed__codes";
-    write(&root.join("models").join("codes.sql"), sql);
+    write(&root.join("code/seeds").join("codes.csv"), &codes);
+    let (seed, id) = ("raw.seed__codes", ["id: int64"]);
+    let codes = "SELECT id FROM seed__codes";
+    let codes = WrittenModel::sql("intermediate.codes", &[seed], &id, codes);
+    declare(&root, &[WrittenModel::external(seed, &id), codes]);
 
     let (events, code, stderr) = run(&root, &["--max-bytes-scanned", "1"]);
     assert_eq!(code, Some(1), "{events:?}\n{stderr}");
