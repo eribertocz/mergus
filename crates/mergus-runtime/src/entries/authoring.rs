@@ -56,7 +56,7 @@ commands! {
     /// let request = DeclareRequest::new([Argument::Positional("gold.nothing")]).unwrap();
     /// let stopped = declare(ports, call, &request, listener).unwrap_err();
     /// // No table of the project has that name.
-    /// assert_eq!(stopped.exit_code, 2);
+    /// assert_eq!(stopped.0.exit_code, 2);
     /// # }) }
     /// ```
     pub fn declare(DeclareRequest) is Declare;
